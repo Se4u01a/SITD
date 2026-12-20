@@ -1,6 +1,6 @@
 # Архитектура системы — ShadowsInTheDarkness (`SITD`)
 
-> **Статус документа:** `Этап 2.1` — реализованы доменное ядро (`OpenStealthConfig`, `DetectionSnapshot`, `DetectionFormula`, `OpenStealthController`, `OpenStealthRenderData`, 325 assertions) и автономный слой скрытности/визуала игрока (`DetectionOverrides`, `PlayerVisualController`, cosave `'SITD'`). Модули этапов `2.2–6` помечены как `planned`.
+> **Статус документа:** `Этап 2.2` — реализованы доменное ядро (325 assertions) и полный автономный движок скрытности, сенсорики, раскрытия и событий (`DetectionOverrides`, `PlayerVisualController`, `EnemySensor`, `DetectionReveal`, `FrameHook`, `GameEvents`, cosave `'SITD'`). Модули этапов `3–6` помечены как `planned`.
 
 ---
 
@@ -29,8 +29,9 @@
 | - DetectionSnapshot      [OK] |<--seqlock---|   (DoDetect, Noise, Knowledge, Bump)|
 | - DetectionFormula       [OK] |             | - PlayerVisualController       [OK] |
 | - OpenStealthController  [OK] |--commands-->|   (Alpha, DA02ArmorShadow, Speed)   |
-|   (Shroud, cones, HighAlert,  |             | - EnemySensor + LOS       [planned] |
-|    AmbushWindow, ShadowDash)  |             | - DetectionReveal         [planned] |
+|   (Shroud, cones, HighAlert,  |             | - EnemySensor + LOS            [OK] |
+|    AmbushWindow, ShadowDash)  |             | - DetectionReveal              [OK] |
+|                               |             | - FrameHook + GameEvents       [OK] |
 |                               |             | - AmbushSystem + Dash     [planned] |
 | - OpenStealthRenderData  [OK] |---frame---->| - IOpenStealthRenderer    [planned] |
 |                               |             |   -> ImGui (SMF Phase 1)  [planned] |

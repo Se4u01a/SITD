@@ -62,3 +62,13 @@
   - `src/engine/PlayerVisualController.h/.cpp` — `UpdateAlpha` vtable-хук (`0x0E0`), `DA02ArmorShadow` (`0x00081180`, с защитой Эбонитовой Кольчуги), `SpeedBonus` (`SpeedMult` + `±0.01 kCarryWeight`) и `CleanupLeakedSpeedBonus`.
   - `src/Plugin.cpp` — трамплин `256` байт, установка хуков на `kDataLoaded`, SKSE cosave `'SITD'` / `'SPDB'` (`OnSave`/`OnLoad`/`OnRevert`), маршалинг `IVSITD_1` на главный поток.
 - **Верификация:** `.\tools\Dev.ps1 check` — `4/4` инварианта, `/W4 /WX` 0 предупреждений, `ShadowsInTheDarkness.Tests` **325 assertions passed, 0 failed**.
+
+---
+
+## 2026-12-20 — Этап 2.2: Сенсорика мира, LOS, раскрытие, FrameHook и события игры
+
+### Реализация
+- `src/engine/EnemySensor.h/.cpp` — сканер живых не-союзных NPC из `ProcessLists::highActorHandles` с троттленным Havok LOS raycast (`bhkWorld::PickObject`, `COL_LAYER::kLOS`, кэш `0.10 с`, лимит `10` лучей/кадр, игнорирование self-hits на source/target) и `QueryCrosshairTarget` (`CrosshairPickData` + fallback по лучу камеры в конусе `10°` для дистанций `Shadow Dash` свыше ванильного activate-pick).
+- `src/engine/DetectionReveal.h/.cpp` — дифференцированное раскрытие при `DetectedByCone`: для враждебных/боевых — `ActorKnowledge` + `CombatGroup` + все члены группы (с предварительным `snapshot.Clear()`, чтобы `StartCombat`/`DoDetect` не подавлял раскрытие); для нейтральных вне боя — строго `detectLevel = 100` в `ActorKnowledge` без принудительного агра.
+- `src/engine/FrameHook.h/.cpp` + `src/engine/GameEvents.h/.cpp` — `PlayerCharacter::Update` (`0x0AD`), toggle-хоткей `X`, классификация оружия (`Dagger` vs остальные) на анимациях атаки, ручной каст (`*_SpellFire_Event` + слоты `0..2`), активация, получение урона, реальная смена локации и смерть игрока.
+- **Верификация:** `.\tools\Dev.ps1 check` — `4/4` инварианта, `/W4 /WX` 0 предупреждений, `ShadowsInTheDarkness.Tests` **325 assertions passed, 0 failed**.

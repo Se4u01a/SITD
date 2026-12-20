@@ -1,0 +1,52 @@
+#pragma once
+
+#include "domain/OpenStealthController.h"
+
+#include <cstdint>
+#include <unordered_map>
+#include <vector>
+
+namespace RE
+{
+  class Actor;
+  class bhkWorld;
+  class PlayerCharacter;
+}
+
+namespace SITD::Engine
+{
+  class EnemySensor
+  {
+  public:
+    // Geometric line-of-sight check via Havok bhkWorld::PickObject (RE::COL_LAYER::kLOS).
+    // Ignores self-hits on source/target colliders and returns true if no solid geometry blocks the ray.
+    [[nodiscard]] static bool HasGeometricLOS(RE::bhkWorld* world, RE::Actor* source, RE::Actor* target);
+
+    // Scans nearby living non-ally NPCs from ProcessLists::highActorHandles with throttled LOS raycasts.
+    void Scan(
+      RE::PlayerCharacter*             player,
+      float                            dt,
+      float                            scanRadius,
+      std::vector<Domain::EnemySample>& outSamples);
+
+    // Finds a valid target in the player's crosshair (CrosshairPickData first, then tight camera-ray fallback up to maxDistance).
+    [[nodiscard]] static Domain::CrosshairTargetSample QueryCrosshairTarget(
+      RE::PlayerCharacter* player,
+      float                maxDistance);
+
+    void Reset() noexcept;
+
+  private:
+    struct LosCacheEntry
+    {
+      bool  hasLOS{false};
+      float age{0.0f};
+      bool  seen{false};
+    };
+
+    static constexpr float        kLosRefreshIntervalSec = 0.10f;
+    static constexpr std::uint32_t kMaxRaycastsPerFrame  = 10u;
+
+    std::unordered_map<std::uint32_t, LosCacheEntry> losCache_{};
+  };
+}  // namespace SITD::Engine

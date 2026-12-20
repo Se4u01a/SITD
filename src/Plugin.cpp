@@ -5,6 +5,10 @@
 #include "domain/OpenStealthConfig.h"
 #include "domain/OpenStealthController.h"
 #include "engine/DetectionOverrides.h"
+#include "engine/DetectionReveal.h"
+#include "engine/EnemySensor.h"
+#include "engine/FrameHook.h"
+#include "engine/GameEvents.h"
 #include "engine/PlayerVisualController.h"
 
 #include <spdlog/sinks/basic_file_sink.h>
@@ -26,13 +30,16 @@ namespace
 
   struct RuntimeState
   {
-    Domain::OpenStealthConfig     config{};
-    Domain::OpenStealthController controller{};
-    Domain::DetectionSnapshot     snapshot{};
-    Domain::AnchorPose            activeAnchor{};
-    std::uint64_t                 nextSessionId{1};
-    bool                          hooksInstalled{false};
-    bool                          dataLoaded{false};
+    Domain::OpenStealthConfig        config{};
+    Domain::OpenStealthController    controller{};
+    Domain::DetectionSnapshot        snapshot{};
+    Domain::AnchorPose               activeAnchor{};
+    Engine::EnemySensor              sensor{};
+    std::vector<Domain::EnemySample> scratchSamples{};
+    std::vector<Domain::Command>     scratchCommands{};
+    std::uint64_t                    nextSessionId{1};
+    bool                             hooksInstalled{false};
+    bool                             dataLoaded{false};
 
     std::atomic<bool>  isActive{false};
     std::atomic<float> remainingDuration{0.0f};
@@ -52,6 +59,24 @@ namespace
     if (lvl == "warn") return spdlog::level::warn;
     if (lvl == "error") return spdlog::level::err;
     return spdlog::level::info;
+  }
+
+  const char* BreakReasonName(Domain::BreakReason reason) noexcept
+  {
+    switch (reason) {
+      case Domain::BreakReason::None: return "None";
+      case Domain::BreakReason::ManualToggle: return "ManualToggle";
+      case Domain::BreakReason::TimerExpired: return "TimerExpired";
+      case Domain::BreakReason::DetectedByCone: return "DetectedByCone";
+      case Domain::BreakReason::DaggerAttack: return "DaggerAttack";
+      case Domain::BreakReason::NonDaggerAttack: return "NonDaggerAttack";
+      case Domain::BreakReason::SpellCast: return "SpellCast";
+      case Domain::BreakReason::Sprint: return "Sprint";
+      case Domain::BreakReason::Activate: return "Activate";
+      case Domain::BreakReason::DamageTaken: return "DamageTaken";
+      case Domain::BreakReason::LifecycleReset: return "LifecycleReset";
+    }
+    return "Unknown";
   }
 
   bool SetupLog()
@@ -109,25 +134,33 @@ namespace
           const float shaderDuration = cmd.isUnlimited ? -1.0f : cmd.durationSeconds;
           visuals.ApplyStealthVisuals(player, cmd.playerStealthAlpha, cmd.shadowEffectShader, shaderDuration);
           visuals.ApplySpeedBonus(player, cmd.speedBonus);
+          logger::info(
+            "Shroud of Shadow activated (duration={}, speed=+{:.0f}%, alpha={:.2f})",
+            cmd.isUnlimited ? std::string{"unlimited"} : std::format("{:.1f}s", cmd.durationSeconds),
+            cmd.speedBonus,
+            cmd.playerStealthAlpha);
+          break;
+        }
+        case Domain::CommandType::RevealToEnemy: {
+          // Clear detection suppression BEFORE revealing so StartCombat / DoDetect immediately sees the player.
+          g_runtime->snapshot.Clear();
+          Engine::DetectionReveal::RevealPlayerToEnemy(player, cmd);
           break;
         }
         case Domain::CommandType::DisableStealth: {
           g_runtime->snapshot.Clear();
           visuals.RestoreVisuals(player);
           visuals.RemoveSpeedBonus(player);
-          break;
-        }
-        case Domain::CommandType::RevealToEnemy: {
-          logger::debug(
-            "RevealToEnemy command pending Stage 2.2 wiring (detector=0x{:08X}, hostile={})",
-            cmd.detectorFormId,
-            cmd.isHostileOrInCombat);
+          logger::info("Shroud of Shadow ended (reason={})", BreakReasonName(cmd.breakReason));
           break;
         }
         case Domain::CommandType::ExecuteShadowDash: {
           logger::debug(
-            "ExecuteShadowDash command pending Stage 4.1 wiring (target=0x{:08X})",
-            cmd.dashTargetFormId);
+            "ExecuteShadowDash command ready for Stage 4.1 (target=0x{:08X}, primary=({:.1f},{:.1f},{:.1f}))",
+            cmd.dashTargetFormId,
+            cmd.dashPlan.primaryDestination.x,
+            cmd.dashPlan.primaryDestination.y,
+            cmd.dashPlan.primaryDestination.z);
           break;
         }
       }
@@ -136,14 +169,59 @@ namespace
     SyncMirrors();
   }
 
-  void ResetSession(RE::PlayerCharacter* player)
+  void ResetSession(RE::PlayerCharacter* player, const char* reason)
   {
     if (!g_runtime) return;
     std::vector<Domain::Command> cmds;
     g_runtime->controller.Reset(cmds);
     g_runtime->snapshot.Clear();
+    g_runtime->sensor.Reset();
     Engine::GetPlayerVisualController().Reset(player);
     SyncMirrors();
+    logger::debug("Shroud of Shadow reset (reason={})", reason ? reason : "Unknown");
+  }
+
+  void OnFrameTick(RE::PlayerCharacter* player, float dt)
+  {
+    if (!g_runtime || !g_runtime->dataLoaded || !player) {
+      return;
+    }
+
+    Engine::GameEvents::EnsurePlayerAnimSinkAttached(player);
+
+    if (dt <= 0.0f) {
+      return;
+    }
+
+    if (g_runtime->controller.IsActive()) {
+      Engine::DetectionOverrides::SuppressNearbyDetection(
+        player, g_runtime->activeAnchor, g_runtime->config.scanRadius);
+      g_runtime->sensor.Scan(player, dt, g_runtime->config.scanRadius, g_runtime->scratchSamples);
+    } else {
+      g_runtime->scratchSamples.clear();
+    }
+
+    const auto pos        = player->GetPosition();
+    const auto* avOwner   = player->AsActorValueOwner();
+    const auto* state     = player->AsActorState();
+    const float sneakVal  = avOwner ? avOwner->GetActorValue(RE::ActorValue::kSneak) : 15.0f;
+    const bool  sprinting = state ? state->IsSprinting() : false;
+
+    Domain::FrameInput input{};
+    input.deltaSeconds      = dt;
+    input.playerPosition    = Domain::Vec3{pos.x, pos.y, pos.z};
+    input.playerYawRad      = player->GetAngleZ();
+    input.playerSneak       = sneakVal;
+    input.isPlayerSprinting = sprinting;
+    input.enemies           = g_runtime->scratchSamples;
+
+    g_runtime->scratchCommands.clear();
+    g_runtime->controller.Tick(input, g_runtime->scratchCommands);
+    if (!g_runtime->scratchCommands.empty()) {
+      ExecuteCommands(g_runtime->scratchCommands, player);
+    } else {
+      SyncMirrors();
+    }
   }
 
   class SITDPluginAPI final : public SITDAPI::IVSITD_1
@@ -273,7 +351,8 @@ namespace
 
   void OnRevert(SKSE::SerializationInterface*)
   {
-    ResetSession(nullptr);
+    Engine::GameEvents::ResetAnimSinkTracking();
+    ResetSession(nullptr, "Revert");
   }
 
   void OnSKSEMessage(SKSE::MessagingInterface::Message* message)
@@ -283,10 +362,12 @@ namespace
     switch (message->type) {
       case SKSE::MessagingInterface::kDataLoaded: {
         if (!g_runtime->hooksInstalled) {
-          const bool detOk = Engine::DetectionOverrides::Install(&g_runtime->snapshot);
-          const bool visOk = Engine::PlayerVisualController::InstallHooks();
-          g_runtime->hooksInstalled = detOk && visOk;
+          const bool detOk   = Engine::DetectionOverrides::Install(&g_runtime->snapshot);
+          const bool visOk   = Engine::PlayerVisualController::InstallHooks();
+          const bool frameOk = Engine::InstallFrameHook(OnFrameTick);
+          g_runtime->hooksInstalled = detOk && visOk && frameOk;
         }
+        Engine::GameEvents::InitializeDataSinks();
         g_runtime->dataLoaded = true;
         logger::info(
           "ShadowsInTheDarkness data loaded (hooks={}, Hotkey=0x{:X}, Duration={:.1f}s, SpeedBonus=+{:.0f}%, "
@@ -303,9 +384,20 @@ namespace
           g_runtime->config.enableShadowDash);
         break;
       }
-      case SKSE::MessagingInterface::kPreLoadGame:
+      case SKSE::MessagingInterface::kInputLoaded: {
+        Engine::GameEvents::InitializeInputSink();
+        break;
+      }
+      case SKSE::MessagingInterface::kPreLoadGame: {
+        ResetSession(RE::PlayerCharacter::GetSingleton(), "PreLoadGame");
+        break;
+      }
+      case SKSE::MessagingInterface::kPostLoadGame:
       case SKSE::MessagingInterface::kNewGame: {
-        ResetSession(RE::PlayerCharacter::GetSingleton());
+        Engine::GameEvents::ResetAnimSinkTracking();
+        if (auto* player = RE::PlayerCharacter::GetSingleton()) {
+          Engine::GameEvents::EnsurePlayerAnimSinkAttached(player);
+        }
         break;
       }
       default:
@@ -341,6 +433,81 @@ SKSEPluginLoad(const SKSE::LoadInterface* skse)
   }
 
   logger::info("ShadowsInTheDarkness v0.1.0 initializing (runtime {})", skse->RuntimeVersion().string());
+
+  Engine::GameEvents::Configure(
+    &g_runtime->config,
+    Engine::GameEventCallbacks{
+      .onToggleHotkey = []() {
+        if (!g_runtime || !g_runtime->dataLoaded || !g_runtime->hooksInstalled) return;
+        auto* player = RE::PlayerCharacter::GetSingleton();
+        if (!player || player->IsDead()) return;
+
+        std::vector<Domain::Command> cmds;
+        const auto                   res = g_runtime->controller.ToggleHotkey(cmds);
+        if (res == Domain::StartResult::Accepted && !cmds.empty()) {
+          ExecuteCommands(cmds, player);
+        } else if (res == Domain::StartResult::OnCooldown) {
+          logger::debug("Shroud of Shadow on cooldown ({:.2f}s remaining)", g_runtime->controller.GetRemainingCooldown());
+        }
+      },
+      .onPlayerAttack = [](Domain::WeaponKind weapon) {
+        if (!g_runtime || !g_runtime->controller.IsActive()) return;
+        auto* player = RE::PlayerCharacter::GetSingleton();
+        if (!player) return;
+
+        const auto pos = player->GetPosition();
+
+        Domain::AttackIntent intent{};
+        intent.weapon         = weapon;
+        intent.playerPosition = Domain::Vec3{pos.x, pos.y, pos.z};
+        if (g_runtime->config.enableShadowDash) {
+          intent.crosshairTarget    = Engine::EnemySensor::QueryCrosshairTarget(player, g_runtime->config.shadowDashMaxDistance);
+          intent.hasCrosshairTarget = intent.crosshairTarget.isValidTarget;
+        }
+
+        std::vector<Domain::Command> cmds;
+        const bool                   openedAmbush = g_runtime->controller.OnPlayerAttack(intent, cmds);
+        if (!cmds.empty()) {
+          ExecuteCommands(cmds, player);
+        }
+        if (openedAmbush) {
+          logger::debug("AmbushWindow opened ({:.2f}s)", g_runtime->config.ambushWindow);
+        }
+      },
+      .onSpellCast = []() {
+        if (!g_runtime || !g_runtime->controller.IsActive()) return;
+        std::vector<Domain::Command> cmds;
+        g_runtime->controller.OnSpellCast(cmds);
+        if (!cmds.empty()) {
+          ExecuteCommands(cmds, RE::PlayerCharacter::GetSingleton());
+        }
+      },
+      .onActivateObject = []() {
+        if (!g_runtime || !g_runtime->controller.IsActive()) return;
+        std::vector<Domain::Command> cmds;
+        g_runtime->controller.OnActivateObject(cmds);
+        if (!cmds.empty()) {
+          ExecuteCommands(cmds, RE::PlayerCharacter::GetSingleton());
+        }
+      },
+      .onDamageTaken = []() {
+        if (!g_runtime || !g_runtime->controller.IsActive()) return;
+        std::vector<Domain::Command> cmds;
+        g_runtime->controller.OnDamageTaken(cmds);
+        if (!cmds.empty()) {
+          ExecuteCommands(cmds, RE::PlayerCharacter::GetSingleton());
+        }
+      },
+      .onLifecycleReset = [](const char* reason) {
+        ResetSession(RE::PlayerCharacter::GetSingleton(), reason);
+      },
+      .isStealthActive = []() {
+        return g_runtime && g_runtime->isActive.load(std::memory_order_acquire);
+      },
+      .getActiveAnchor = []() {
+        return g_runtime ? g_runtime->activeAnchor : Domain::AnchorPose{};
+      },
+    });
 
   if (auto* messaging = SKSE::GetMessagingInterface()) {
     messaging->RegisterListener(OnSKSEMessage);
