@@ -1,13 +1,21 @@
 #include "PCH.h"
 
 #include "ShadowsInTheDarknessAPI.h"
+#include "domain/DetectionSnapshot.h"
 #include "domain/OpenStealthConfig.h"
+#include "domain/OpenStealthController.h"
+#include "engine/DetectionOverrides.h"
+#include "engine/PlayerVisualController.h"
 
 #include <spdlog/sinks/basic_file_sink.h>
 
 namespace
 {
   using namespace SITD;
+
+  constexpr std::uint32_t kSerUniqueId      = 0x53495444;  // 'SITD'
+  constexpr std::uint32_t kSerSpeedRecord   = 0x53504442;  // 'SPDB'
+  constexpr std::uint32_t kSerRecordVersion = 1;
 
   struct RegisteredAmbushHandler
   {
@@ -18,8 +26,13 @@ namespace
 
   struct RuntimeState
   {
-    Domain::OpenStealthConfig config{};
-    bool                      dataLoaded{false};
+    Domain::OpenStealthConfig     config{};
+    Domain::OpenStealthController controller{};
+    Domain::DetectionSnapshot     snapshot{};
+    Domain::AnchorPose            activeAnchor{};
+    std::uint64_t                 nextSessionId{1};
+    bool                          hooksInstalled{false};
+    bool                          dataLoaded{false};
 
     std::atomic<bool>  isActive{false};
     std::atomic<float> remainingDuration{0.0f};
@@ -65,7 +78,74 @@ namespace
     }
   }
 
-  // Stage 0 standalone bootstrap API implementation (wired to OpenStealthController in Stages 1-2).
+  void SyncMirrors() noexcept
+  {
+    if (!g_runtime) return;
+    g_runtime->isActive.store(g_runtime->controller.IsActive(), std::memory_order_release);
+    g_runtime->remainingDuration.store(g_runtime->controller.GetRemainingDuration(), std::memory_order_release);
+    g_runtime->remainingCooldown.store(g_runtime->controller.GetRemainingCooldown(), std::memory_order_release);
+    g_runtime->maxThreatProgress.store(g_runtime->controller.GetMaxThreatProgress(), std::memory_order_release);
+  }
+
+  void ExecuteCommands(const std::vector<Domain::Command>& commands, RE::PlayerCharacter* player)
+  {
+    if (!g_runtime) return;
+
+    auto& visuals = Engine::GetPlayerVisualController();
+
+    for (const auto& cmd : commands) {
+      switch (cmd.type) {
+        case Domain::CommandType::EnableStealth: {
+          g_runtime->activeAnchor = Engine::DetectionOverrides::CaptureAnchorPose(player);
+          Domain::DetectionStateView view{};
+          view.stealthActive = true;
+          view.sessionId     = g_runtime->nextSessionId++;
+          view.anchor        = g_runtime->activeAnchor;
+          g_runtime->snapshot.Publish(view);
+
+          Engine::DetectionOverrides::SuppressNearbyDetection(
+            player, g_runtime->activeAnchor, g_runtime->config.scanRadius);
+
+          const float shaderDuration = cmd.isUnlimited ? -1.0f : cmd.durationSeconds;
+          visuals.ApplyStealthVisuals(player, cmd.playerStealthAlpha, cmd.shadowEffectShader, shaderDuration);
+          visuals.ApplySpeedBonus(player, cmd.speedBonus);
+          break;
+        }
+        case Domain::CommandType::DisableStealth: {
+          g_runtime->snapshot.Clear();
+          visuals.RestoreVisuals(player);
+          visuals.RemoveSpeedBonus(player);
+          break;
+        }
+        case Domain::CommandType::RevealToEnemy: {
+          logger::debug(
+            "RevealToEnemy command pending Stage 2.2 wiring (detector=0x{:08X}, hostile={})",
+            cmd.detectorFormId,
+            cmd.isHostileOrInCombat);
+          break;
+        }
+        case Domain::CommandType::ExecuteShadowDash: {
+          logger::debug(
+            "ExecuteShadowDash command pending Stage 4.1 wiring (target=0x{:08X})",
+            cmd.dashTargetFormId);
+          break;
+        }
+      }
+    }
+
+    SyncMirrors();
+  }
+
+  void ResetSession(RE::PlayerCharacter* player)
+  {
+    if (!g_runtime) return;
+    std::vector<Domain::Command> cmds;
+    g_runtime->controller.Reset(cmds);
+    g_runtime->snapshot.Clear();
+    Engine::GetPlayerVisualController().Reset(player);
+    SyncMirrors();
+  }
+
   class SITDPluginAPI final : public SITDAPI::IVSITD_1
   {
   public:
@@ -75,13 +155,39 @@ namespace
       return instance;
     }
 
-    SITDAPI::ActivateResult RequestStartOpenStealth(const SITDAPI::OpenStealthOptions*) override
+    SITDAPI::ActivateResult RequestStartOpenStealth(const SITDAPI::OpenStealthOptions* options) override
     {
-      if (!g_runtime || !g_runtime->dataLoaded) {
+      if (!g_runtime || !g_runtime->dataLoaded || !g_runtime->hooksInstalled) {
         return SITDAPI::ActivateResult::NotReady;
       }
-      // Full controller & engine stealth wiring lands in Stages 1-2.
-      return SITDAPI::ActivateResult::NotReady;
+
+      const SITDAPI::OpenStealthOptions opts = options ? *options : SITDAPI::OpenStealthOptions{};
+      if (!opts.ignoreCooldown && g_runtime->remainingCooldown.load(std::memory_order_acquire) > 0.0f) {
+        return SITDAPI::ActivateResult::OnCooldown;
+      }
+
+      auto* tasks = SKSE::GetTaskInterface();
+      if (!tasks) {
+        return SITDAPI::ActivateResult::NotReady;
+      }
+
+      tasks->AddTask([opts]() {
+        if (!g_runtime || !g_runtime->dataLoaded) return;
+        auto* player = RE::PlayerCharacter::GetSingleton();
+        if (!player || player->IsDead()) return;
+
+        Domain::StartRequest req{};
+        req.useDefaultDuration = opts.useDefaultDuration;
+        req.durationSeconds    = opts.durationSeconds;
+        req.ignoreCooldown     = opts.ignoreCooldown;
+
+        std::vector<Domain::Command> cmds;
+        if (g_runtime->controller.TryStart(req, cmds) == Domain::StartResult::Accepted) {
+          ExecuteCommands(cmds, player);
+        }
+      });
+
+      return SITDAPI::ActivateResult::Accepted;
     }
 
     void RequestStopOpenStealth() override
@@ -89,8 +195,11 @@ namespace
       if (!g_runtime) return;
       if (auto* tasks = SKSE::GetTaskInterface()) {
         tasks->AddTask([]() {
-          if (g_runtime) {
-            g_runtime->isActive.store(false, std::memory_order_release);
+          if (!g_runtime) return;
+          std::vector<Domain::Command> cmds;
+          g_runtime->controller.Stop(Domain::BreakReason::ManualToggle, cmds);
+          if (!cmds.empty()) {
+            ExecuteCommands(cmds, RE::PlayerCharacter::GetSingleton());
           }
         });
       }
@@ -136,23 +245,67 @@ namespace
     }
   };
 
+  void OnSave(SKSE::SerializationInterface* a_intfc)
+  {
+    if (!a_intfc) return;
+    const float activeSpeed = Engine::GetPlayerVisualController().AppliedSpeedBonus();
+    if (activeSpeed > 0.0f && a_intfc->OpenRecord(kSerSpeedRecord, kSerRecordVersion)) {
+      a_intfc->WriteRecordData(activeSpeed);
+    }
+  }
+
+  void OnLoad(SKSE::SerializationInterface* a_intfc)
+  {
+    if (!a_intfc) return;
+    std::uint32_t type{};
+    std::uint32_t version{};
+    std::uint32_t length{};
+    while (a_intfc->GetNextRecordInfo(type, version, length)) {
+      if (type == kSerSpeedRecord && version == kSerRecordVersion && length == sizeof(float)) {
+        float leakedSpeed = 0.0f;
+        if (a_intfc->ReadRecordData(leakedSpeed) && leakedSpeed > 0.0f) {
+          Engine::GetPlayerVisualController().CleanupLeakedSpeedBonus(
+            RE::PlayerCharacter::GetSingleton(), leakedSpeed);
+        }
+      }
+    }
+  }
+
+  void OnRevert(SKSE::SerializationInterface*)
+  {
+    ResetSession(nullptr);
+  }
+
   void OnSKSEMessage(SKSE::MessagingInterface::Message* message)
   {
     if (!message || !g_runtime) return;
 
     switch (message->type) {
       case SKSE::MessagingInterface::kDataLoaded: {
+        if (!g_runtime->hooksInstalled) {
+          const bool detOk = Engine::DetectionOverrides::Install(&g_runtime->snapshot);
+          const bool visOk = Engine::PlayerVisualController::InstallHooks();
+          g_runtime->hooksInstalled = detOk && visOk;
+        }
         g_runtime->dataLoaded = true;
         logger::info(
-          "ShadowsInTheDarkness data loaded (standalone, Hotkey={}, Duration={:.1f}s, SpeedBonus={:.0f}%, MinRadius={:.0f}, MaxRadius={:.0f}, "
-          "RequireDagger={}, ShadowDash={})",
+          "ShadowsInTheDarkness data loaded (hooks={}, Hotkey=0x{:X}, Duration={:.1f}s, SpeedBonus=+{:.0f}%, "
+          "Alpha={:.2f}, ShadowFX={}, MinRadius={:.0f}, MaxRadius={:.0f}, RequireDagger={}, ShadowDash={})",
+          g_runtime->hooksInstalled,
           g_runtime->config.hotkeyScanCode,
           g_runtime->config.duration,
           g_runtime->config.speedBonus,
+          g_runtime->config.playerStealthAlpha,
+          g_runtime->config.shadowEffectShader,
           g_runtime->config.minRadius,
           g_runtime->config.maxRadius,
           g_runtime->config.requireDagger,
           g_runtime->config.enableShadowDash);
+        break;
+      }
+      case SKSE::MessagingInterface::kPreLoadGame:
+      case SKSE::MessagingInterface::kNewGame: {
+        ResetSession(RE::PlayerCharacter::GetSingleton());
         break;
       }
       default:
@@ -171,21 +324,39 @@ extern "C" __declspec(dllexport) void* RequestPluginAPI(SITDAPI::InterfaceVersio
 
 SKSEPluginLoad(const SKSE::LoadInterface* skse)
 {
-  SKSE::Init(skse);
   (void)SetupLog();
+  SKSE::Init(skse, SKSE::InitInfo{.log = false, .trampoline = true, .trampolineSize = 256});
 
   g_runtime = std::make_unique<RuntimeState>();
 
   const auto iniPath = std::filesystem::path{"Data/SKSE/Plugins/ShadowsInTheDarkness.ini"};
   g_runtime->config  = Domain::LoadConfigFromFile(iniPath);
+  g_runtime->controller.SetConfig(g_runtime->config);
+  SyncMirrors();
+
   if (auto* log = spdlog::default_logger_raw()) {
-    log->set_level(ParseLogLevel(g_runtime->config.logLevel));
+    const auto lvl = ParseLogLevel(g_runtime->config.logLevel);
+    log->set_level(lvl);
+    log->flush_on(lvl);
   }
 
-  logger::info("ShadowsInTheDarkness v0.1.0 initializing (standalone Stage 0.2 bootstrap)");
+  logger::info("ShadowsInTheDarkness v0.1.0 initializing (runtime {})", skse->RuntimeVersion().string());
 
   if (auto* messaging = SKSE::GetMessagingInterface()) {
     messaging->RegisterListener(OnSKSEMessage);
+  } else {
+    logger::error("SKSE messaging interface unavailable");
+    return false;
+  }
+
+  if (auto* serialization = SKSE::GetSerializationInterface()) {
+    serialization->SetUniqueID(kSerUniqueId);
+    serialization->SetSaveCallback(OnSave);
+    serialization->SetLoadCallback(OnLoad);
+    serialization->SetRevertCallback(OnRevert);
+  } else {
+    logger::error("SKSE serialization interface unavailable");
+    return false;
   }
 
   return true;

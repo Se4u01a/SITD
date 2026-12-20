@@ -1,28 +1,28 @@
 # Status — ShadowsInTheDarkness (`SITD`)
 
 ## Быстрое восстановление контекста (Handover)
-- **Текущая веха:** `Этап 1.1` (`DONE`) — реализовано чистое доменное ядро `Shroud of Shadow` (`DetectionFormula`, `OpenStealthController`, `OpenStealthRenderData`) с полным покрытием всех BDD-сценариев из `docs/SPEC.md` (`311 assertions passed`).
+- **Текущая веха:** `Этап 2.1` (`DONE`) — реализован автономный слой невидимости и визуала игрока (`DetectionSnapshot`, `DetectionOverrides`, `PlayerVisualController`, SKSE cosave `'SITD'` / `'SPDB'`), без зависимости от `SOF9.dll`.
 - **Автономность:** `ShadowsInTheDarkness.dll` полностью независим от `SOF9.dll` / `SOF9.esp`.
 - **Единая команда проверки:** `.\tools\Dev.ps1 check`
 - **Блокеры:** нет.
 
 ## Реализовано и покрыто автотестами
-- **Этап `0.1` (`DONE`):** первичная инициализация репозитория, DX-контура (`xmake.lua` `/W4 /WX`, `Dev.ps1`, `VerifyInvariants.py`, pre-commit) и документации.
-- **Этап `0.2` (`DONE`):** полная отвязка от `SOF9`, обновление спецификации/плана под автономный `Shroud of Shadow`, флаговый конфиг (`HotkeyScanCode=45` (`X`), `[Shroud]`, `HighLevelThreshold`, `RequireDagger`, `EnableShadowDash`).
-- **Этап `1.1` (`DONE`):**
-  - `src/domain/OpenStealthRenderData.h`: чистые POD-структуры снимка кадра (`Vec3`, `EnemyRenderTrack`, `OpenStealthRenderFrame`).
-  - `src/domain/DetectionFormula.h/.cpp`: расчёт `visualRadius` (ровный круг спереди) и `effectiveRadius` (`BackRadiusMult` со спины), порог `EnemyLevel >= PlayerSneak + HighLevelThreshold`, клампы `[MinRadius, MaxRadius]` / `HardMaxMultiplier`, линейный `proximityFactor` (`1.0..MaxProximityMult`), скорость конуса и геометрия `ComputeShadowDashPlan`.
-  - `src/domain/OpenStealthController.h/.cpp`: конечный автомат `Shroud of Shadow` (toggle `X`, таймер + безлимитный режим, пауза КД и живое сжатие КД в `SetConfig`, треки конусов с заморозкой `coneYaw` при откате, `HighAlert` на всю `CombatGroup` при обнаружении в бою vs `isHostileOrInCombat=false` для нейтральных вне боя, близкая активация, флаговые ранние срывы, `AmbushWindow` кинжалом на 1 удар, команда `ExecuteShadowDash`, lifecycle `Reset`).
-  - `tests/MainTests.cpp`: полный набор детерминированных BDD-тестов.
+- **Этапы `0.1`–`0.2` (`DONE`):** каркас репозитория, DX-контур, отвязка от `SOF9`, спецификация `Shroud of Shadow` и флаговый конфиг.
+- **Этап `1.1` (`DONE`):** чистое доменное ядро (`DetectionFormula`, `OpenStealthController`, `OpenStealthRenderData`, BDD-тесты).
+- **Этап `2.1` (`DONE`):**
+  - `src/domain/DetectionSnapshot.h`: lock-free seqlock-срез `DetectionStateView` (без decoy/phantom полей) + unit-тесты.
+  - `src/engine/DetectionOverrides.h/.cpp`: хуки `DoDetect` (`SE 41659+0x526`, `AE 42742+0x67B`), `AIProcess::SetActorsDetectionEvent` (7 SE call-sites), `CaptureAnchorPose` и `SuppressNearbyDetection` вокруг движущегося игрока (bump-detection + `high->knowledgeArray` для боевых и мирных NPC + закрепление `CombatGroup` на якоре).
+  - `src/engine/PlayerVisualController.h/.cpp`: `SetAlpha` + vtable-хук `PlayerCharacter::UpdateAlpha` (слот `0x0E0`), ванильный шейдер `DA02ArmorShadow` (`0x00081180`, с защитой Эбонитовой Кольчуги), временный `SpeedBonus` (`SpeedMult` + `±0.01 kCarryWeight` refresh) и `CleanupLeakedSpeedBonus`.
+  - `src/Plugin.cpp`: трамплин `SKSE::InitInfo` (`256` байт), установка хуков на `kDataLoaded`, SKSE cosave `'SITD'` / `'SPDB'` (`OnSave` / `OnLoad` / `OnRevert`), исполнение команд `EnableStealth` / `DisableStealth` и сброс на `kPreLoadGame` / `kNewGame`.
 - **Фактически запущенные автоматические проверки:**
-  - `.\tools\Dev.ps1 check` — **4/4 инварианта пройдено** (включая `domain_purity`), сборка `ShadowsInTheDarkness.dll` + `ShadowsInTheDarkness.Tests` + `ShadowsInTheDarkness.SDKCheck` под `/W4 /WX` (0 ошибок, 0 предупреждений), `ShadowsInTheDarkness.Tests` (**311 assertions passed, 0 failed**).
+  - `.\tools\Dev.ps1 check` — **4/4 инварианта пройдено**, сборка `ShadowsInTheDarkness.dll` + `ShadowsInTheDarkness.Tests` + `ShadowsInTheDarkness.SDKCheck` под `/W4 /WX` (0 ошибок, 0 предупреждений), `ShadowsInTheDarkness.Tests` (**325 assertions passed, 0 failed**).
 
 ## Подтверждено в реальной / ручной проверке (Skyrim SE `1.5.97`, MO2 `SBORKA`)
-- Пока нет (запланировано начиная с `Этапа 2–3`, при отключённом `SOF9`).
+- Пока нет (первый живой прогон — после `Этапа 2.2`, когда появятся `FrameHook`, `GameEvents` с хоткеем `X`, `EnemySensor` и `DetectionReveal`).
 
 ## Ожидает реальной / ручной проверки в игре
-- Полевые тест-кейсы `OS-01..OS-09` из `docs/TESTING.md` (по мере реализации этапов `2–4`).
+- Полевые тест-кейсы `OS-01..OS-09` из `docs/TESTING.md` (по мере реализации этапов `2.2–4`).
 
 ## Следующие шаги
-1. Перейти к `Этапу 2.1` — встроенный автономный слой невидимости и визуала игрока (`DetectionSnapshot`, `DetectionOverrides`, `PlayerVisualController`, SKSE cosave `'SITD'` / `'SPDB'`).
-2. Перейти к `Этапу 2.2` — `EnemySensor`, `DetectionReveal`, `FrameHook` и `GameEvents` (хоткей `X`, ранние срывы, lifecycle).
+1. Перейти к `Этапу 2.2` — `EnemySensor` (+ троттленный LOS raycast), `DetectionReveal` (`CombatGroup` vs нейтральный `detectLevel = 100`), `FrameHook` (`PlayerCharacter::Update`) и `GameEvents` (хоткей `X` toggle, каст/атака/спринт/активация/урон, lifecycle).
+2. После `Этапа 2.2` можно выполнить первый деплой в MO2 и проверить базовую механику в игре (`OS-01`, `OS-03`, `OS-04`, `OS-05`, `OS-09`).

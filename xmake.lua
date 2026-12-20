@@ -29,14 +29,8 @@ target("ShadowsInTheDarkness")
     })
     add_includedirs("src", "include")
     set_pcxxheader("src/PCH.h")
-    add_files("src/*.cpp", "src/domain/*.cpp")
-    if #os.files("src/engine/*.cpp") > 0 then
-        add_files("src/engine/*.cpp")
-    end
-    add_headerfiles("include/*.h", "src/*.h", "src/domain/*.h")
-    if #os.files("src/engine/*.h") > 0 then
-        add_headerfiles("src/engine/*.h")
-    end
+    add_files("src/*.cpp", "src/domain/*.cpp", "src/engine/*.cpp")
+    add_headerfiles("include/*.h", "src/*.h", "src/domain/*.h", "src/engine/*.h")
     add_cxxflags("/utf-8", "/Zc:preprocessor", "/W4", "/WX", {tools = "cl"})
     on_load(function (target)
         target:add("files", path.join(target:autogendir(), "commonlib-plugin.rc"), {always_added = true})

@@ -1,6 +1,6 @@
 # Архитектура системы — ShadowsInTheDarkness (`SITD`)
 
-> **Статус документа:** `Этап 1.1` — реализовано чистое доменное ядро (`OpenStealthConfig`, `DetectionFormula`, `OpenStealthController`, `OpenStealthRenderData`), покрытое 311 assertions в `ShadowsInTheDarkness.Tests`. Модули этапов `2–6` помечены как `planned`.
+> **Статус документа:** `Этап 2.1` — реализованы доменное ядро (`OpenStealthConfig`, `DetectionSnapshot`, `DetectionFormula`, `OpenStealthController`, `OpenStealthRenderData`, 325 assertions) и автономный слой скрытности/визуала игрока (`DetectionOverrides`, `PlayerVisualController`, cosave `'SITD'`). Модули этапов `2.2–6` помечены как `planned`.
 
 ---
 
@@ -25,9 +25,9 @@
 |   Доменное ядро (Pure C++)    |             |    SKSE / Engine Adapters           |
 |   (src/domain/, без RE/Win)   |             |    (src/engine/, CommonLibSSE)      |
 |                               |             |                                     |
-| - OpenStealthConfig      [OK] |             | - DetectionOverrides      [planned] |
-| - DetectionSnapshot [planned] |<--seqlock---|   (DoDetect, Noise, Knowledge, Bump)|
-| - DetectionFormula       [OK] |             | - PlayerVisualController  [planned] |
+| - OpenStealthConfig      [OK] |             | - DetectionOverrides           [OK] |
+| - DetectionSnapshot      [OK] |<--seqlock---|   (DoDetect, Noise, Knowledge, Bump)|
+| - DetectionFormula       [OK] |             | - PlayerVisualController       [OK] |
 | - OpenStealthController  [OK] |--commands-->|   (Alpha, DA02ArmorShadow, Speed)   |
 |   (Shroud, cones, HighAlert,  |             | - EnemySensor + LOS       [planned] |
 |    AmbushWindow, ShadowDash)  |             | - DetectionReveal         [planned] |
@@ -51,7 +51,7 @@
    - `SKSEMenuFramework::AddSectionItem` — панель живой настройки параметров и флагов в игре.
 2. **Публичный C++ ABI (`include/ShadowsInTheDarknessAPI.h`, `SITDAPI::IVSITD_1`):**
    - Чистый C++ ABI без CommonLibSSE и не-ABI STL-контейнеров; проверяется отдельным таргетом `ShadowsInTheDarkness.SDKCheck`.
-3. **SKSE Cosave (`'SITD'`, `planned` в Этапе 2.1):**
+3. **SKSE Cosave (`'SITD'`, `[OK]`):**
    - Запись `'SPDB'` (v1) для гарантированного снятия временного `SpeedBonus` (`SpeedMult`) при сохранении прямо во время `Shroud of Shadow` и последующей загрузке.
 4. **`GhostTrails.dll` (`planned` в Этапе 10):**
    - Опциональный визуальный слой для будущей механики бессмертных теневых фантомов (в v0.1 не требуется).

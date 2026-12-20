@@ -1,0 +1,206 @@
+#include "PCH.h"
+#include "engine/PlayerVisualController.h"
+
+#include <algorithm>
+#include <cmath>
+#include <vector>
+
+namespace SITD::Engine
+{
+  namespace
+  {
+    PlayerVisualController g_visualController;
+
+    void RefreshMovementSpeed(RE::ActorValueOwner* avOwner)
+    {
+      if (!avOwner) return;
+      // Zero-net temporary CarryWeight nudge forces immediate recalculation of cached walk/run speed after SpeedMult changes.
+      avOwner->ModActorValue(RE::ACTOR_VALUE_MODIFIER::kTemporary, RE::ActorValue::kCarryWeight, 0.01f);
+      avOwner->ModActorValue(RE::ACTOR_VALUE_MODIFIER::kTemporary, RE::ActorValue::kCarryWeight, -0.01f);
+    }
+
+    bool IsPlayerShadowShader(
+      const RE::ShaderReferenceEffect* effect,
+      RE::ObjectRefHandle              playerHandle) noexcept
+    {
+      return effect && playerHandle && effect->target == playerHandle && effect->effectData &&
+             effect->effectData->GetFormID() == PlayerVisualController::kVanillaShadowShaderFormId;
+    }
+  }  // namespace
+
+  PlayerVisualController& GetPlayerVisualController() noexcept
+  {
+    return g_visualController;
+  }
+
+  bool PlayerVisualController::InstallHooks()
+  {
+    REL::Relocation<std::uintptr_t> vtbl{RE::VTABLE_PlayerCharacter[0]};
+    originalUpdateAlpha_ = vtbl.write_vfunc(0x0E0, UpdateAlphaThunk);
+    logger::info("Installed PlayerCharacter::UpdateAlpha vtable hook (slot 0x0E0)");
+    return true;
+  }
+
+  void PlayerVisualController::UpdateAlphaThunk(RE::PlayerCharacter* self)
+  {
+    originalUpdateAlpha_(self);
+    if (self && g_visualController.active_.load(std::memory_order_acquire)) {
+      const float alpha = g_visualController.targetAlpha_.load(std::memory_order_acquire);
+      self->SetAlpha(alpha);
+    }
+  }
+
+  void PlayerVisualController::ApplyStealthVisuals(
+    RE::PlayerCharacter* player,
+    float                alpha,
+    bool                 enableShadowShader,
+    float                shadowDuration)
+  {
+    const float clamped = std::clamp(alpha, 0.05f, 1.0f);
+    targetAlpha_.store(clamped, std::memory_order_release);
+    active_.store(true, std::memory_order_release);
+
+    if (!player) return;
+
+    player->SetAlpha(clamped);
+
+    StopTrackedShadowShader(player);
+    if (!enableShadowShader) return;
+
+    auto* shader = RE::TESForm::LookupByID<RE::TESEffectShader>(kVanillaShadowShaderFormId);
+    if (!shader) return;
+
+    auto*      processLists = RE::ProcessLists::GetSingleton();
+    const auto playerHandle = player->GetHandle();
+
+    // Snapshot pre-existing DA02ArmorShadow effects on the player (e.g., worn Ebony Mail)
+    // so we only stop the ShaderReferenceEffect created by ShadowsInTheDarkness.
+    std::vector<RE::ShaderReferenceEffect*> existing;
+    if (processLists && playerHandle) {
+      processLists->ForEachShaderEffect([&](RE::ShaderReferenceEffect* effect) {
+        if (IsPlayerShadowShader(effect, playerHandle)) {
+          existing.push_back(effect);
+        }
+        return RE::BSContainer::ForEachResult::kContinue;
+      });
+    }
+
+    const float safeDuration =
+      (shadowDuration < 0.0f) ? -1.0f : std::clamp(shadowDuration, 0.1f, 3600.0f);
+    (void)player->ApplyEffectShader(shader, safeDuration);
+    hasAppliedShadowShader_ = true;
+
+    if (processLists && playerHandle) {
+      processLists->ForEachShaderEffect([&](RE::ShaderReferenceEffect* effect) {
+        if (!IsPlayerShadowShader(effect, playerHandle) || !effect->ownController || effect->finished) {
+          return RE::BSContainer::ForEachResult::kContinue;
+        }
+        if (std::find(existing.begin(), existing.end(), effect) == existing.end()) {
+          trackedShader_   = effect;
+          trackedShaderId_ = effect->effectID;
+          return RE::BSContainer::ForEachResult::kStop;
+        }
+        return RE::BSContainer::ForEachResult::kContinue;
+      });
+    }
+  }
+
+  void PlayerVisualController::StopTrackedShadowShader(RE::PlayerCharacter* player)
+  {
+    if (!hasAppliedShadowShader_ && !trackedShader_ && trackedShaderId_ == 0) {
+      return;
+    }
+
+    auto*               targetPtr = trackedShader_;
+    const std::uint32_t targetId  = trackedShaderId_;
+    const bool          hadAny    = hasAppliedShadowShader_;
+
+    trackedShader_          = nullptr;
+    trackedShaderId_        = 0;
+    hasAppliedShadowShader_ = false;
+
+    auto* processLists = RE::ProcessLists::GetSingleton();
+    if (!processLists) return;
+
+    const auto playerHandle = player ? player->GetHandle() : RE::ObjectRefHandle{};
+    processLists->ForEachShaderEffect([targetPtr, targetId, hadAny, playerHandle](RE::ShaderReferenceEffect* effect) {
+      if (!IsPlayerShadowShader(effect, playerHandle)) {
+        return RE::BSContainer::ForEachResult::kContinue;
+      }
+
+      const bool exactMatch = (targetPtr && effect == targetPtr) || (targetId != 0 && effect->effectID == targetId);
+      const bool ownedMatch = hadAny && effect->ownController;
+      if (exactMatch || ownedMatch) {
+        effect->finished        = true;
+        effect->lifetime        = 0.0f;
+        effect->age             = 1.0f;
+        effect->effectShaderAge = 100.0f;
+      }
+      return RE::BSContainer::ForEachResult::kContinue;
+    });
+  }
+
+  void PlayerVisualController::RestoreVisuals(RE::PlayerCharacter* player)
+  {
+    const bool wasActive = active_.exchange(false, std::memory_order_acq_rel);
+    targetAlpha_.store(1.0f, std::memory_order_release);
+    StopTrackedShadowShader(player);
+
+    if (wasActive && player) {
+      player->SetAlpha(1.0f);
+      player->UpdateAlpha();
+    }
+  }
+
+  void PlayerVisualController::ApplySpeedBonus(RE::PlayerCharacter* player, float speedBonus)
+  {
+    if (!player) return;
+    RemoveSpeedBonus(player);
+
+    if (!std::isfinite(speedBonus) || speedBonus <= 0.0f) {
+      return;
+    }
+
+    const float clamped = std::clamp(speedBonus, 0.0f, 200.0f);
+    if (auto* avOwner = player->AsActorValueOwner()) {
+      avOwner->ModActorValue(RE::ACTOR_VALUE_MODIFIER::kTemporary, RE::ActorValue::kSpeedMult, clamped);
+      RefreshMovementSpeed(avOwner);
+      appliedSpeedBonus_ = clamped;
+    }
+  }
+
+  void PlayerVisualController::RemoveSpeedBonus(RE::PlayerCharacter* player)
+  {
+    if (appliedSpeedBonus_ == 0.0f) return;
+
+    const float delta  = appliedSpeedBonus_;
+    appliedSpeedBonus_ = 0.0f;
+
+    if (player) {
+      if (auto* avOwner = player->AsActorValueOwner()) {
+        avOwner->ModActorValue(RE::ACTOR_VALUE_MODIFIER::kTemporary, RE::ActorValue::kSpeedMult, -delta);
+        RefreshMovementSpeed(avOwner);
+      }
+    }
+  }
+
+  void PlayerVisualController::CleanupLeakedSpeedBonus(RE::PlayerCharacter* player, float leakedBonus)
+  {
+    if (!player || !std::isfinite(leakedBonus) || leakedBonus <= 0.0f) return;
+
+    const float clamped = std::clamp(leakedBonus, 0.0f, 200.0f);
+    if (auto* avOwner = player->AsActorValueOwner()) {
+      avOwner->ModActorValue(RE::ACTOR_VALUE_MODIFIER::kTemporary, RE::ActorValue::kSpeedMult, -clamped);
+      RefreshMovementSpeed(avOwner);
+      logger::info("Cleaned up leaked SITD speed bonus ({:.1f}) from loaded save", clamped);
+    }
+  }
+
+  void PlayerVisualController::Reset(RE::PlayerCharacter* player)
+  {
+    active_.store(false, std::memory_order_release);
+    targetAlpha_.store(1.0f, std::memory_order_release);
+    StopTrackedShadowShader(player);
+    RemoveSpeedBonus(player);
+  }
+}  // namespace SITD::Engine

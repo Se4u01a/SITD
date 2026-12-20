@@ -50,3 +50,15 @@
   - `DetectionFormula.h/.cpp` — формулы `visualRadius` / `effectiveRadius` (ровный визуальный круг + логический `BackRadiusMult`), порог `EnemyLevel >= PlayerSneak + HighLevelThreshold`, `ComputeConeFillRate` с линейным `proximityFactor` и `ComputeShadowDashPlan` (предпочтение за спину + fallback перед целью).
   - `OpenStealthController.h/.cpp` — полный конечный автомат: toggle `X`, конечный/безлимитный таймер, пауза КД (с живым сжатием `remainingCooldown_` в `SetConfig` при снижении КД в DebugMenu), рост/откат конуса с заморозкой `coneYaw`, `HighAlert` на `CombatGroup` vs нейтральный `RevealToEnemy(isHostileOrInCombat=false)`, близкая активация, флаговые срывы, `AmbushWindow` кинжалом (1 удар) и команда `ExecuteShadowDash`.
 - **Верификация:** `.\tools\Dev.ps1 check` — `4/4` инварианта, `/W4 /WX` 0 предупреждений, `ShadowsInTheDarkness.Tests` **311 assertions passed, 0 failed**.
+
+---
+
+## 2026-12-20 — Этап 2.1: Автономный слой скрытности, визуал игрока и cosave `'SITD'`
+
+### Реализация и ключевые адаптации из `SOF9`
+- Перенесено и очищено от ненужных частей (без `SOF9.dll`, без `HostileHook` и без `SOF9_DecoyRef`):
+  - `src/domain/DetectionSnapshot.h` — минимальный lock-free seqlock (`stealthActive`, `sessionId`, `AnchorPose`).
+  - `src/engine/DetectionOverrides.h/.cpp` — хуки `DoDetect` и `7/7` SE call-sites `AIProcess::SetActorsDetectionEvent`. `SuppressNearbyDetection` адаптирован под открытый сник с бегом/спринтом: радиус очистки `bumpedForce` и `high->knowledgeArray` считается от **текущей позиции игрока** (а не только от точки активации) и охватывает **как боевых, так и нейтральных NPC** вне боя, чтобы ванильное обнаружение не срабатывало раньше PoE2 Alert Cone; `CombatGroup` по-прежнему закрепляется на `AnchorPose`.
+  - `src/engine/PlayerVisualController.h/.cpp` — `UpdateAlpha` vtable-хук (`0x0E0`), `DA02ArmorShadow` (`0x00081180`, с защитой Эбонитовой Кольчуги), `SpeedBonus` (`SpeedMult` + `±0.01 kCarryWeight`) и `CleanupLeakedSpeedBonus`.
+  - `src/Plugin.cpp` — трамплин `256` байт, установка хуков на `kDataLoaded`, SKSE cosave `'SITD'` / `'SPDB'` (`OnSave`/`OnLoad`/`OnRevert`), маршалинг `IVSITD_1` на главный поток.
+- **Верификация:** `.\tools\Dev.ps1 check` — `4/4` инварианта, `/W4 /WX` 0 предупреждений, `ShadowsInTheDarkness.Tests` **325 assertions passed, 0 failed**.

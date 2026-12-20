@@ -1,6 +1,7 @@
 #define SITD_NO_WINDOWS_HELPER
 #include "ShadowsInTheDarknessAPI.h"
 #include "domain/DetectionFormula.h"
+#include "domain/DetectionSnapshot.h"
 #include "domain/OpenStealthConfig.h"
 #include "domain/OpenStealthController.h"
 
@@ -719,6 +720,42 @@ LogLevel=nonsense
     EXPECT(cmds.size() == 1 && cmds[0].type == CommandType::DisableStealth);
     EXPECT(cmds[0].breakReason == BreakReason::LifecycleReset);
   }
+
+  void TestDetectionSnapshotSeqlock()
+  {
+    using namespace SITD::Domain;
+
+    DetectionSnapshot snapshot{};
+    EXPECT(!snapshot.IsStealthActiveFast());
+    EXPECT(!snapshot.Read().stealthActive);
+
+    DetectionStateView view{};
+    view.stealthActive           = true;
+    view.sessionId               = 7u;
+    view.anchor.x                = 123.5f;
+    view.anchor.y                = -456.25f;
+    view.anchor.z                = 78.0f;
+    view.anchor.angleZ           = 1.25f;
+    view.anchor.cellFormId       = 0x0001A2B3u;
+    view.anchor.worldspaceFormId = 0x0000003Cu;
+
+    snapshot.Publish(view);
+    EXPECT(snapshot.IsStealthActiveFast());
+    const auto read = snapshot.Read();
+    EXPECT(read.stealthActive);
+    EXPECT(read.sessionId == 7u);
+    EXPECT(NearlyEqual(read.anchor.x, 123.5f));
+    EXPECT(NearlyEqual(read.anchor.y, -456.25f));
+    EXPECT(NearlyEqual(read.anchor.z, 78.0f));
+    EXPECT(NearlyEqual(read.anchor.angleZ, 1.25f));
+    EXPECT(read.anchor.cellFormId == 0x0001A2B3u);
+    EXPECT(read.anchor.worldspaceFormId == 0x0000003Cu);
+
+    snapshot.Clear();
+    EXPECT(!snapshot.IsStealthActiveFast());
+    EXPECT(!snapshot.Read().stealthActive);
+    EXPECT(snapshot.Read().sessionId == 0u);
+  }
 }  // namespace
 
 int main()
@@ -733,6 +770,7 @@ int main()
   TestConeGrowthDecayFreezeAndDetection();
   TestDaggerAmbushAndShadowDash();
   TestLifecycleReset();
+  TestDetectionSnapshotSeqlock();
 
   std::cout << "ShadowsInTheDarkness.Tests: " << g_passed << " assertions passed, " << g_failed << " failed\n";
   return g_failed == 0 ? 0 : 1;
