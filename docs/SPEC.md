@@ -15,7 +15,7 @@
   - механика растущего красного конуса поиска (поворот к игроку `coneYaw`, рост от центра к границе круга при наличии LOS, откат на последнем `coneYaw`, `High Alert` на всю `CombatGroup` в бою или `detectLevel = 100` без принудительного агра вне боя);
   - сохранение скрытности при беге и **спринте** (`BreakOnSprint = 0` по умолчанию), флаговые правила раннего срыва (`BreakOnSpellCast`, `BreakOnNonDaggerAttack`, `BreakOnActivate`, `BreakOnDamageTaken`);
   - система **`Ambush` кинжалом** (полноценная стоячая сник-атака с расчётом перков и иммунитетов `Requiem` + `Precision`, C++ колбэки `SITDAPI`, `ModCallbackEvent("SITD_AmbushHit")`, опциональный `AmbushSpell`) + конфигурируемый рывок **`Shadow Dash`** к врагу в прицеле при атаке из `Shroud of Shadow`;
-  - визуализация через `IOpenStealthRenderer` (нативный 2-проходный **D3D11 Depth Renderer**: Pass 1 затемняет мир в атмосферу «мира теней» `EnableShadowWorld` / `ShadowWorldDarken` и вырезает светлые зоны на земле вокруг врагов + тёмно-красный конус поиска; Pass 2 добавляет мягкое аддитивное освещение земли `CircleLightIntensity`, исключая тела врагов/волков и стены; плюс `SKSE Menu Framework` ImGui fallback, виньетка, off-screen дуга угроз, HUD-таймер и живая панель тюнинга);
+  - визуализация через `IOpenStealthRenderer` (однопроходный нативный **D3D11 Post-Process & Ground Lighting** с копированием backbuffer RTV: десатурация и холодный синий грейдинг в стиле *Splinter Cell: Conviction* (`ShadowWorldDesaturation`, `ShadowWorldTintRGBA`), мягкая радиальная виньетка по краям экрана в стиле *The Last of Us* / *Assassin's Creed* (`VignetteStrength`), физическое мультипликативное освещение земли внутри радиусов врагов (`CircleLightIntensity`) с исключением игрока, тел врагов и вертикальных поверхностей + тёмно-красный конус поиска; ImGui fallback, off-screen дуга угроз, HUD-таймер и живая панель тюнинга);
   - публичный C++ ABI (`include/ShadowsInTheDarknessAPI.h`) и Papyrus-обёртки.
 - **Вынесено в последующие этапы (v0.2+, не входит в v0.1, но учитывается в границах домена):**
   - отдельные правила для **лука** в `Shroud of Shadow` (Этап 8);
@@ -114,7 +114,7 @@ $$M_{\text{alert}} = \text{isHighAlert}\ ?\ \text{HighAlertRadiusMult}\ :\ 1.0$$
 - `[AlertCone]`: `ConeHalfAngleDeg`, `BaseFillSpeed`, `DecaySpeed`, `HighAlertSpeedMult`, `BackSpeedMult`, `SneakSlowdownFactor`, `MaxProximityMult`
 - `[Ambush]`: `ApplySneakAttack`, `RequireDagger`, `EnableShadowDash`, `ShadowDashMaxDistance`, `ShadowDashStopOffset`, `ShadowDashSpeed`, `ShadowDashBehindTarget`, `AmbushSpell`
 - `[Triggers]`: `HotkeyScanCode` (`45` = `X`)
-- `[Visual]`: `EnableRenderer`, `RendererMode` (`auto|d3d11|imgui`), `EnableShadowWorld`, `ShadowWorldDarken`, `ShadowWorldTintRGBA`, `CircleLightIntensity`, `EnableVignette`, `EnableOffscreenIndicators`, `EnableHudTimer`, `CircleSegments`, `GroundSamplePoints`, `CircleColorRGBA`, `HighAlertCircleColorRGBA`, `ConeColorRGBA`
+- `[Visual]`: `EnableRenderer`, `RendererMode` (`auto|d3d11|imgui`), `EnableShadowWorld`, `ShadowWorldDesaturation`, `ShadowWorldDarken`, `ShadowWorldTintRGBA`, `CircleLightIntensity`, `EnableVignette`, `VignetteStrength`, `EnableOffscreenIndicators`, `EnableHudTimer`, `CircleSegments`, `GroundSamplePoints`, `CircleColorRGBA`, `HighAlertCircleColorRGBA`, `ConeColorRGBA`
 - `[General]`: `LogLevel`
 
 ---

@@ -33,19 +33,27 @@ namespace SITD::Engine
     float                                      dynResScaleY{1.0f};
     float                                      timeSeconds{0.0f};
     std::uint32_t                              enemyCount{0};
-    float                                      shadowWorldDarken{0.0f};
+    float                                      playerRelPosX{0.0f};
+    float                                      playerRelPosY{0.0f};
+    float                                      playerRelPosZ{0.0f};
     float                                      shadowFade{0.0f};
-    float                                      circleLightIntensity{0.22f};
-    std::array<float, 4>                       shadowWorldTintRGBA{0.02f, 0.03f, 0.08f, 1.0f};
+    float                                      shadowWorldDesaturation{0.0f};
+    float                                      shadowWorldDarken{0.0f};
+    float                                      circleLightIntensity{0.55f};
+    float                                      vignetteStrength{0.0f};
+    float                                      maxThreatProgress{0.0f};
+    std::array<float, 4>                       shadowWorldTintRGBA{0.68f, 0.82f, 1.00f, 0.65f};
     std::array<float, 4>                       circleColorRGBA{0.85f, 0.92f, 1.0f, 0.45f};
     std::array<float, 4>                       highAlertCircleColorRGBA{1.0f, 0.58f, 0.18f, 0.68f};
     std::array<float, 4>                       coneColorRGBA{0.58f, 0.05f, 0.05f, 0.62f};
     std::array<DecalEnemyGpuData, kMaxEnemies> enemies{};
   };
 
-  // Native Direct3D 11 screen-space depth renderer:
-  //   Pass 1 (Alpha Blend): Shadow Realm world darkening with carved-out ground light pools & dark crimson alert cones.
-  //   Pass 2 (Additive Blend): Soft ground-only illumination inside detection circles (excludes actor bodies & walls).
+  // Native Direct3D 11 single-pass post-process & ground lighting renderer:
+  //   - Copies current backbuffer RTV into an internal SRV so true desaturation (Splinter Cell style),
+  //     cool shadow grading, photographic radial edge vignette (TLOU/AC style), and physical multiplicative
+  //     ground illumination inside enemy detection circles execute in one crisp fullscreen pass.
+  //   - Excludes player body, 1st-person viewmodel, enemy bodies (wolves/NPCs), and vertical surfaces.
   class D3D11DecalPass
   {
   public:
@@ -67,7 +75,7 @@ namespace SITD::Engine
       const Domain::Vec3& camPos,
       float               outInvViewProj[4][4]) noexcept;
 
-    // Executes the fullscreen Shadow World + ground lighting passes on the render thread.
+    // Executes the fullscreen stealth vision + ground lighting pass on the render thread.
     // Fully saves and restores all modified D3D11 pipeline state.
     void Render(const D3D11DecalFrameData& frame, float viewportX, float viewportY, float viewportW, float viewportH);
 

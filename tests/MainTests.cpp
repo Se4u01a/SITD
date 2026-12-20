@@ -68,8 +68,10 @@ namespace
     EXPECT(defaults.enableShadowDash);
     EXPECT(NearlyEqual(defaults.shadowDashSpeed, 1900.0f));
     EXPECT(defaults.enableShadowWorld);
-    EXPECT(NearlyEqual(defaults.shadowWorldDarken, 0.58f));
-    EXPECT(NearlyEqual(defaults.circleLightIntensity, 0.22f));
+    EXPECT(NearlyEqual(defaults.shadowWorldDesaturation, 0.72f));
+    EXPECT(NearlyEqual(defaults.shadowWorldDarken, 0.12f));
+    EXPECT(NearlyEqual(defaults.circleLightIntensity, 0.55f));
+    EXPECT(NearlyEqual(defaults.vignetteStrength, 0.68f));
     EXPECT(defaults.hotkeyScanCode == 45u);  // 'X'
     EXPECT(defaults.enableHudTimer);
 
@@ -130,10 +132,12 @@ HotkeyScanCode=0x2E
 [Visual]
 EnableRenderer=0
 EnableShadowWorld=0
-ShadowWorldDarken=0.72
-ShadowWorldTintRGBA=0.04,0.05,0.12,1.0
-CircleLightIntensity=0.35
+ShadowWorldDesaturation=0.85
+ShadowWorldDarken=0.25
+ShadowWorldTintRGBA=0.50,0.70,0.95,0.80
+CircleLightIntensity=0.80
 EnableVignette=0
+VignetteStrength=0.45
 EnableOffscreenIndicators=0
 EnableHudTimer=0
 CircleSegments=48
@@ -195,10 +199,12 @@ LogLevel=debug
 
     EXPECT(!cfg.enableRenderer);
     EXPECT(!cfg.enableShadowWorld);
-    EXPECT(NearlyEqual(cfg.shadowWorldDarken, 0.72f));
-    EXPECT(NearlyEqual(cfg.shadowWorldTintRGBA[2], 0.12f));
-    EXPECT(NearlyEqual(cfg.circleLightIntensity, 0.35f));
+    EXPECT(NearlyEqual(cfg.shadowWorldDesaturation, 0.85f));
+    EXPECT(NearlyEqual(cfg.shadowWorldDarken, 0.25f));
+    EXPECT(NearlyEqual(cfg.shadowWorldTintRGBA[2], 0.95f));
+    EXPECT(NearlyEqual(cfg.circleLightIntensity, 0.80f));
     EXPECT(!cfg.enableVignette);
+    EXPECT(NearlyEqual(cfg.vignetteStrength, 0.45f));
     EXPECT(!cfg.enableOffscreenIndicators);
     EXPECT(!cfg.enableHudTimer);
     EXPECT(cfg.circleSegments == 48u);

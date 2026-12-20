@@ -142,9 +142,11 @@ namespace SITD::Domain
       config.rendererMode = "auto";
     }
 
-    config.shadowWorldDarken    = ClampFinite(config.shadowWorldDarken, 0.0f, 0.88f, 0.58f);
-    for (auto& c : config.shadowWorldTintRGBA) c = ClampFinite(c, 0.0f, 1.0f, 0.05f);
-    config.circleLightIntensity = ClampFinite(config.circleLightIntensity, 0.0f, 1.0f, 0.22f);
+    config.shadowWorldDesaturation = ClampFinite(config.shadowWorldDesaturation, 0.0f, 1.0f, 0.72f);
+    config.shadowWorldDarken       = ClampFinite(config.shadowWorldDarken, 0.0f, 0.85f, 0.12f);
+    for (auto& c : config.shadowWorldTintRGBA) c = ClampFinite(c, 0.0f, 1.0f, 0.8f);
+    config.circleLightIntensity    = ClampFinite(config.circleLightIntensity, 0.0f, 1.5f, 0.55f);
+    config.vignetteStrength        = ClampFinite(config.vignetteStrength, 0.0f, 1.0f, 0.68f);
 
     config.circleSegments     = std::clamp(config.circleSegments, 16u, 96u);
     config.groundSamplePoints = std::clamp(config.groundSamplePoints, 0u, 24u);
@@ -252,10 +254,12 @@ namespace SITD::Domain
         if (key == "enablerenderer") cfg.enableRenderer = ParseBool(val, cfg.enableRenderer);
         else if (key == "renderermode") cfg.rendererMode = std::string(val);
         else if (key == "enableshadowworld") cfg.enableShadowWorld = ParseBool(val, cfg.enableShadowWorld);
+        else if (key == "shadowworlddesaturation") cfg.shadowWorldDesaturation = ParseFloat(val, cfg.shadowWorldDesaturation);
         else if (key == "shadowworlddarken") cfg.shadowWorldDarken = ParseFloat(val, cfg.shadowWorldDarken);
         else if (key == "shadowworldtintrgba") cfg.shadowWorldTintRGBA = ParseRGBA(val, cfg.shadowWorldTintRGBA);
         else if (key == "circlelightintensity") cfg.circleLightIntensity = ParseFloat(val, cfg.circleLightIntensity);
         else if (key == "enablevignette") cfg.enableVignette = ParseBool(val, cfg.enableVignette);
+        else if (key == "vignettestrength") cfg.vignetteStrength = ParseFloat(val, cfg.vignetteStrength);
         else if (key == "enableoffscreenindicators") cfg.enableOffscreenIndicators = ParseBool(val, cfg.enableOffscreenIndicators);
         else if (key == "enablehudtimer") cfg.enableHudTimer = ParseBool(val, cfg.enableHudTimer);
         else if (key == "circlesegments") cfg.circleSegments = ParseUInt(val, cfg.circleSegments);

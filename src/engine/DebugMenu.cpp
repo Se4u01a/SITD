@@ -108,11 +108,13 @@ namespace SITD::Engine
           else g_uiConfig.rendererMode = "auto";
           changed = true;
         }
-        changed |= api.checkbox("Enable Shadow World Atmosphere", &g_uiConfig.enableShadowWorld);
-        changed |= api.sliderFloat("Shadow World Darken", &g_uiConfig.shadowWorldDarken, 0.0f, 0.88f, "%.2f", 0);
-        changed |= api.colorEdit4("Shadow World Tint", g_uiConfig.shadowWorldTintRGBA.data(), 0);
-        changed |= api.sliderFloat("Ground Light Intensity", &g_uiConfig.circleLightIntensity, 0.0f, 1.0f, "%.2f", 0);
-        changed |= api.checkbox("Enable Vignette", &g_uiConfig.enableVignette);
+        changed |= api.checkbox("Enable Stealth Vision (Desat / Cool Grade)", &g_uiConfig.enableShadowWorld);
+        changed |= api.sliderFloat("Desaturation", &g_uiConfig.shadowWorldDesaturation, 0.0f, 1.0f, "%.2f", 0);
+        changed |= api.sliderFloat("Subtle Dimming", &g_uiConfig.shadowWorldDarken, 0.0f, 0.85f, "%.2f", 0);
+        changed |= api.colorEdit4("Cool Grade (RGB) + Strength (A)", g_uiConfig.shadowWorldTintRGBA.data(), 0);
+        changed |= api.sliderFloat("Ground Illumination", &g_uiConfig.circleLightIntensity, 0.0f, 1.5f, "%.2f", 0);
+        changed |= api.checkbox("Enable Radial Vignette", &g_uiConfig.enableVignette);
+        changed |= api.sliderFloat("Vignette Strength", &g_uiConfig.vignetteStrength, 0.0f, 1.0f, "%.2f", 0);
         changed |= api.checkbox("Enable Off-screen Threat Arcs", &g_uiConfig.enableOffscreenIndicators);
         changed |= api.checkbox("Enable HUD Timer", &g_uiConfig.enableHudTimer);
 

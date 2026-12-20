@@ -148,3 +148,14 @@
   - **Исключение тел врагов (волков/NPC):** адаптивная огибающая высоты `maxRise = 12 + 0.45 * r`, явная маска тела `actorBodyMask` (`delta.z > 5..18` при `r < 32..58`) и более строгий `slopeMask` (`0.32..0.66`) полностью убирают наложение эффекта на спины волков и тела NPC.
 - **Стремительный рывок `Shadow Dash` ([ShadowDash.h](file:///D:/projects/ShadowsInTheDarkness/src/engine/ShadowDash.h), [ShadowDash.cpp](file:///D:/projects/ShadowsInTheDarkness/src/engine/ShadowDash.cpp), [PhantomVisualAdapter.cpp](file:///D:/projects/ShadowsInTheDarkness/src/engine/PhantomVisualAdapter.cpp), [OpenStealthController.cpp](file:///D:/projects/ShadowsInTheDarkness/src/domain/OpenStealthController.cpp)):**
   - вместо мгновенного телепорта — быстрый многокадровый рывок в стиле «Стремительного рывка» (`ShadowDashSpeed=1900 u/s`, cubic ease-out `0.09..0.26 с`), с динамическим трекингом движущейся цели, плавной боковой дугой обхода при заходе за спину, теневыми силуэтами `GhostTrails` по траектории (`SpawnDashAfterimage`), покадровым Havok-контролем стен и земли, продлением `AmbushWindow` на длительность рывка и автоматическим доводящим ударом `NotifyAnimationGraph("attackStart")` при прибытии, если начальный замах уже завершился.
+
+
+---
+
+## 2026-12-20 — Однопроходный D3D11 постпроцесс: десатурация (Splinter Cell), радиальная виньетка (TLOU/AC) и мультипликативное освещение земли
+
+### Реализация (по фидбэку со скриншота прогона #5)
+- В [D3D11DecalPass.h](file:///D:/projects/ShadowsInTheDarkness/src/engine/D3D11DecalPass.h) / [D3D11DecalPass.cpp](file:///D:/projects/ShadowsInTheDarkness/src/engine/D3D11DecalPass.cpp) добавлено кэшированное копирование активного RTV в `sceneCopyTex`/`sceneCopySRV` (`CopyResource` / `ResolveSubresource`), позволившее выполнить всю картинку за **1 проход** (`PSMain`):
+  - **Десатурация и холодный синий грейдинг** (*Splinter Cell: Conviction*): `ShadowWorldDesaturation=0.72`, `ShadowWorldTintRGBA=0.68,0.82,1.00,0.65`, минимальное приглушение `ShadowWorldDarken=0.12` (мир не проваливается в темноту);
+  - **Радиальная виньетка по краям экрана** (*The Last of Us* / *Assassin's Creed*): гладкая эллиптическая виньетка в шейдере (`VignetteStrength=0.68`) с переходом к тёмно-багровому по мере роста угрозы;
+  - **Мультипликативное освещение земли** (`sceneRGB * (1 + boost * tint)`): вместо молочного аддитивного слоя поверх всего тёмные стебли травы и тени остаются контрастными, а земля внутри радиуса естественно подсвечивается и возвращает цвет; добавлено исключение собственного тела игрока (`g_PlayerRelPos`), 1st-person рук/кинжала, тел врагов и вертикальных поверхностей (`slopeMask 0.46..0.78`).

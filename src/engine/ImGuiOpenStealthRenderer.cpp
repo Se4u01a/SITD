@@ -288,16 +288,23 @@ namespace SITD::Engine
       if (wantD3D11) {
         if (D3D11DecalPass::BuildCameraRelativeInvViewProj(
               next.camera.worldToCam, camPos, next.d3d11Frame.invViewProjCamRel)) {
-          next.useD3D11                            = true;
-          next.d3d11Frame.valid                    = true;
-          next.d3d11Frame.timeSeconds              = elapsedTime_;
-          next.d3d11Frame.shadowWorldDarken        = config.enableShadowWorld ? config.shadowWorldDarken : 0.0f;
-          next.d3d11Frame.shadowFade               = shadowFade_;
-          next.d3d11Frame.circleLightIntensity     = config.circleLightIntensity;
-          next.d3d11Frame.shadowWorldTintRGBA      = config.shadowWorldTintRGBA;
-          next.d3d11Frame.circleColorRGBA          = config.circleColorRGBA;
-          next.d3d11Frame.highAlertCircleColorRGBA = config.highAlertCircleColorRGBA;
-          next.d3d11Frame.coneColorRGBA            = config.coneColorRGBA;
+          const auto pPos                              = player->GetPosition();
+          next.useD3D11                                = true;
+          next.d3d11Frame.valid                        = true;
+          next.d3d11Frame.timeSeconds                  = elapsedTime_;
+          next.d3d11Frame.playerRelPosX                = pPos.x - camPos.x;
+          next.d3d11Frame.playerRelPosY                = pPos.y - camPos.y;
+          next.d3d11Frame.playerRelPosZ                = pPos.z - camPos.z;
+          next.d3d11Frame.shadowFade                   = shadowFade_;
+          next.d3d11Frame.shadowWorldDesaturation      = config.enableShadowWorld ? config.shadowWorldDesaturation : 0.0f;
+          next.d3d11Frame.shadowWorldDarken            = config.enableShadowWorld ? config.shadowWorldDarken : 0.0f;
+          next.d3d11Frame.circleLightIntensity         = config.circleLightIntensity;
+          next.d3d11Frame.vignetteStrength             = config.enableVignette ? config.vignetteStrength : 0.0f;
+          next.d3d11Frame.maxThreatProgress            = frame.maxThreatProgress;
+          next.d3d11Frame.shadowWorldTintRGBA          = config.enableShadowWorld ? config.shadowWorldTintRGBA : std::array<float, 4>{1.0f, 1.0f, 1.0f, 0.0f};
+          next.d3d11Frame.circleColorRGBA              = config.circleColorRGBA;
+          next.d3d11Frame.highAlertCircleColorRGBA     = config.highAlertCircleColorRGBA;
+          next.d3d11Frame.coneColorRGBA                = config.coneColorRGBA;
 
           float dynX = 1.0f;
           float dynY = 1.0f;
@@ -503,13 +510,13 @@ namespace SITD::Engine
     const SMF::ImVec2 vpPos  = vp->pos;
     const SMF::ImVec2 vpSize = vp->size;
 
-    // 1. Vignette around screen edges while Shroud of Shadow is active (or fading out).
-    if (snap.shadowFade > 0.002f && snap.config.enableVignette) {
+    // 1. ImGui fallback vignette only when D3D11 radial vignette is not active.
+    if (!snap.useD3D11 && snap.shadowFade > 0.002f && snap.config.enableVignette) {
       const float threat = std::clamp(snap.maxThreatProgress, 0.0f, 1.0f);
       const float edgeR  = 0.04f + 0.34f * threat;
       const float edgeG  = 0.04f * (1.0f - threat);
       const float edgeB  = 0.12f * (1.0f - threat);
-      const float edgeA  = (0.36f + 0.24f * threat) * snap.shadowFade;
+      const float edgeA  = (0.36f + 0.24f * threat) * snap.shadowFade * snap.config.vignetteStrength;
 
       const SMF::ImU32 colEdge  = SMF::PackRGBA(edgeR, edgeG, edgeB, edgeA);
       const SMF::ImU32 colClear = SMF::PackRGBA(edgeR, edgeG, edgeB, 0.0f);
@@ -529,10 +536,12 @@ namespace SITD::Engine
         bg, {vpPos.x + vpSize.x - bandX, vpPos.y}, {vpPos.x + vpSize.x, vpPos.y + vpSize.y}, colClear, colEdge, colEdge, colClear);
     }
 
-    // 2. Shadow Realm + 3D detection lighting & alert cones (Native D3D11 Depth Decals when ready, else ImGui fallback).
+    // 2. Stealth Vision (desaturation + radial vignette) & 3D ground detection lighting.
     if ((snap.isActive || snap.shadowFade > 0.002f) && snap.camera.valid) {
-      if (snap.useD3D11 && api.addCallback &&
-          (snap.d3d11Frame.shadowWorldDarken > 0.002f || snap.d3d11Frame.enemyCount > 0u)) {
+      const bool d3d11HasWork =
+        snap.d3d11Frame.shadowWorldDesaturation > 0.002f || snap.d3d11Frame.shadowWorldDarken > 0.002f ||
+        snap.d3d11Frame.vignetteStrength > 0.002f || snap.d3d11Frame.enemyCount > 0u;
+      if (snap.useD3D11 && api.addCallback && d3d11HasWork) {
         pendingD3D11Frame_   = snap.d3d11Frame;
         pendingViewportPos_  = vpPos;
         pendingViewportSize_ = vpSize;

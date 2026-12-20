@@ -79,10 +79,12 @@ namespace SITD::Domain
     bool                 enableRenderer{true};
     std::string          rendererMode{"auto"};  // auto | d3d11 | imgui
     bool                 enableShadowWorld{true};
-    float                shadowWorldDarken{0.58f};
-    std::array<float, 4> shadowWorldTintRGBA{0.02f, 0.03f, 0.08f, 1.0f};
-    float                circleLightIntensity{0.22f};
+    float                shadowWorldDesaturation{0.72f};
+    float                shadowWorldDarken{0.12f};
+    std::array<float, 4> shadowWorldTintRGBA{0.68f, 0.82f, 1.00f, 0.65f};
+    float                circleLightIntensity{0.55f};
     bool                 enableVignette{true};
+    float                vignetteStrength{0.68f};
     bool                 enableOffscreenIndicators{true};
     bool                 enableHudTimer{true};
     std::uint32_t        circleSegments{40};
