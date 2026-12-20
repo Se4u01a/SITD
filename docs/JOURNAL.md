@@ -89,3 +89,10 @@
 - `src/engine/IOpenStealthRenderer.h` + `src/engine/ImGuiOpenStealthRenderer.h/.cpp` — снимок камеры (`Main::WorldRootCamera()`) и кэшированных высот земли на главном потоке, 3D near-plane clipping (отрезки + Sutherland-Hodgman треугольники) на рендер-потоке, ровные круги, заполняемый красный конус, виньетка, off-screen дуга угроз за спиной и HUD-таймер.
 - `src/engine/DebugMenu.h/.cpp` — живая панель настройки всех параметров/флагов/цветов в SMF.
 - **Верификация:** `.\tools\Dev.ps1 check` — `4/4` инварианта, `/W4 /WX` 0 предупреждений, `ShadowsInTheDarkness.Tests` **325 assertions passed, 0 failed**.
+
+### Полевой прогон #1 (Skyrim SE 1.5.97, MO2 `SBORKA`, `SOF9` отключён) и фиксы
+- **Подтверждено в игре:** `DoDetect`, `7/7` `SetActorsDetectionEvent`, `UpdateAlpha`, `FrameHook`, `SKSEMenuFramework.dll` v2.1 (`RegisterHudElement` + `AddSectionItem`) загрузились чисто (`0` ошибок/варнингов), круги рисуются, таймер/срывы работают.
+- **Найденные дефекты и исправления:**
+  1. *Зубчатые круги на горных склонах и камнях:* уменьшен вертикальный диапазон raycast (`+55/-75`, кламп `[-65, +50]`), увеличены `GroundSamplePoints` до `16`, добавлено 3-проходное циклическое гауссово сглаживание высот, косинусная интерполяция и лёгкая полупрозрачная заливка площади круга (`alpha * 0.14`), чтобы границу круга было легко читать на склонах.
+  2. *Неожиданный срыв за `~0.65 с` (`0xFF0017EA` в логе):* добавлена фильтрация невидимых/незагруженных акторов (`!Is3DLoaded() || !Get3D()`), флага `TESActorBaseData::AffectsStealthMeter()`, детей и мирных маунтов в `EnemySensor`; дефолт `CloseActivationRatio` снижен с `1.0` до `0.60` (чтобы активация у внешнего края круга не вешала мгновенный `HighAlert`); улучшена направленность off-screen дуги для угроз за спиной; в `DetectionReveal` добавлен подробный лог (имя актора, `dist`, `visR`, `effR`, `lvl`, `sneak`, `highAlert`, `behind`).
+  3. Исправлена проверка `$LASTEXITCODE` в `tools/Dev.ps1` `Invoke-Step` для PowerShell 5.1 при вызове `.ps1`-подскриптов.

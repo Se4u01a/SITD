@@ -14,10 +14,19 @@ namespace SITD::Engine
       if (!actor || !player || actor == player || actor->IsPlayerRef()) {
         return true;
       }
-      if (actor->IsDead() || actor->IsDisabled() || actor->IsGhost() || actor->IsInBleedout()) {
+      if (actor->IsDead() || actor->IsDisabled() || actor->IsGhost() || actor->IsInBleedout() || actor->IsChild()) {
+        return true;
+      }
+      if (!actor->Is3DLoaded() || !actor->Get3D()) {
+        return true;
+      }
+      if (const auto* base = actor->GetActorBase(); base && !base->AffectsStealthMeter()) {
         return true;
       }
       if (actor->IsPlayerTeammate() || actor->IsSummonedByPlayer()) {
+        return true;
+      }
+      if (actor->IsAMount() && !actor->IsHostileToActor(player)) {
         return true;
       }
       if (actor->IsCommandedActor()) {

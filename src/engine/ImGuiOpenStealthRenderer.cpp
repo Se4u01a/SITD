@@ -249,8 +249,8 @@ namespace SITD::Engine
     }
 
     const float worldScale = RE::bhkWorld::GetWorldScale();
-    const float fromZ      = baseZ + 90.0f;
-    const float toZ        = baseZ - 160.0f;
+    const float fromZ      = baseZ + 55.0f;
+    const float toZ        = baseZ - 75.0f;
 
     RE::bhkPickData pick{};
     pick.rayInput.from = RE::hkVector4(x * worldScale, y * worldScale, fromZ * worldScale, 0.0f);
@@ -268,7 +268,7 @@ namespace SITD::Engine
     }
 
     const float hitZ = fromZ + (toZ - fromZ) * pick.rayOutput.hitFraction;
-    return std::clamp(hitZ, baseZ - 140.0f, baseZ + 85.0f);
+    return std::clamp(hitZ, baseZ - 65.0f, baseZ + 50.0f);
   }
 
   float ImGuiOpenStealthRenderer::InterpolateSampledZ(
@@ -292,8 +292,10 @@ namespace SITD::Engine
     const float       scaled = wrapped * static_cast<float>(n);
     const std::size_t idx0   = static_cast<std::size_t>(scaled) % n;
     const std::size_t idx1   = (idx0 + 1) % n;
-    const float       frac   = scaled - std::floor(scaled);
-    const float       z      = sampleZ[idx0] + (sampleZ[idx1] - sampleZ[idx0]) * frac;
+    const float       t      = scaled - std::floor(scaled);
+    // Smooth cosine interpolation eliminates piecewise-linear kinks between terrain samples.
+    const float       smooth = 0.5f - 0.5f * std::cos(t * std::numbers::pi_v<float>);
+    const float       z      = sampleZ[idx0] + (sampleZ[idx1] - sampleZ[idx0]) * smooth;
     return z + kGroundLift;
   }
 
@@ -363,6 +365,18 @@ namespace SITD::Engine
             const float sx    = enemy.position.x + std::sin(angle) * enemy.visualRadius;
             const float sy    = enemy.position.y + std::cos(angle) * enemy.visualRadius;
             entry.sampleZ[i]  = SampleGroundHeight(world, sx, sy, enemy.position.z);
+          }
+          // Cyclic Gaussian smoothing (3 passes) removes rock/cliff sawtooth spikes while preserving true hill slope.
+          if (sampleCount >= 3) {
+            std::vector<float> tmp(sampleCount);
+            for (int pass = 0; pass < 3; ++pass) {
+              for (std::uint32_t i = 0; i < sampleCount; ++i) {
+                const auto prevIdx = (i == 0) ? (sampleCount - 1) : (i - 1);
+                const auto nextIdx = (i + 1) % sampleCount;
+                tmp[i]             = 0.25f * entry.sampleZ[prevIdx] + 0.50f * entry.sampleZ[i] + 0.25f * entry.sampleZ[nextIdx];
+              }
+              entry.sampleZ.swap(tmp);
+            }
           }
           raycastsSpent += sampleCount;
           entry.lastPos    = enemy.position;
@@ -491,7 +505,18 @@ namespace SITD::Engine
         const auto  backCol   = SMF::PackRGBA(0.0f, 0.0f, 0.0f, 0.32f * losAlpha);
         const float thickness = enemy.isHighLevel ? 3.2f : (enemy.isHighAlert ? 2.6f : 2.0f);
 
-        // Filled red search cone (drawn before outline so circle border remains readable).
+        // Subtle translucent ground disc makes the circle footprint easy to judge on slopes.
+        const std::size_t n = enemy.ringPoints.size();
+        if (n >= 3) {
+          const auto discFillCol = SMF::PackColor(baseRgba, (enemy.hasLOS ? 0.14f : 0.05f));
+          for (std::size_t i = 0; i < n; ++i) {
+            const auto& p0 = enemy.ringPoints[i];
+            const auto& p1 = enemy.ringPoints[(i + 1) % n];
+            DrawClippedTriangle3D(api, bg, m, port, minW, vpPos, vpSize, enemy.center, p0, p1, discFillCol);
+          }
+        }
+
+        // Filled red search cone (drawn over ground disc and under border outline).
         if (enemy.coneProgress > 0.01f && enemy.coneArcPoints.size() >= 2) {
           const auto coneFillCol = SMF::PackColor(snap.config.coneColorRGBA, enemy.hasLOS ? 1.0f : 0.40f);
           const auto coneEdgeCol = SMF::PackRGBA(
@@ -511,7 +536,6 @@ namespace SITD::Engine
         }
 
         // Smooth ground-conforming circle outline (always visualRadius so circling behind never snaps).
-        const std::size_t n = enemy.ringPoints.size();
         if (n >= 3) {
           for (std::size_t i = 0; i < n; ++i) {
             const auto& p0 = enemy.ringPoints[i];
@@ -541,9 +565,9 @@ namespace SITD::Engine
           if (isOffscreen) {
             float dirX = clipX;
             float dirY = -clipY;  // screen Y grows downward
-            if (clipW <= 0.0f && std::fabs(dirX) < 1e-2f && std::fabs(dirY) < 1e-2f) {
-              dirX = 0.0f;
-              dirY = 1.0f;  // directly behind -> bottom edge
+            if (clipW <= minW) {
+              // Enemy is behind the camera: always bias the arc toward the bottom half so "behind" is unmistakable.
+              dirY = std::max(std::fabs(dirY), 0.45f * std::max(1.0f, std::fabs(dirX)));
             }
             const float centerAngle = std::atan2(dirY, dirX);
             const float arcHalfRad  = (14.0f + 16.0f * enemy.coneProgress) * kDegToRad;

@@ -55,12 +55,28 @@ namespace SITD::Engine
     const auto         playerHandle = player->GetHandle();
     const RE::NiPoint3 playerPos    = player->GetPosition();
 
+    const char* detectorName = detector->GetName();
+    if (!detectorName || detectorName[0] == '\0') {
+      detectorName = "<unnamed>";
+    }
+
     // Always reveal in detector's ActorKnowledge (detectLevel = 100, hasLOS = 1).
     SetActorKnowledgeDetected(detector, playerHandle, playerPos);
 
     if (!revealCmd.isHostileOrInCombat) {
       // Neutral NPC outside combat: reveal detectLevel = 100 ONLY without forcing aggro/combat.
-      logger::debug("Shroud of Shadow revealed to neutral NPC 0x{:08X} (detectLevel=100, no forced aggro)", revealCmd.detectorFormId);
+      logger::info(
+        "Shroud of Shadow revealed to neutral NPC '{}' (0x{:08X}, dist={:.0f}, visR={:.0f}, effR={:.0f}, lvl={:.0f}, "
+        "sneak={:.0f}, highAlert={}, behind={}) - detectLevel=100, no forced aggro",
+        detectorName,
+        revealCmd.detectorFormId,
+        revealCmd.detectorDistance,
+        revealCmd.detectorVisualRadius,
+        revealCmd.detectorEffectiveRadius,
+        revealCmd.detectorLevel,
+        revealCmd.playerSneak,
+        revealCmd.wasHighAlert,
+        revealCmd.wasBehindEnemy);
       return;
     }
 
@@ -100,8 +116,17 @@ namespace SITD::Engine
     }
 
     logger::info(
-      "Shroud of Shadow broken by hostile detector 0x{:08X} (group={}, revealed to CombatGroup)",
+      "Shroud of Shadow broken by hostile '{}' (0x{:08X}, group={}, dist={:.0f}, visR={:.0f}, effR={:.0f}, lvl={:.0f}, "
+      "sneak={:.0f}, highAlert={}, behind={})",
+      detectorName,
       revealCmd.detectorFormId,
-      revealCmd.combatGroupId);
+      revealCmd.combatGroupId,
+      revealCmd.detectorDistance,
+      revealCmd.detectorVisualRadius,
+      revealCmd.detectorEffectiveRadius,
+      revealCmd.detectorLevel,
+      revealCmd.playerSneak,
+      revealCmd.wasHighAlert,
+      revealCmd.wasBehindEnemy);
   }
 }  // namespace SITD::Engine

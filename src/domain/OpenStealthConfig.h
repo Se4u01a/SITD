@@ -38,7 +38,7 @@ namespace SITD::Domain
     float highLevelRadiusMult{1.25f};
     float highAlertRadiusMult{1.30f};
     float hardMaxMultiplier{1.50f};
-    float closeActivationRatio{1.0f};
+    float closeActivationRatio{0.60f};
     float scanRadius{2600.0f};
 
     // [AlertCone]
@@ -68,7 +68,7 @@ namespace SITD::Domain
     bool                 enableOffscreenIndicators{true};
     bool                 enableHudTimer{true};
     std::uint32_t        circleSegments{40};
-    std::uint32_t        groundSamplePoints{12};
+    std::uint32_t        groundSamplePoints{16};
     std::array<float, 4> circleColorRGBA{0.85f, 0.92f, 1.0f, 0.45f};
     std::array<float, 4> highAlertCircleColorRGBA{1.0f, 0.58f, 0.18f, 0.68f};
     std::array<float, 4> coneColorRGBA{1.0f, 0.16f, 0.16f, 0.52f};

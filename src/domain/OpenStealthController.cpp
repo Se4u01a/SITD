@@ -198,8 +198,12 @@ namespace SITD::Domain
     renderFrame_.enemies.clear();
     renderFrame_.enemies.reserve(input.enemies.size());
 
-    float              frameMaxThreat = 0.0f;
-    const EnemySample* detector       = nullptr;
+    float                 frameMaxThreat = 0.0f;
+    const EnemySample*    detector       = nullptr;
+    float                 detectorDist   = 0.0f;
+    DetectionRadiusResult detectorRadii{};
+    bool                  detectorHighAlert = false;
+    bool                  detectorBehind    = false;
 
     for (const auto& enemy : input.enemies) {
       if (enemy.actorFormId == 0) {
@@ -233,7 +237,11 @@ namespace SITD::Domain
           input.playerSneak, dist, radii.effectiveRadius, isBehind, isHighAlert, config_);
         track.coneProgress = std::min(1.0f, track.coneProgress + rate * dt);
         if (track.coneProgress >= 1.0f && !detector) {
-          detector = &enemy;
+          detector          = &enemy;
+          detectorDist      = dist;
+          detectorRadii     = radii;
+          detectorHighAlert = isHighAlert;
+          detectorBehind    = isBehind;
         }
       } else {
         // Freeze coneYawRad and smoothly decay coneProgress.
@@ -287,11 +295,18 @@ namespace SITD::Domain
       }
 
       Command reveal{};
-      reveal.type                = CommandType::RevealToEnemy;
-      reveal.detectorFormId      = detector->actorFormId;
-      reveal.combatGroupId       = detector->combatGroupId;
-      reveal.isHostileOrInCombat = detector->isHostileOrInCombat;
-      reveal.revealPosition      = input.playerPosition;
+      reveal.type                    = CommandType::RevealToEnemy;
+      reveal.detectorFormId          = detector->actorFormId;
+      reveal.combatGroupId           = detector->combatGroupId;
+      reveal.isHostileOrInCombat     = detector->isHostileOrInCombat;
+      reveal.revealPosition          = input.playerPosition;
+      reveal.detectorDistance        = detectorDist;
+      reveal.detectorVisualRadius    = detectorRadii.visualRadius;
+      reveal.detectorEffectiveRadius = detectorRadii.effectiveRadius;
+      reveal.detectorLevel           = detector->level;
+      reveal.playerSneak             = input.playerSneak;
+      reveal.wasHighAlert            = detectorHighAlert;
+      reveal.wasBehindEnemy          = detectorBehind;
       outCommands.push_back(reveal);
 
       StopInternal(BreakReason::DetectedByCone, /*clearAmbush=*/true, /*triggerCooldown=*/true, outCommands);

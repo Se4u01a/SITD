@@ -79,11 +79,11 @@ namespace SITD::Engine
     float SampleGroundHeight(RE::bhkWorld* world, float x, float y, float baseZ) const;
     float InterpolateSampledZ(const std::vector<float>& sampleZ, float baseZ, float angleFraction) const noexcept;
 
-    static constexpr float         kGroundRefreshIntervalSec = 0.15f;
-    static constexpr float         kGroundMoveThresholdSq    = 20.0f * 20.0f;
-    static constexpr float         kGroundLift               = 4.0f;
-    static constexpr std::uint32_t kMaxGroundRaycastsPerFrame = 36u;
-    static constexpr std::uint32_t kConeWedgeSteps           = 10u;
+    static constexpr float         kGroundRefreshIntervalSec  = 0.15f;
+    static constexpr float         kGroundMoveThresholdSq     = 20.0f * 20.0f;
+    static constexpr float         kGroundLift                = 4.0f;
+    static constexpr std::uint32_t kMaxGroundRaycastsPerFrame = 48u;
+    static constexpr std::uint32_t kConeWedgeSteps            = 10u;
 
     std::int64_t                                        hudHandle_{-1};
     bool                                                initialized_{false};

@@ -70,6 +70,13 @@ namespace SITD::Domain
     std::uint32_t combatGroupId{0};
     bool          isHostileOrInCombat{false};
     Vec3          revealPosition{};
+    float         detectorDistance{0.0f};
+    float         detectorVisualRadius{0.0f};
+    float         detectorEffectiveRadius{0.0f};
+    float         detectorLevel{0.0f};
+    float         playerSneak{0.0f};
+    bool          wasHighAlert{false};
+    bool          wasBehindEnemy{false};
 
     // ExecuteShadowDash payload
     std::uint32_t dashTargetFormId{0};

@@ -111,7 +111,7 @@ namespace SITD::Domain
     config.highLevelRadiusMult  = ClampFinite(config.highLevelRadiusMult, 1.0f, 2.5f, 1.25f);
     config.highAlertRadiusMult  = ClampFinite(config.highAlertRadiusMult, 1.0f, 2.5f, 1.30f);
     config.hardMaxMultiplier    = ClampFinite(config.hardMaxMultiplier, 1.0f, 3.0f, 1.50f);
-    config.closeActivationRatio = ClampFinite(config.closeActivationRatio, 0.0f, 2.0f, 1.0f);
+    config.closeActivationRatio = ClampFinite(config.closeActivationRatio, 0.0f, 2.0f, 0.60f);
     config.scanRadius           = ClampFinite(config.scanRadius, 500.0f, 6000.0f, 2600.0f);
 
     config.coneHalfAngleDeg    = ClampFinite(config.coneHalfAngleDeg, 5.0f, 60.0f, 22.0f);

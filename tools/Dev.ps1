@@ -54,8 +54,9 @@ function Resolve-Python {
 function Invoke-Step {
     param([string]$Title, [scriptblock]$Body)
     Write-Host "==> $Title" -ForegroundColor Cyan
+    $global:LASTEXITCODE = 0
     & $Body
-    if ($LASTEXITCODE -ne 0) {
+    if ($null -ne $LASTEXITCODE -and $LASTEXITCODE -ne 0) {
         throw "Step '$Title' failed with exit code $LASTEXITCODE."
     }
 }
