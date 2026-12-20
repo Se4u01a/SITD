@@ -27,22 +27,25 @@ namespace SITD::Engine
   {
     static constexpr std::uint32_t kMaxEnemies = 32u;
 
-    bool                                        valid{false};
-    float                                       invViewProjCamRel[4][4]{};
-    float                                       dynResScaleX{1.0f};
-    float                                       dynResScaleY{1.0f};
-    float                                       timeSeconds{0.0f};
-    std::uint32_t                               enemyCount{0};
-    std::array<float, 4>                        circleColorRGBA{0.85f, 0.92f, 1.0f, 0.45f};
-    std::array<float, 4>                        highAlertCircleColorRGBA{1.0f, 0.58f, 0.18f, 0.68f};
-    std::array<float, 4>                        coneColorRGBA{1.0f, 0.16f, 0.16f, 0.52f};
-    std::array<DecalEnemyGpuData, kMaxEnemies>  enemies{};
+    bool                                       valid{false};
+    float                                      invViewProjCamRel[4][4]{};
+    float                                      dynResScaleX{1.0f};
+    float                                      dynResScaleY{1.0f};
+    float                                      timeSeconds{0.0f};
+    std::uint32_t                              enemyCount{0};
+    float                                      shadowWorldDarken{0.0f};
+    float                                      shadowFade{0.0f};
+    float                                      circleLightIntensity{0.22f};
+    std::array<float, 4>                       shadowWorldTintRGBA{0.02f, 0.03f, 0.08f, 1.0f};
+    std::array<float, 4>                       circleColorRGBA{0.85f, 0.92f, 1.0f, 0.45f};
+    std::array<float, 4>                       highAlertCircleColorRGBA{1.0f, 0.58f, 0.18f, 0.68f};
+    std::array<float, 4>                       coneColorRGBA{0.58f, 0.05f, 0.05f, 0.62f};
+    std::array<DecalEnemyGpuData, kMaxEnemies> enemies{};
   };
 
-  // Native Direct3D 11 screen-space depth decal renderer.
-  // Samples Skyrim's hardware depth buffer (kMAIN depthSRV) to project pixel-perfect,
-  // fwidth-antialiased detection circles and alert cones onto terrain, stairs, and slopes
-  // with natural Z-buffer occlusion behind walls, rocks, NPCs, and 1st-person viewmodels.
+  // Native Direct3D 11 screen-space depth renderer:
+  //   Pass 1 (Alpha Blend): Shadow Realm world darkening with carved-out ground light pools & dark crimson alert cones.
+  //   Pass 2 (Additive Blend): Soft ground-only illumination inside detection circles (excludes actor bodies & walls).
   class D3D11DecalPass
   {
   public:
@@ -60,11 +63,11 @@ namespace SITD::Engine
 
     // Builds camera-relative double-precision inverse view-projection matrix on the game main thread.
     [[nodiscard]] static bool BuildCameraRelativeInvViewProj(
-      const float       worldToCam[4][4],
+      const float         worldToCam[4][4],
       const Domain::Vec3& camPos,
-      float             outInvViewProj[4][4]) noexcept;
+      float               outInvViewProj[4][4]) noexcept;
 
-    // Executes the fullscreen depth-decal pass on the render thread (called from ImDrawList_AddCallback).
+    // Executes the fullscreen Shadow World + ground lighting passes on the render thread.
     // Fully saves and restores all modified D3D11 pipeline state.
     void Render(const D3D11DecalFrameData& frame, float viewportX, float viewportY, float viewportW, float viewportH);
 

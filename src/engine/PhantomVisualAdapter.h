@@ -28,6 +28,11 @@ namespace SITD::Engine
       float                            lifetime,
       const Domain::OpenStealthConfig& config);
 
+    void SpawnDashAfterimage(
+      RE::PlayerCharacter*             player,
+      float                            lifetime,
+      const Domain::OpenStealthConfig& config);
+
     void Tick(float deltaSeconds, RE::PlayerCharacter* player);
     void Reset();
 

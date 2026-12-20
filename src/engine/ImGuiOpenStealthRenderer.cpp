@@ -181,6 +181,7 @@ namespace SITD::Engine
   void ImGuiOpenStealthRenderer::Reset()
   {
     groundCache_.clear();
+    shadowFade_ = 0.0f;
     std::scoped_lock lock(snapshotMutex_);
     snapshot_ = {};
   }
@@ -252,6 +253,13 @@ namespace SITD::Engine
       return;
     }
 
+    const float safeDt = (std::isfinite(dt) && dt > 0.0f) ? dt : 0.0f;
+    if (config.enableRenderer && frame.isActive) {
+      shadowFade_ = std::min(1.0f, shadowFade_ + safeDt / 0.25f);
+    } else {
+      shadowFade_ = std::max(0.0f, shadowFade_ - safeDt / 0.20f);
+    }
+
     RenderSnapshot next{};
     next.hasFrame          = true;
     next.isActive          = frame.isActive;
@@ -261,10 +269,10 @@ namespace SITD::Engine
     next.remainingCooldown = frame.remainingCooldown;
     next.maxCooldown       = frame.maxCooldown;
     next.maxThreatProgress = frame.maxThreatProgress;
+    next.shadowFade        = shadowFade_;
     next.config            = config;
 
-    if (config.enableRenderer && frame.isActive && player) {
-      const float safeDt = (std::isfinite(dt) && dt > 0.0f) ? dt : 0.0f;
+    if (config.enableRenderer && (frame.isActive || shadowFade_ > 0.002f) && player) {
       elapsedTime_ += safeDt;
 
       Domain::Vec3 camPos{};
@@ -283,6 +291,10 @@ namespace SITD::Engine
           next.useD3D11                            = true;
           next.d3d11Frame.valid                    = true;
           next.d3d11Frame.timeSeconds              = elapsedTime_;
+          next.d3d11Frame.shadowWorldDarken        = config.enableShadowWorld ? config.shadowWorldDarken : 0.0f;
+          next.d3d11Frame.shadowFade               = shadowFade_;
+          next.d3d11Frame.circleLightIntensity     = config.circleLightIntensity;
+          next.d3d11Frame.shadowWorldTintRGBA      = config.shadowWorldTintRGBA;
           next.d3d11Frame.circleColorRGBA          = config.circleColorRGBA;
           next.d3d11Frame.highAlertCircleColorRGBA = config.highAlertCircleColorRGBA;
           next.d3d11Frame.coneColorRGBA            = config.coneColorRGBA;
@@ -491,13 +503,13 @@ namespace SITD::Engine
     const SMF::ImVec2 vpPos  = vp->pos;
     const SMF::ImVec2 vpSize = vp->size;
 
-    // 1. Vignette around screen edges while Shroud of Shadow is active.
-    if (snap.isActive && snap.config.enableVignette) {
+    // 1. Vignette around screen edges while Shroud of Shadow is active (or fading out).
+    if (snap.shadowFade > 0.002f && snap.config.enableVignette) {
       const float threat = std::clamp(snap.maxThreatProgress, 0.0f, 1.0f);
-      const float edgeR  = 0.06f + 0.36f * threat;
-      const float edgeG  = 0.05f * (1.0f - threat);
-      const float edgeB  = 0.14f * (1.0f - threat);
-      const float edgeA  = 0.36f + 0.24f * threat;
+      const float edgeR  = 0.04f + 0.34f * threat;
+      const float edgeG  = 0.04f * (1.0f - threat);
+      const float edgeB  = 0.12f * (1.0f - threat);
+      const float edgeA  = (0.36f + 0.24f * threat) * snap.shadowFade;
 
       const SMF::ImU32 colEdge  = SMF::PackRGBA(edgeR, edgeG, edgeB, edgeA);
       const SMF::ImU32 colClear = SMF::PackRGBA(edgeR, edgeG, edgeB, 0.0f);
@@ -517,9 +529,10 @@ namespace SITD::Engine
         bg, {vpPos.x + vpSize.x - bandX, vpPos.y}, {vpPos.x + vpSize.x, vpPos.y + vpSize.y}, colClear, colEdge, colEdge, colClear);
     }
 
-    // 2. 3D detection circles & alert cones (Native D3D11 Screen-Space Depth Decals when ready, else ImGui fallback).
-    if (snap.isActive && snap.camera.valid) {
-      if (snap.useD3D11 && api.addCallback && snap.d3d11Frame.enemyCount > 0u) {
+    // 2. Shadow Realm + 3D detection lighting & alert cones (Native D3D11 Depth Decals when ready, else ImGui fallback).
+    if ((snap.isActive || snap.shadowFade > 0.002f) && snap.camera.valid) {
+      if (snap.useD3D11 && api.addCallback &&
+          (snap.d3d11Frame.shadowWorldDarken > 0.002f || snap.d3d11Frame.enemyCount > 0u)) {
         pendingD3D11Frame_   = snap.d3d11Frame;
         pendingViewportPos_  = vpPos;
         pendingViewportSize_ = vpSize;

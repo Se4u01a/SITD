@@ -133,6 +133,7 @@ namespace SITD::Domain
 
     config.shadowDashMaxDistance = ClampFinite(config.shadowDashMaxDistance, 100.0f, 1500.0f, 450.0f);
     config.shadowDashStopOffset  = ClampFinite(config.shadowDashStopOffset, 40.0f, 200.0f, 90.0f);
+    config.shadowDashSpeed       = ClampFinite(config.shadowDashSpeed, 400.0f, 5000.0f, 1900.0f);
 
     const auto rmode = ToLower(config.rendererMode);
     if (rmode == "auto" || rmode == "d3d11" || rmode == "imgui") {
@@ -140,6 +141,10 @@ namespace SITD::Domain
     } else {
       config.rendererMode = "auto";
     }
+
+    config.shadowWorldDarken    = ClampFinite(config.shadowWorldDarken, 0.0f, 0.88f, 0.58f);
+    for (auto& c : config.shadowWorldTintRGBA) c = ClampFinite(c, 0.0f, 1.0f, 0.05f);
+    config.circleLightIntensity = ClampFinite(config.circleLightIntensity, 0.0f, 1.0f, 0.22f);
 
     config.circleSegments     = std::clamp(config.circleSegments, 16u, 96u);
     config.groundSamplePoints = std::clamp(config.groundSamplePoints, 0u, 24u);
@@ -238,6 +243,7 @@ namespace SITD::Domain
         else if (key == "enableshadowdash") cfg.enableShadowDash = ParseBool(val, cfg.enableShadowDash);
         else if (key == "shadowdashmaxdistance") cfg.shadowDashMaxDistance = ParseFloat(val, cfg.shadowDashMaxDistance);
         else if (key == "shadowdashstopoffset") cfg.shadowDashStopOffset = ParseFloat(val, cfg.shadowDashStopOffset);
+        else if (key == "shadowdashspeed") cfg.shadowDashSpeed = ParseFloat(val, cfg.shadowDashSpeed);
         else if (key == "shadowdashbehindtarget") cfg.shadowDashBehindTarget = ParseBool(val, cfg.shadowDashBehindTarget);
         else if (key == "ambushspell") cfg.ambushSpell = std::string(val);
       } else if (section == "triggers") {
@@ -245,6 +251,10 @@ namespace SITD::Domain
       } else if (section == "visual") {
         if (key == "enablerenderer") cfg.enableRenderer = ParseBool(val, cfg.enableRenderer);
         else if (key == "renderermode") cfg.rendererMode = std::string(val);
+        else if (key == "enableshadowworld") cfg.enableShadowWorld = ParseBool(val, cfg.enableShadowWorld);
+        else if (key == "shadowworlddarken") cfg.shadowWorldDarken = ParseFloat(val, cfg.shadowWorldDarken);
+        else if (key == "shadowworldtintrgba") cfg.shadowWorldTintRGBA = ParseRGBA(val, cfg.shadowWorldTintRGBA);
+        else if (key == "circlelightintensity") cfg.circleLightIntensity = ParseFloat(val, cfg.circleLightIntensity);
         else if (key == "enablevignette") cfg.enableVignette = ParseBool(val, cfg.enableVignette);
         else if (key == "enableoffscreenindicators") cfg.enableOffscreenIndicators = ParseBool(val, cfg.enableOffscreenIndicators);
         else if (key == "enablehudtimer") cfg.enableHudTimer = ParseBool(val, cfg.enableHudTimer);

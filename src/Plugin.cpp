@@ -42,6 +42,7 @@ namespace
     Domain::AnchorPose                         activeAnchor{};
     Engine::EnemySensor                           sensor{};
     Engine::PhantomVisualAdapter                  phantom{};
+    Engine::ShadowDash                            dash{};
     std::unique_ptr<Engine::IOpenStealthRenderer> renderer{};
     std::vector<Domain::EnemySample>           scratchSamples{};
     std::vector<Domain::Command>               scratchCommands{};
@@ -174,7 +175,7 @@ namespace
           break;
         }
         case Domain::CommandType::ExecuteShadowDash: {
-          (void)Engine::ShadowDash::Execute(player, cmd, g_runtime->config);
+          (void)g_runtime->dash.Start(player, cmd, g_runtime->config, &g_runtime->phantom);
           break;
         }
       }
@@ -191,6 +192,7 @@ namespace
     g_runtime->snapshot.Clear();
     g_runtime->sensor.Reset();
     g_runtime->phantom.Reset();
+    g_runtime->dash.Reset();
     if (g_runtime->renderer) {
       g_runtime->renderer->Reset();
     }
@@ -212,6 +214,7 @@ namespace
     }
 
     g_runtime->phantom.Tick(dt, player);
+    g_runtime->dash.Tick(player, dt, g_runtime->config, &g_runtime->phantom, g_runtime->controller.IsAmbushWindowOpen());
 
     if (g_runtime->controller.IsActive()) {
       Engine::DetectionOverrides::SuppressNearbyDetection(

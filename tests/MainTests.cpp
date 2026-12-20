@@ -66,6 +66,10 @@ namespace
     EXPECT(defaults.applySneakAttack);
     EXPECT(defaults.requireDagger);
     EXPECT(defaults.enableShadowDash);
+    EXPECT(NearlyEqual(defaults.shadowDashSpeed, 1900.0f));
+    EXPECT(defaults.enableShadowWorld);
+    EXPECT(NearlyEqual(defaults.shadowWorldDarken, 0.58f));
+    EXPECT(NearlyEqual(defaults.circleLightIntensity, 0.22f));
     EXPECT(defaults.hotkeyScanCode == 45u);  // 'X'
     EXPECT(defaults.enableHudTimer);
 
@@ -116,6 +120,7 @@ RequireDagger=0
 EnableShadowDash=0
 ShadowDashMaxDistance=600.0
 ShadowDashStopOffset=110.0
+ShadowDashSpeed=2400.0
 ShadowDashBehindTarget=0
 AmbushSpell=MyMod.esp|0x800
 
@@ -124,6 +129,10 @@ HotkeyScanCode=0x2E
 
 [Visual]
 EnableRenderer=0
+EnableShadowWorld=0
+ShadowWorldDarken=0.72
+ShadowWorldTintRGBA=0.04,0.05,0.12,1.0
+CircleLightIntensity=0.35
 EnableVignette=0
 EnableOffscreenIndicators=0
 EnableHudTimer=0
@@ -179,11 +188,16 @@ LogLevel=debug
     EXPECT(!cfg.enableShadowDash);
     EXPECT(NearlyEqual(cfg.shadowDashMaxDistance, 600.0f));
     EXPECT(NearlyEqual(cfg.shadowDashStopOffset, 110.0f));
+    EXPECT(NearlyEqual(cfg.shadowDashSpeed, 2400.0f));
     EXPECT(!cfg.shadowDashBehindTarget);
     EXPECT(cfg.ambushSpell == "MyMod.esp|0x800");
     EXPECT(cfg.hotkeyScanCode == 0x2Eu);
 
     EXPECT(!cfg.enableRenderer);
+    EXPECT(!cfg.enableShadowWorld);
+    EXPECT(NearlyEqual(cfg.shadowWorldDarken, 0.72f));
+    EXPECT(NearlyEqual(cfg.shadowWorldTintRGBA[2], 0.12f));
+    EXPECT(NearlyEqual(cfg.circleLightIntensity, 0.35f));
     EXPECT(!cfg.enableVignette);
     EXPECT(!cfg.enableOffscreenIndicators);
     EXPECT(!cfg.enableHudTimer);

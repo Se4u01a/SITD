@@ -140,6 +140,53 @@ namespace SITD::Engine
     }
   }
 
+  void PhantomVisualAdapter::SpawnDashAfterimage(
+    RE::PlayerCharacter*             player,
+    float                            lifetime,
+    const Domain::OpenStealthConfig& config)
+  {
+    if (!config.enableEntryPhantom || !player || !api_) {
+      return;
+    }
+
+    const auto handle = player->GetHandle().native_handle();
+    if (handle == 0) return;
+
+    const float safeLifetime = std::clamp(lifetime, 0.1f, 1.5f);
+
+    GhostTrailsAPI::SpawnOptions opts{};
+    if (config.useGhostTrailsDefault) {
+      opts.appearance = api_->GetDefaultAppearance();
+    } else {
+      opts.appearance.red       = config.phantomColorRGBA[0];
+      opts.appearance.green     = config.phantomColorRGBA[1];
+      opts.appearance.blue      = config.phantomColorRGBA[2];
+      opts.appearance.alpha     = std::min(0.75f, config.phantomColorRGBA[3]);
+      opts.appearance.intensity = config.phantomIntensity;
+      opts.appearance.rimPower  = config.phantomRimPower;
+    }
+    opts.count       = 1;
+    opts.interval    = 0.0f;
+    opts.lifetime    = safeLifetime;
+    opts.retryWindow = 0.05f;
+    opts.spawnWindow = 0.08f;
+
+    GhostTrailsAPI::RequestID reqId{};
+    if (api_->Spawn(handle, &opts, &reqId) == GhostTrailsAPI::Result::Accepted && reqId != 0) {
+      const auto pos = player->GetPosition();
+      requests_.push_back(ActiveRequest{
+        .sessionId        = 0,
+        .requestId        = reqId,
+        .releaseCountdown = safeLifetime + 0.15f,
+        .darkSilhouette   = IsDarkAppearance(config),
+        .darkApplied      = false,
+        .anchorX          = pos.x,
+        .anchorY          = pos.y,
+        .anchorZ          = pos.z,
+      });
+    }
+  }
+
   void PhantomVisualAdapter::ApplyDarkSilhouetteOverrides(RE::PlayerCharacter* player)
   {
     if (!player) return;

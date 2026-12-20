@@ -330,6 +330,7 @@ namespace SITD::Domain
     }
 
     if (QualifiesForAmbush(intent.weapon, config_.requireDagger)) {
+      float extraDashWindow = 0.0f;
       if (config_.enableShadowDash && intent.hasCrosshairTarget && intent.crosshairTarget.isValidTarget &&
           intent.crosshairTarget.actorFormId != 0) {
         const auto plan = ComputeShadowDashPlan(
@@ -339,6 +340,10 @@ namespace SITD::Domain
           intent.crosshairTarget.hasLOS,
           config_);
         if (plan.shouldDash) {
+          const float dashDist = Distance3D(intent.playerPosition, plan.primaryDestination);
+          const float safeSpd  = std::max(400.0f, config_.shadowDashSpeed);
+          extraDashWindow      = std::clamp(dashDist / safeSpd, 0.09f, 0.26f);
+
           Command dash{};
           dash.type               = CommandType::ExecuteShadowDash;
           dash.dashTargetFormId   = intent.crosshairTarget.actorFormId;
@@ -348,7 +353,7 @@ namespace SITD::Domain
         }
       }
 
-      ambushWindowRemaining_ = config_.ambushWindow;
+      ambushWindowRemaining_ = config_.ambushWindow + extraDashWindow;
       StopInternal(BreakReason::DaggerAttack, /*clearAmbush=*/false, /*triggerCooldown=*/true, outCommands);
       return true;
     }

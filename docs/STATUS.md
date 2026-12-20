@@ -1,7 +1,7 @@
 # Status — ShadowsInTheDarkness (`SITD`)
 
 ## Быстрое восстановление контекста (Handover)
-- **Текущая веха:** `Этап 4.1` (`DONE`) + полировка визуала/баланса — реализованы полноценный стоячий **`Ambush`** кинжалом (`AmbushSystem`, совместим с `Requiem` и `Precision`), рывок **`Shadow Dash`** (`ShadowDash` с проверками Havok-геометрии и доворотом к цели), а также однородные D3D11-зоны обнаружения без контрастного края, более тёмный красный конус (`ConeColorRGBA=0.58,0.05,0.05,0.62`) и замедление конуса со спины на 50% (`BackSpeedMult=0.50`).
+- **Текущая веха:** `Этап 4.1` (`DONE`) + **Shadow Realm & Rapid Shadow Dash** — реализованы 2-проходный D3D11 рендер «мира теней» (затемнение мира `EnableShadowWorld`/`ShadowWorldDarken` с плавным фейдом + аддитивное освещение земли внутри радиусов с исключением тел врагов/волков и стен), стремительный рывок `Shadow Dash` в стиле Whirlwind Sprint (`ShadowDashSpeed`, боковой обход, шлейфы `GhostTrails`, покадровые проверки Havok и удар по прибытии) и стоячий `Ambush` кинжалом (`Requiem` + `Precision`).
 - **Автономность:** `ShadowsInTheDarkness.dll` полностью независим от `SOF9.dll` / `SOF9.esp`.
 - **Единая команда проверки:** `.\tools\Dev.ps1 check`
 - **Блокеры:** нет.
@@ -13,7 +13,7 @@
   - `src/engine/ShadowDash.h/.cpp`: безопасный рывок к цели в перекрестии (с апгрейдом `EnemySensor::QueryCrosshairTarget` на `NiCamera::WorldPtToScreenPt3`, проверками препятствий и высоты пола через `bhkWorld::PickObject`, поддержкой `primary`/`fallback`, `SetPosition(..., true)`, `SetAngle` и синхронизацией 3rd-person камеры).
   - `src/engine/GameEvents.cpp`: добавлен `attackStartLeft` для мгновенного старта `Shadow Dash` при атаке кинжалом в левой руке.
 - **Фактически запущенные автоматические проверки:**
-  - `.\tools\Dev.ps1 check` — **4/4 инварианта пройдено**, сборка всех 3 таргетов под `/W4 /WX` (0 ошибок, 0 предупреждений), `ShadowsInTheDarkness.Tests` (**345 assertions passed, 0 failed**).
+  - `.\tools\Dev.ps1 check` — **4/4 инварианта пройдено**, сборка всех 3 таргетов под `/W4 /WX` (0 ошибок, 0 предупреждений), `ShadowsInTheDarkness.Tests` (**354 assertions passed, 0 failed**).
 
 ## Подтверждено в реальной / ручной проверке (Skyrim SE `1.5.97`, MO2 `SBORKA`)
 - Прогоны #1–#3 (Этапы 3.1–3.2): подтверждены работа хуков, D3D11 depth decals, тени-фантома, проверки меча и сброса КД.

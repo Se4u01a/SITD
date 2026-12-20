@@ -15,7 +15,7 @@
   - механика растущего красного конуса поиска (поворот к игроку `coneYaw`, рост от центра к границе круга при наличии LOS, откат на последнем `coneYaw`, `High Alert` на всю `CombatGroup` в бою или `detectLevel = 100` без принудительного агра вне боя);
   - сохранение скрытности при беге и **спринте** (`BreakOnSprint = 0` по умолчанию), флаговые правила раннего срыва (`BreakOnSpellCast`, `BreakOnNonDaggerAttack`, `BreakOnActivate`, `BreakOnDamageTaken`);
   - система **`Ambush` кинжалом** (полноценная стоячая сник-атака с расчётом перков и иммунитетов `Requiem` + `Precision`, C++ колбэки `SITDAPI`, `ModCallbackEvent("SITD_AmbushHit")`, опциональный `AmbushSpell`) + конфигурируемый рывок **`Shadow Dash`** к врагу в прицеле при атаке из `Shroud of Shadow`;
-  - визуализация через `IOpenStealthRenderer` (нативный **D3D11 Screen-Space Depth Decal** поверх Z-буфера с однородными зонами обнаружения без контрастной обводки и тёмно-красным конусом + `SKSE Menu Framework` ImGui fallback, виньетка, off-screen дуга угроз, опциональный HUD-таймер, живая панель тюнинга);
+  - визуализация через `IOpenStealthRenderer` (нативный 2-проходный **D3D11 Depth Renderer**: Pass 1 затемняет мир в атмосферу «мира теней» `EnableShadowWorld` / `ShadowWorldDarken` и вырезает светлые зоны на земле вокруг врагов + тёмно-красный конус поиска; Pass 2 добавляет мягкое аддитивное освещение земли `CircleLightIntensity`, исключая тела врагов/волков и стены; плюс `SKSE Menu Framework` ImGui fallback, виньетка, off-screen дуга угроз, HUD-таймер и живая панель тюнинга);
   - публичный C++ ABI (`include/ShadowsInTheDarknessAPI.h`) и Papyrus-обёртки.
 - **Вынесено в последующие этапы (v0.2+, не входит в v0.1, но учитывается в границах домена):**
   - отдельные правила для **лука** в `Shroud of Shadow` (Этап 8);
@@ -92,8 +92,8 @@ $$M_{\text{alert}} = \text{isHighAlert}\ ?\ \text{HighAlertRadiusMult}\ :\ 1.0$$
   - В v0.1 только атака **кинжалом** (`WEAPON_TYPE::kOneHandDagger`) из активного `Shroud of Shadow` открывает `AmbushWindow` (`0.45 с`) и потребляет заряд `Ambush` (`1 раз на сессию`).
   - Атаки любым другим оружием (мечи, топоры, луки в v0.1, кулаки, bash) при `BreakOnNonDaggerAttack = 1` просто завершают `Shroud of Shadow` без открытия `AmbushWindow`.
 - **Рывок к цели из теневого покрова (`Shadow Dash`):**
-  - Управляется флагами `[Ambush] EnableShadowDash`, `ShadowDashMaxDistance`, `ShadowDashStopOffset`, `ShadowDashBehindTarget`.
-  - При начале атаки кинжалом из активного `Shroud of Shadow`, если в точке прицела (перекрестия) находится враг в пределах `ShadowDashMaxDistance` и с прямой видимостью (LOS), игрок мгновенно/рывком переносится к цели (за спину при `ShadowDashBehindTarget = 1` и свободном пространстве, либо перед целью на дистанции `ShadowDashStopOffset`) с разворотом лицом к врагу, после чего удар попадает с `Ambush`.
+  - Управляется флагами `[Ambush] EnableShadowDash`, `ShadowDashMaxDistance`, `ShadowDashStopOffset`, `ShadowDashSpeed`, `ShadowDashBehindTarget`.
+  - При начале атаки кинжалом из активного `Shroud of Shadow`, если в точке прицела (перекрестия) находится враг в пределах `ShadowDashMaxDistance` и с прямой видимостью (LOS), игрок выполняет стремительный рывок в стиле «Стремительного рывка» (`ShadowDashSpeed = 1900 u/s`, cubic ease-out, обход сбоку при заходе за спину, теневые шлейфы `GhostTrails` по траектории, покадровая проверка препятствий/земли и доворот к цели), с автоматическим продлением `AmbushWindow` на длительность рывка и ударом кинжала с `Ambush` по прибытии.
 - **Полноценная стоячая сник-атака (`ApplySneakAttack = 1`):**
   - При попадании во время `AmbushWindow` система обеспечивает **полный расчёт сник-атаки** (`RE::HitData::Flag::kSneakAttack` + корректная работа перков `EntryPoint::kModSneakAttackMult` и сохранение иммунитетов `Requiem`, даже если игрок стоит в полный рост).
 - **Конвейер `AmbushDispatcher`:**
@@ -112,9 +112,9 @@ $$M_{\text{alert}} = \text{isHighAlert}\ ?\ \text{HighAlertRadiusMult}\ :\ 1.0$$
 - `[Phantom]`: `EnableEntryPhantom`, `EntryPhantomDuration`, `UseGhostTrailsDefault`, `PhantomColorRGBA`, `PhantomIntensity`, `PhantomRimPower`
 - `[DetectionCircle]`: `MinRadius`, `MaxRadius`, `BaseRadius`, `SneakWeight`, `LevelWeight`, `BackRadiusMult`, `HighLevelThreshold`, `HighLevelRadiusMult`, `HighAlertRadiusMult`, `HardMaxMultiplier`, `CloseActivationRatio`, `ScanRadius`
 - `[AlertCone]`: `ConeHalfAngleDeg`, `BaseFillSpeed`, `DecaySpeed`, `HighAlertSpeedMult`, `BackSpeedMult`, `SneakSlowdownFactor`, `MaxProximityMult`
-- `[Ambush]`: `ApplySneakAttack`, `RequireDagger`, `EnableShadowDash`, `ShadowDashMaxDistance`, `ShadowDashStopOffset`, `ShadowDashBehindTarget`, `AmbushSpell`
+- `[Ambush]`: `ApplySneakAttack`, `RequireDagger`, `EnableShadowDash`, `ShadowDashMaxDistance`, `ShadowDashStopOffset`, `ShadowDashSpeed`, `ShadowDashBehindTarget`, `AmbushSpell`
 - `[Triggers]`: `HotkeyScanCode` (`45` = `X`)
-- `[Visual]`: `EnableRenderer`, `RendererMode` (`auto|d3d11|imgui`), `EnableVignette`, `EnableOffscreenIndicators`, `EnableHudTimer`, `CircleSegments`, `GroundSamplePoints`, `CircleColorRGBA`, `HighAlertCircleColorRGBA`, `ConeColorRGBA`
+- `[Visual]`: `EnableRenderer`, `RendererMode` (`auto|d3d11|imgui`), `EnableShadowWorld`, `ShadowWorldDarken`, `ShadowWorldTintRGBA`, `CircleLightIntensity`, `EnableVignette`, `EnableOffscreenIndicators`, `EnableHudTimer`, `CircleSegments`, `GroundSamplePoints`, `CircleColorRGBA`, `HighAlertCircleColorRGBA`, `ConeColorRGBA`
 - `[General]`: `LogLevel`
 
 ---

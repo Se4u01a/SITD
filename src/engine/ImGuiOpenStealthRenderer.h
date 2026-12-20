@@ -70,6 +70,7 @@ namespace SITD::Engine
       float                            remainingCooldown{0.0f};
       float                            maxCooldown{0.0f};
       float                            maxThreatProgress{0.0f};
+      float                            shadowFade{0.0f};
       Domain::OpenStealthConfig        config{};
       CameraSnapshot                   camera{};
       D3D11DecalFrameData              d3d11Frame{};
@@ -94,6 +95,7 @@ namespace SITD::Engine
     std::int64_t                                        hudHandle_{-1};
     bool                                                initialized_{false};
     float                                               elapsedTime_{0.0f};
+    float                                               shadowFade_{0.0f};
     D3D11DecalPass                                      d3d11Pass_{};
     std::unordered_map<std::uint32_t, GroundCacheEntry> groundCache_{};
 

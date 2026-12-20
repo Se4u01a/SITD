@@ -68,6 +68,7 @@ namespace SITD::Domain
     bool        enableShadowDash{true};
     float       shadowDashMaxDistance{450.0f};
     float       shadowDashStopOffset{90.0f};
+    float       shadowDashSpeed{1900.0f};
     bool        shadowDashBehindTarget{true};
     std::string ambushSpell{};
 
@@ -77,6 +78,10 @@ namespace SITD::Domain
     // [Visual]
     bool                 enableRenderer{true};
     std::string          rendererMode{"auto"};  // auto | d3d11 | imgui
+    bool                 enableShadowWorld{true};
+    float                shadowWorldDarken{0.58f};
+    std::array<float, 4> shadowWorldTintRGBA{0.02f, 0.03f, 0.08f, 1.0f};
+    float                circleLightIntensity{0.22f};
     bool                 enableVignette{true};
     bool                 enableOffscreenIndicators{true};
     bool                 enableHudTimer{true};

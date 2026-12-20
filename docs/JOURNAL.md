@@ -135,3 +135,16 @@
 - `src/engine/ShadowDash.h/.cpp` + апгрейд `EnemySensor::QueryCrosshairTarget` + `GameEvents` (`attackStartLeft`):
   - безопасный рывок к цели в перекрестии (`WorldPtToScreenPt3` fallback для дальних целей в пределах `ShadowDashMaxDistance`), трекинг сдвига движущейся цели, проверки геометрии и земли через `bhkWorld::PickObject` (primary → fallback, без клиппинга в стены/обрывы), `SetPosition(..., true)`, `SetAngle` и синхронизация 3rd-person камеры.
 - **Верификация:** `.\tools\Dev.ps1 check` — `4/4` инварианта, `/W4 /WX` 0 предупреждений (все 3 таргета), `ShadowsInTheDarkness.Tests` **345 assertions passed, 0 failed**.
+
+
+---
+
+## 2026-12-20 — Мир теней (Shadow Realm D3D11), освещение земли без покраски NPC/волков и стремительный рывок `Shadow Dash`
+
+### Реализация (по фидбэку со скриншота прогона #4)
+- **2-проходный `D3D11DecalPass` ([D3D11DecalPass.h](file:///D:/projects/ShadowsInTheDarkness/src/engine/D3D11DecalPass.h), [D3D11DecalPass.cpp](file:///D:/projects/ShadowsInTheDarkness/src/engine/D3D11DecalPass.cpp), [ImGuiOpenStealthRenderer.cpp](file:///D:/projects/ShadowsInTheDarkness/src/engine/ImGuiOpenStealthRenderer.cpp)):**
+  - **Pass 1 (`PSMainShadow`, alpha blend):** затемняет весь мир (включая небо) в атмосферу «мира теней» (`EnableShadowWorld=1`, `ShadowWorldDarken=0.58`, `ShadowWorldTintRGBA=0.02,0.03,0.08,1.0`) с плавным фейдом (`0.25 с` вход / `0.20 с` выход), вырезая затемнение внутри наземных кругов обнаружения и прорисовывая тёмно-красный конус поиска;
+  - **Pass 2 (`PSMainLight`, additive blend `ONE / ONE`):** мягко подсвечивает только землю (`CircleLightIntensity=0.22`) — трава, земля и камни выглядят освещёнными, а не замазанными краской, работает и днём, и в тёмных подземельях;
+  - **Исключение тел врагов (волков/NPC):** адаптивная огибающая высоты `maxRise = 12 + 0.45 * r`, явная маска тела `actorBodyMask` (`delta.z > 5..18` при `r < 32..58`) и более строгий `slopeMask` (`0.32..0.66`) полностью убирают наложение эффекта на спины волков и тела NPC.
+- **Стремительный рывок `Shadow Dash` ([ShadowDash.h](file:///D:/projects/ShadowsInTheDarkness/src/engine/ShadowDash.h), [ShadowDash.cpp](file:///D:/projects/ShadowsInTheDarkness/src/engine/ShadowDash.cpp), [PhantomVisualAdapter.cpp](file:///D:/projects/ShadowsInTheDarkness/src/engine/PhantomVisualAdapter.cpp), [OpenStealthController.cpp](file:///D:/projects/ShadowsInTheDarkness/src/domain/OpenStealthController.cpp)):**
+  - вместо мгновенного телепорта — быстрый многокадровый рывок в стиле «Стремительного рывка» (`ShadowDashSpeed=1900 u/s`, cubic ease-out `0.09..0.26 с`), с динамическим трекингом движущейся цели, плавной боковой дугой обхода при заходе за спину, теневыми силуэтами `GhostTrails` по траектории (`SpawnDashAfterimage`), покадровым Havok-контролем стен и земли, продлением `AmbushWindow` на длительность рывка и автоматическим доводящим ударом `NotifyAnimationGraph("attackStart")` при прибытии, если начальный замах уже завершился.

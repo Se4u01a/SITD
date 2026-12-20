@@ -95,6 +95,7 @@ namespace SITD::Engine
         changed |= api.checkbox("Enable Shadow Dash", &g_uiConfig.enableShadowDash);
         changed |= api.sliderFloat("Shadow Dash Max Distance", &g_uiConfig.shadowDashMaxDistance, 100.0f, 1200.0f, "%.0f", 0);
         changed |= api.sliderFloat("Shadow Dash Stop Offset", &g_uiConfig.shadowDashStopOffset, 40.0f, 200.0f, "%.0f", 0);
+        changed |= api.sliderFloat("Shadow Dash Speed (u/s)", &g_uiConfig.shadowDashSpeed, 400.0f, 5000.0f, "%.0f", 0);
         changed |= api.checkbox("Shadow Dash Behind Target", &g_uiConfig.shadowDashBehindTarget);
       }
 
@@ -107,6 +108,10 @@ namespace SITD::Engine
           else g_uiConfig.rendererMode = "auto";
           changed = true;
         }
+        changed |= api.checkbox("Enable Shadow World Atmosphere", &g_uiConfig.enableShadowWorld);
+        changed |= api.sliderFloat("Shadow World Darken", &g_uiConfig.shadowWorldDarken, 0.0f, 0.88f, "%.2f", 0);
+        changed |= api.colorEdit4("Shadow World Tint", g_uiConfig.shadowWorldTintRGBA.data(), 0);
+        changed |= api.sliderFloat("Ground Light Intensity", &g_uiConfig.circleLightIntensity, 0.0f, 1.0f, "%.2f", 0);
         changed |= api.checkbox("Enable Vignette", &g_uiConfig.enableVignette);
         changed |= api.checkbox("Enable Off-screen Threat Arcs", &g_uiConfig.enableOffscreenIndicators);
         changed |= api.checkbox("Enable HUD Timer", &g_uiConfig.enableHudTimer);
