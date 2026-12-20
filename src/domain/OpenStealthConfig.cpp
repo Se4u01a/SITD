@@ -127,7 +127,7 @@ namespace SITD::Domain
     config.baseFillSpeed       = ClampFinite(config.baseFillSpeed, 0.1f, 5.0f, 0.85f);
     config.decaySpeed          = ClampFinite(config.decaySpeed, 0.1f, 5.0f, 1.40f);
     config.highAlertSpeedMult  = ClampFinite(config.highAlertSpeedMult, 1.0f, 4.0f, 1.75f);
-    config.backSpeedMult       = ClampFinite(config.backSpeedMult, 0.2f, 1.0f, 0.70f);
+    config.backSpeedMult       = ClampFinite(config.backSpeedMult, 0.2f, 1.0f, 0.50f);
     config.sneakSlowdownFactor = ClampFinite(config.sneakSlowdownFactor, 0.0f, 0.75f, 0.45f);
     config.maxProximityMult    = ClampFinite(config.maxProximityMult, 1.0f, 3.0f, 1.60f);
 

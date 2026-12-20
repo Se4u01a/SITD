@@ -423,7 +423,7 @@ namespace SITD::Engine
           dispatchAttack(Domain::WeaponKind::BowOrCrossbow);
         } else if (EqualsIgnoreCase(tag, "SoundPlay.WPNSwingUnarmed")) {
           dispatchAttack(Domain::WeaponKind::Unarmed);
-        } else if (EqualsIgnoreCase(tag, "weaponLeftSwing")) {
+        } else if (EqualsIgnoreCase(tag, "attackStartLeft") || EqualsIgnoreCase(tag, "weaponLeftSwing")) {
           const auto weapon = ClassifyEquippedAttackWeapon(RE::PlayerCharacter::GetSingleton(), true);
           dispatchAttack(weapon);
         } else if (

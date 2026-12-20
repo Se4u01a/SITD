@@ -4,6 +4,7 @@
 #include "domain/DetectionSnapshot.h"
 #include "domain/OpenStealthConfig.h"
 #include "domain/OpenStealthController.h"
+#include "engine/AmbushSystem.h"
 #include "engine/DebugMenu.h"
 #include "engine/DetectionOverrides.h"
 #include "engine/DetectionReveal.h"
@@ -14,6 +15,7 @@
 #include "engine/ImGuiOpenStealthRenderer.h"
 #include "engine/PhantomVisualAdapter.h"
 #include "engine/PlayerVisualController.h"
+#include "engine/ShadowDash.h"
 
 #include <spdlog/sinks/basic_file_sink.h>
 
@@ -172,12 +174,7 @@ namespace
           break;
         }
         case Domain::CommandType::ExecuteShadowDash: {
-          logger::debug(
-            "ExecuteShadowDash command ready for Stage 4.1 (target=0x{:08X}, primary=({:.1f},{:.1f},{:.1f}))",
-            cmd.dashTargetFormId,
-            cmd.dashPlan.primaryDestination.x,
-            cmd.dashPlan.primaryDestination.y,
-            cmd.dashPlan.primaryDestination.z);
+          (void)Engine::ShadowDash::Execute(player, cmd, g_runtime->config);
           break;
         }
       }
@@ -397,7 +394,40 @@ namespace
           const bool detOk   = Engine::DetectionOverrides::Install(&g_runtime->snapshot);
           const bool visOk   = Engine::PlayerVisualController::InstallHooks();
           const bool frameOk = Engine::InstallFrameHook(OnFrameTick);
+          const bool ambOk   = Engine::AmbushSystem::Install(Engine::AmbushSystemHooks{
+              .config = &g_runtime->config,
+              .isAmbushWindowOpen = []() -> bool {
+                return g_runtime && g_runtime->controller.IsAmbushWindowOpen();
+              },
+              .tryConsumeAmbushHit = []() -> bool {
+                if (!g_runtime) return false;
+                std::vector<Domain::Command> cmds;
+                const bool                   consumed = g_runtime->controller.TryConsumeAmbushHit(cmds);
+                if (!cmds.empty()) {
+                  ExecuteCommands(cmds, RE::PlayerCharacter::GetSingleton());
+                } else if (consumed) {
+                  SyncMirrors();
+                }
+                return consumed;
+              },
+              .invokeCallbacks = [](SITDAPI::AmbushContext& ctx) {
+                if (!g_runtime) return;
+                std::vector<RegisteredAmbushHandler> snapshotHandlers;
+                {
+                  std::scoped_lock lock(g_runtime->ambushMutex);
+                  snapshotHandlers = g_runtime->ambushHandlers;
+                }
+                for (const auto& entry : snapshotHandlers) {
+                  if (entry.callback) {
+                    entry.callback(&ctx, entry.userData);
+                  }
+                }
+              },
+          });
           g_runtime->hooksInstalled = detOk && visOk && frameOk;
+          if (!ambOk) {
+            logger::warn("AmbushSystem hook inactive on this runtime; Shroud of Shadow core remains enabled");
+          }
         }
         Engine::GameEvents::InitializeDataSinks();
 

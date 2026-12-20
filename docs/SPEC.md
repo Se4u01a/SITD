@@ -15,7 +15,7 @@
   - механика растущего красного конуса поиска (поворот к игроку `coneYaw`, рост от центра к границе круга при наличии LOS, откат на последнем `coneYaw`, `High Alert` на всю `CombatGroup` в бою или `detectLevel = 100` без принудительного агра вне боя);
   - сохранение скрытности при беге и **спринте** (`BreakOnSprint = 0` по умолчанию), флаговые правила раннего срыва (`BreakOnSpellCast`, `BreakOnNonDaggerAttack`, `BreakOnActivate`, `BreakOnDamageTaken`);
   - система **`Ambush` кинжалом** (полноценная стоячая сник-атака с расчётом перков и иммунитетов `Requiem` + `Precision`, C++ колбэки `SITDAPI`, `ModCallbackEvent("SITD_AmbushHit")`, опциональный `AmbushSpell`) + конфигурируемый рывок **`Shadow Dash`** к врагу в прицеле при атаке из `Shroud of Shadow`;
-  - визуализация через `IOpenStealthRenderer` (Фаза 1: `SKSE Menu Framework` ImGui — круги, конусы, виньетка, off-screen дуга угроз, опциональный HUD-таймер, живая панель тюнинга);
+  - визуализация через `IOpenStealthRenderer` (нативный **D3D11 Screen-Space Depth Decal** поверх Z-буфера с однородными зонами обнаружения без контрастной обводки и тёмно-красным конусом + `SKSE Menu Framework` ImGui fallback, виньетка, off-screen дуга угроз, опциональный HUD-таймер, живая панель тюнинга);
   - публичный C++ ABI (`include/ShadowsInTheDarknessAPI.h`) и Papyrus-обёртки.
 - **Вынесено в последующие этапы (v0.2+, не входит в v0.1, но учитывается в границах домена):**
   - отдельные правила для **лука** в `Shroud of Shadow` (Этап 8);
@@ -76,6 +76,7 @@ $$M_{\text{alert}} = \text{isHighAlert}\ ?\ \text{HighAlertRadiusMult}\ :\ 1.0$$
   - **Геометрия:** пока конус растёт, `coneYaw` направлен от врага к игроку; длина красного конуса растёт радиально от центра врага к границе круга пропорционально `coneProgress`, с полууглом `ConeHalfAngleDeg`.
   - **Скорость роста (`fillRate` в долях/сек):**
     $$\text{fillRate} = \text{BaseFillSpeed} \cdot M_{\text{alertSpeed}} \cdot M_{\text{backSpeed}} \cdot \text{sneakFactor} \cdot \text{proximityFactor}$$
+    - `M_backSpeed = isBehind ? BackSpeedMult : 1.0` (`BackSpeedMult = 0.50` по умолчанию — на 50% медленнее при заходе/атаке со спины);
     - `sneakFactor = clamp(1.0 - (PlayerSneak / 100.0) * SneakSlowdownFactor, 0.35, 1.25)`
     - `proximityFactor = 1.0 + (1.0 - clamp(distance / effectiveRadius, 0.0, 1.0)) * (MaxProximityMult - 1.0)` (линейно от `1.0` у границы до `MaxProximityMult = 1.6` вплотную).
   - **Откат:** при выходе игрока из круга или потере LOS `coneYaw` **замирает** на последнем направлении, а `coneProgress` плавно убывает со скоростью `DecaySpeed` до `0.0`.

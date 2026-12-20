@@ -47,68 +47,6 @@ namespace SITD::Engine
       return true;
     }
 
-    bool ClipSegmentNearPlane(
-      const Domain::Vec3& a,
-      const Domain::Vec3& b,
-      const float         m[4][4],
-      float               minW,
-      Domain::Vec3&       outA,
-      Domain::Vec3&       outB) noexcept
-    {
-      const float wA = ComputeClipW(m, a);
-      const float wB = ComputeClipW(m, b);
-      if (wA <= minW && wB <= minW) {
-        return false;
-      }
-
-      outA = a;
-      outB = b;
-
-      if (wA <= minW) {
-        const float denom = wB - wA;
-        if (std::fabs(denom) < 1e-6f) return false;
-        const float t = (minW - wA) / denom;
-        outA.x        = a.x + (b.x - a.x) * t;
-        outA.y        = a.y + (b.y - a.y) * t;
-        outA.z        = a.z + (b.z - a.z) * t;
-      } else if (wB <= minW) {
-        const float denom = wA - wB;
-        if (std::fabs(denom) < 1e-6f) return false;
-        const float t = (minW - wB) / denom;
-        outB.x        = b.x + (a.x - b.x) * t;
-        outB.y        = b.y + (a.y - b.y) * t;
-        outB.z        = b.z + (a.z - b.z) * t;
-      }
-      return true;
-    }
-
-    void DrawClippedLine3D(
-      const SMF::Api&          api,
-      SMF::ImDrawList*         drawList,
-      const float              m[4][4],
-      const RE::NiRect<float>& port,
-      float                    minW,
-      const SMF::ImVec2&       vpPos,
-      const SMF::ImVec2&       vpSize,
-      const Domain::Vec3&      a,
-      const Domain::Vec3&      b,
-      SMF::ImU32               color,
-      float                    thickness)
-    {
-      Domain::Vec3 cA{};
-      Domain::Vec3 cB{};
-      if (!ClipSegmentNearPlane(a, b, m, minW, cA, cB)) {
-        return;
-      }
-      SMF::ImVec2 sA{};
-      SMF::ImVec2 sB{};
-      if (!ProjectClippedPoint(m, port, vpPos, vpSize, cA, sA) ||
-          !ProjectClippedPoint(m, port, vpPos, vpSize, cB, sB)) {
-        return;
-      }
-      api.addLine(drawList, sA, sB, color, thickness);
-    }
-
     void DrawClippedTriangle3D(
       const SMF::Api&          api,
       SMF::ImDrawList*         drawList,
@@ -594,15 +532,12 @@ namespace SITD::Engine
 
       for (const auto& enemy : snap.enemies) {
         if (!snap.useD3D11) {
-          const float losAlpha  = enemy.hasLOS ? 1.0f : 0.35f;
-          const auto& baseRgba  = enemy.isHighAlert ? snap.config.highAlertCircleColorRGBA : snap.config.circleColorRGBA;
-          const auto  ringCol   = SMF::PackColor(baseRgba, losAlpha);
-          const auto  backCol   = SMF::PackRGBA(0.0f, 0.0f, 0.0f, 0.32f * losAlpha);
-          const float thickness = enemy.isHighLevel ? 3.2f : (enemy.isHighAlert ? 2.6f : 2.0f);
+          const auto& baseRgba = enemy.isHighAlert ? snap.config.highAlertCircleColorRGBA : snap.config.circleColorRGBA;
 
           const std::size_t n = enemy.ringPoints.size();
           if (n >= 3) {
-            const auto discFillCol = SMF::PackColor(baseRgba, (enemy.hasLOS ? 0.14f : 0.05f));
+            const float fillMult    = enemy.isHighLevel ? 0.58f : (enemy.isHighAlert ? 0.52f : 0.46f);
+            const auto  discFillCol = SMF::PackColor(baseRgba, fillMult * (enemy.hasLOS ? 1.0f : 0.34f));
             for (std::size_t i = 0; i < n; ++i) {
               const auto& p0 = enemy.ringPoints[i];
               const auto& p1 = enemy.ringPoints[(i + 1) % n];
@@ -611,29 +546,10 @@ namespace SITD::Engine
           }
 
           if (enemy.coneProgress > 0.01f && enemy.coneArcPoints.size() >= 2) {
-            const auto coneFillCol = SMF::PackColor(snap.config.coneColorRGBA, enemy.hasLOS ? 1.0f : 0.40f);
-            const auto coneEdgeCol = SMF::PackRGBA(
-              snap.config.coneColorRGBA[0],
-              snap.config.coneColorRGBA[1],
-              snap.config.coneColorRGBA[2],
-              std::min(1.0f, snap.config.coneColorRGBA[3] * 1.6f) * (enemy.hasLOS ? 1.0f : 0.45f));
-
+            const auto coneFillCol = SMF::PackColor(snap.config.coneColorRGBA, enemy.hasLOS ? 1.0f : 0.42f);
             for (std::size_t i = 0; i + 1 < enemy.coneArcPoints.size(); ++i) {
               DrawClippedTriangle3D(
                 api, bg, m, port, minW, vpPos, vpSize, enemy.center, enemy.coneArcPoints[i], enemy.coneArcPoints[i + 1], coneFillCol);
-              DrawClippedLine3D(
-                api, bg, m, port, minW, vpPos, vpSize, enemy.coneArcPoints[i], enemy.coneArcPoints[i + 1], coneEdgeCol, 2.2f);
-            }
-            DrawClippedLine3D(api, bg, m, port, minW, vpPos, vpSize, enemy.center, enemy.coneArcPoints.front(), coneEdgeCol, 1.8f);
-            DrawClippedLine3D(api, bg, m, port, minW, vpPos, vpSize, enemy.center, enemy.coneArcPoints.back(), coneEdgeCol, 1.8f);
-          }
-
-          if (n >= 3) {
-            for (std::size_t i = 0; i < n; ++i) {
-              const auto& p0 = enemy.ringPoints[i];
-              const auto& p1 = enemy.ringPoints[(i + 1) % n];
-              DrawClippedLine3D(api, bg, m, port, minW, vpPos, vpSize, p0, p1, backCol, thickness + 2.0f);
-              DrawClippedLine3D(api, bg, m, port, minW, vpPos, vpSize, p0, p1, ringCol, thickness);
             }
           }
         }
@@ -669,7 +585,7 @@ namespace SITD::Engine
             const float rx          = vpSize.x * 0.36f;
             const float ry          = vpSize.y * 0.36f;
 
-            const auto  arcCol = SMF::PackRGBA(1.0f, 0.14f, 0.14f, 0.45f + 0.55f * enemy.coneProgress);
+            const auto  arcCol = SMF::PackRGBA(0.72f, 0.08f, 0.08f, 0.50f + 0.50f * enemy.coneProgress);
             const float arcW   = 3.5f + 4.5f * enemy.coneProgress;
 
             constexpr int                    kArcSegs = 12;

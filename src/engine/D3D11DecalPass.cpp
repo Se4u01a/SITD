@@ -117,34 +117,21 @@ float4 PSMain(VSOut input) : SV_Target
         float aa       = clamp(fwidth(r) * 1.25, 1.5, 16.0);
 
         float4 baseCol = isHighAlert ? g_HighAlertColor : g_CircleColor;
-        float  normR   = saturate(r / max(radius, 1.0));
 
-        // 1. Subtle PoE2 interior ground gradient (soft in center, brighter approaching rim).
-        float insideMask  = 1.0 - smoothstep(radius - aa, radius + aa, r);
-        float fillGrad    = (0.04 + 0.22 * pow(normR, 2.6)) * insideMask;
+        // 1. Uniform translucent detection zone with smooth anti-aliased outer edge (no contrasting border).
+        float  insideMask  = 1.0 - smoothstep(radius - aa, radius + aa, r);
+        float  fillOpacity = isHighLevel ? 0.60 : (isHighAlert ? 0.55 : 0.50);
+        float  circleAlpha = saturate(insideMask * fillOpacity * baseCol.a * losAlpha * zMask * slopeMask);
+        float3 circleRGB   = baseCol.rgb;
 
-        // 2. Crisp anti-aliased glowing outer ring + soft outer halo.
-        float ringHalfW   = isHighLevel ? 5.2 : (isHighAlert ? 4.6 : 3.6);
-        float ringCore    = 1.0 - smoothstep(ringHalfW - aa * 0.5, ringHalfW + aa, abs(r - radius));
-        float ringHalo    = (1.0 - smoothstep(ringHalfW, ringHalfW + 14.0, abs(r - radius))) * 0.24;
-
-        // High-level threat double inner accent ring.
-        float innerAccent = 0.0;
-        if (isHighLevel) {
-            float innerR = radius * 0.93;
-            innerAccent  = (1.0 - smoothstep(1.5, 1.5 + aa, abs(r - innerR))) * 0.45;
-        }
-
-        float  circleAlpha = saturate((fillGrad + ringCore * 0.95 + ringHalo + innerAccent) * baseCol.a * losAlpha * zMask * slopeMask);
-        float3 circleRGB   = baseCol.rgb * (1.0 + ringCore * 0.35);
-
-        // 3. Growing red Alert Cone (radial gradient + bright leading arc + crisp side edges).
-        float coneProg = g_Enemies[i].coneAndFlags.x;
-        float coneAlpha = 0.0;
-        float3 coneRGB  = g_ConeColor.rgb;
+        // 2. Growing dark crimson Alert Cone (clean uniform hue, smooth anti-aliased sector).
+        float  coneProg     = g_Enemies[i].coneAndFlags.x;
+        float  coneAlpha    = 0.0;
+        float  coneBodyMask = 0.0;
+        float3 coneRGB      = g_ConeColor.rgb;
         if (coneProg > 0.005) {
             float coneLen = max(radius * saturate(coneProg), 4.0);
-            if (r <= coneLen + aa + 10.0) {
+            if (r <= coneLen + aa + 4.0) {
                 float coneYaw   = g_Enemies[i].coneAndFlags.y;
                 float halfAng   = g_Enemies[i].coneAndFlags.z;
                 // Skyrim heading yaw: 0 = +Y North, +pi/2 = +X East -> atan2(dx, dy)
@@ -154,22 +141,23 @@ float4 PSMain(VSOut input) : SV_Target
 
                 float angMask   = 1.0 - smoothstep(halfAng - angAA, halfAng + angAA, angDiff);
                 float radMask   = 1.0 - smoothstep(coneLen - aa, coneLen + aa, r);
-                float coneBody  = angMask * radMask;
+                coneBodyMask    = angMask * radMask;
 
-                float radialGrad = 0.45 + 0.55 * smoothstep(0.0, coneLen, r);
-                float leadingRim = angMask * (1.0 - smoothstep(3.0, 3.0 + aa * 1.2, abs(r - coneLen)));
-                float sideEdge   = radMask * (1.0 - smoothstep(angAA * 1.2, angAA * 2.8, abs(angDiff - halfAng))) * 0.70;
-                float pulse      = 1.0 + 0.18 * smoothstep(0.60, 1.0, coneProg) * sin(g_Params.z * 10.0);
+                float radialGrad = 0.78 + 0.22 * smoothstep(0.0, coneLen, r);
+                float pulse      = 1.0 + 0.12 * smoothstep(0.65, 1.0, coneProg) * sin(g_Params.z * 10.0);
 
-                float rawConeA   = saturate((coneBody * radialGrad * g_ConeColor.a + leadingRim * 0.85 + sideEdge * 0.55) * pulse);
+                float rawConeA   = saturate(coneBodyMask * radialGrad * g_ConeColor.a * pulse);
                 coneAlpha        = rawConeA * (hasLOS ? 1.0 : 0.42) * zMask * slopeMask;
-                coneRGB          = g_ConeColor.rgb * (1.0 + leadingRim * 0.45);
+                coneRGB          = g_ConeColor.rgb;
             }
         }
 
-        // Composite cone over circle for this enemy.
-        float3 enemyRGB   = lerp(circleRGB, coneRGB, saturate(coneAlpha / max(coneAlpha + circleAlpha * 0.35, 1e-4)));
-        float  enemyAlpha = saturate(circleAlpha + coneAlpha * (1.0 - circleAlpha * 0.5));
+        // Composite cone over circle cleanly (suppress circle under cone so dark red never washes out to pink).
+        float  effCircleA = circleAlpha * (1.0 - coneBodyMask);
+        float  outA       = coneAlpha + effCircleA * (1.0 - coneAlpha);
+        float3 outPremul  = coneRGB * coneAlpha + circleRGB * effCircleA * (1.0 - coneAlpha);
+        float3 enemyRGB   = (outA > 1e-4) ? (outPremul / outA) : circleRGB;
+        float  enemyAlpha = saturate(outA);
 
         // Premultiplied-style screen-friendly accumulation across enemies.
         accumRGB   = accumRGB + enemyRGB * enemyAlpha * (1.0 - accumAlpha);

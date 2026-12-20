@@ -58,7 +58,7 @@ namespace SITD::Domain
     float baseFillSpeed{0.85f};
     float decaySpeed{1.40f};
     float highAlertSpeedMult{1.75f};
-    float backSpeedMult{0.70f};
+    float backSpeedMult{0.50f};
     float sneakSlowdownFactor{0.45f};
     float maxProximityMult{1.60f};
 
@@ -84,7 +84,7 @@ namespace SITD::Domain
     std::uint32_t        groundSamplePoints{16};
     std::array<float, 4> circleColorRGBA{0.85f, 0.92f, 1.0f, 0.45f};
     std::array<float, 4> highAlertCircleColorRGBA{1.0f, 0.58f, 0.18f, 0.68f};
-    std::array<float, 4> coneColorRGBA{1.0f, 0.16f, 0.16f, 0.52f};
+    std::array<float, 4> coneColorRGBA{0.58f, 0.05f, 0.05f, 0.62f};
 
     // [General]
     std::string logLevel{"info"};

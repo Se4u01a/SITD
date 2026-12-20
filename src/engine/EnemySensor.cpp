@@ -218,33 +218,22 @@ namespace SITD::Engine
       }
     }
 
-    // 2. Tight camera-ray fallback for longer Shadow Dash ranges (beyond vanilla activate pick length).
+    // 2. Screen-center crosshair projection fallback for Shadow Dash ranges beyond vanilla activate pick length.
     auto* processLists = RE::ProcessLists::GetSingleton();
-    auto* camera       = RE::PlayerCamera::GetSingleton();
-    if (!processLists || !camera || !camera->cameraRoot) {
+    auto* worldCam     = RE::Main::WorldRootCamera();
+    if (!processLists || !worldCam) {
       return result;
     }
 
-    const auto& camWorld = camera->cameraRoot->world;
-    // In NiCamera / NiNode world rotation, column 1 (+Y local) is forward in Skyrim world space.
-    RE::NiPoint3 camForward{
-      camWorld.rotate.entry[0][1],
-      camWorld.rotate.entry[1][1],
-      camWorld.rotate.entry[2][1],
-    };
-    const float fwdLen = camForward.Length();
-    if (fwdLen < 1e-4f) {
-      return result;
-    }
-    camForward /= fwdLen;
-
-    const RE::NiPoint3 camPos       = camWorld.translate;
+    const auto&        worldToCam   = worldCam->GetRuntimeData().worldToCam;
+    const auto&        port         = worldCam->GetRuntimeData2().port;
     const RE::NiPoint3 playerPos    = player->GetPosition();
     const float        maxDistSq    = maxDistance * maxDistance;
-    constexpr float    kMinCosAngle = 0.9848f;  // cos(10 deg)
+    constexpr float    kMaxReticleR = 0.12f;  // 12% of screen radius around crosshair center (0.5, 0.5)
+    constexpr float    kMaxReticleSq = kMaxReticleR * kMaxReticleR;
 
-    RE::Actor* bestActor = nullptr;
-    float      bestScore = kMinCosAngle;
+    RE::Actor* bestActor     = nullptr;
+    float      bestCenterSq  = kMaxReticleSq;
 
     for (const auto& actorHandle : processLists->highActorHandles) {
       auto  actorPtr = actorHandle.get();
@@ -257,17 +246,22 @@ namespace SITD::Engine
       }
 
       const RE::NiPoint3 targetCenter = ComputeEyePoint(actor, 0.55f);
-      RE::NiPoint3       toTarget     = targetCenter - camPos;
-      const float        len          = toTarget.Length();
-      if (len < 1e-3f) {
+      float              sx           = 0.0f;
+      float              sy           = 0.0f;
+      float              sz           = 0.0f;
+      if (!RE::NiCamera::WorldPtToScreenPt3(worldToCam, port, targetCenter, sx, sy, sz, 1e-5f)) {
         continue;
       }
-      toTarget /= len;
+      if (sz <= 0.0f || !std::isfinite(sx) || !std::isfinite(sy)) {
+        continue;
+      }
 
-      const float cosAngle = camForward.Dot(toTarget);
-      if (cosAngle > bestScore) {
-        bestScore = cosAngle;
-        bestActor = actor;
+      const float dx       = sx - 0.5f;
+      const float dy       = sy - 0.5f;
+      const float centerSq = dx * dx + dy * dy;
+      if (centerSq < bestCenterSq) {
+        bestCenterSq = centerSq;
+        bestActor    = actor;
       }
     }
 

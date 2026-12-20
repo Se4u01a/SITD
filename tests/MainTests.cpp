@@ -57,7 +57,12 @@ namespace
     EXPECT(NearlyEqual(defaults.minRadius, 180.0f));
     EXPECT(NearlyEqual(defaults.maxRadius, 700.0f));
     EXPECT(NearlyEqual(defaults.highLevelThreshold, 0.0f));
+    EXPECT(NearlyEqual(defaults.backSpeedMult, 0.50f));
     EXPECT(NearlyEqual(defaults.maxProximityMult, 1.60f));
+    EXPECT(NearlyEqual(defaults.coneColorRGBA[0], 0.58f));
+    EXPECT(NearlyEqual(defaults.coneColorRGBA[1], 0.05f));
+    EXPECT(NearlyEqual(defaults.coneColorRGBA[2], 0.05f));
+    EXPECT(NearlyEqual(defaults.coneColorRGBA[3], 0.62f));
     EXPECT(defaults.applySneakAttack);
     EXPECT(defaults.requireDagger);
     EXPECT(defaults.enableShadowDash);
@@ -312,7 +317,7 @@ LogLevel=nonsense
     cfg.baseFillSpeed       = 1.0f;
     cfg.sneakSlowdownFactor = 0.45f;
     cfg.maxProximityMult    = 1.60f;
-    cfg.backSpeedMult       = 0.70f;
+    cfg.backSpeedMult       = 0.50f;
     cfg.highAlertSpeedMult  = 1.75f;
 
     // Sneak = 0, edge of circle (dist == radius) -> proximity = 1.0, rate = 1.0
@@ -321,11 +326,13 @@ LogLevel=nonsense
     EXPECT(NearlyEqual(edgeRate, 1.0f));
     EXPECT(NearlyEqual(centerRate, 1.60f));
 
-    // Higher sneak slows down cone fill; behind enemy slows it; HighAlert speeds it up.
+    // Higher sneak slows down cone fill; behind enemy slows it by 50%; HighAlert speeds it up.
     const float sneak100Rate = ComputeConeFillRate(100.0f, 400.0f, 400.0f, false, false, cfg);
     EXPECT(NearlyEqual(sneak100Rate, 0.55f));
+    const float backRate = ComputeConeFillRate(0.0f, 400.0f, 400.0f, true, false, cfg);
+    EXPECT(NearlyEqual(backRate, 0.50f));
     const float backAlertRate = ComputeConeFillRate(0.0f, 400.0f, 400.0f, true, true, cfg);
-    EXPECT(NearlyEqual(backAlertRate, 0.70f * 1.75f));
+    EXPECT(NearlyEqual(backAlertRate, 0.50f * 1.75f));
   }
 
   // BDD #1: Timer, toggle hotkey X, PauseCooldownWhileActive = true / false, unlimited API mode.

@@ -1,6 +1,6 @@
 # Архитектура системы — ShadowsInTheDarkness (`SITD`)
 
-> **Статус документа:** `Этап 3.2` — реализованы доменное ядро (339 assertions), автономный движок скрытности/сенсорики (`Этапы 2.1–2.2`), нативный `D3D11DecalPass` (Z-буфер + ImGui HUD/DebugMenu), входной теневой фантом (`GhostTrails`), сброс КД при убийстве и проверка кинжала/меча. Модули этапов `4–6` помечены как `planned`.
+> **Статус документа:** `Этап 4.1` — реализованы доменное ядро (345 assertions), автономный движок скрытности/сенсорики (`Этапы 2.1–2.2`), нативный `D3D11DecalPass` (однородные зоны обнаружения + тёмно-красный конус поверх Z-буфера, ImGui HUD/DebugMenu), входной теневой фантом (`GhostTrails`), сброс КД при убийстве, проверка кинжала/меча, стоячий `Ambush` (`AmbushSystem` с `Requiem`/`Precision`) и рывок `ShadowDash`. Модули этапов `5–6` помечены как `planned`.
 
 ---
 
@@ -32,7 +32,7 @@
 |   (Shroud, cones, HighAlert,  |             | - EnemySensor + LOS            [OK] |
 |    AmbushWindow, ShadowDash)  |             | - DetectionReveal              [OK] |
 |                               |             | - FrameHook + GameEvents       [OK] |
-|                               |             | - AmbushSystem + Dash     [planned] |
+|                               |             | - AmbushSystem + ShadowDash    [OK] |
 | - OpenStealthRenderData  [OK] |---frame---->| - IOpenStealthRenderer         [OK] |
 |                               |             |   -> D3D11DecalPass (Z-buf)    [OK] |
 |                               |             |   -> ImGui HUD / Fallback      [OK] |
@@ -58,6 +58,9 @@
    - Запись `'SPDB'` (v1) для гарантированного снятия временного `SpeedBonus` (`SpeedMult`) при сохранении прямо во время `Shroud of Shadow` и последующей загрузке.
 4. **`GhostTrails.dll` (`[OK]` для входного силуэта; Этап 10 — бессмертные ИИ-фантомы):**
    - `include/GhostTrailsAPI.h` + `PhantomVisualAdapter` оставляет тёмный силуэт игрока (`textures\black.dds`) в точке активации `Shroud of Shadow` (управляется секцией `[Phantom]`, безопасная деградация без `GhostTrails.dll`).
+5. **`HitData::Populate` / `AmbushSystem` (`Skyrim SE 1.5.97`, `[OK]`):**
+   - Trampoline `write_call<5>` в `REL::ID(42832) + 0x372` (`HitData::Populate` → `CalculateCriticalAndSneakAttack`, `0x1407442F0`), вызываемый как ванильным ближним боем, так и `Precision.dll`.
+   - Для стоячего `Ambush`: временный RAII-флаг `actorState1.sneaking = 1`, базовый множитель оружия через `REL::Offset(0x235200)` (с GMST fallback), вызов `RE::BGSEntryPoint::HandleEntryPoint(kModSneakAttackMult, player, weapon, target, &hitData->bonusHealthDamageMult)`, умножение `hitData->totalDamage` и установка `Flag::kSneakAttack` только при `mult > 1.0f` (полная совместимость с перками и иммунитетами `Requiem`), плюс `SITDAPI::AmbushCallback`, `SKSE::ModCallbackEvent("SITD_AmbushHit")` и отложенный каст `AmbushSpell`.
 
 ---
 

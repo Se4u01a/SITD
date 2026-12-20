@@ -1,0 +1,291 @@
+#include "PCH.h"
+#include "engine/AmbushSystem.h"
+
+#include <algorithm>
+#include <cctype>
+#include <charconv>
+#include <cmath>
+#include <cstdint>
+#include <string_view>
+
+namespace SITD::Engine
+{
+  namespace
+  {
+    using CalculateSneakAttackFn = void (*)(RE::HitData*);
+
+    REL::Relocation<CalculateSneakAttackFn> g_origCalculateSneakAttack;
+    AmbushSystemHooks                       g_hooks{};
+    bool                                    g_installed{false};
+
+    class ScopedForceSneakState
+    {
+    public:
+      explicit ScopedForceSneakState(RE::Actor* actor) noexcept : state_(actor ? actor->AsActorState() : nullptr)
+      {
+        if (state_) {
+          prevSneaking_                = state_->actorState1.sneaking;
+          state_->actorState1.sneaking = 1u;
+        }
+      }
+
+      ~ScopedForceSneakState()
+      {
+        if (state_) {
+          state_->actorState1.sneaking = prevSneaking_;
+        }
+      }
+
+      ScopedForceSneakState(const ScopedForceSneakState&)            = delete;
+      ScopedForceSneakState& operator=(const ScopedForceSneakState&) = delete;
+
+    private:
+      RE::ActorState* state_{nullptr};
+      std::uint32_t   prevSneaking_{0u};
+    };
+
+    std::string_view TrimSv(std::string_view sv) noexcept
+    {
+      while (!sv.empty() && std::isspace(static_cast<unsigned char>(sv.front()))) {
+        sv.remove_prefix(1);
+      }
+      while (!sv.empty() && std::isspace(static_cast<unsigned char>(sv.back()))) {
+        sv.remove_suffix(1);
+      }
+      return sv;
+    }
+
+    float GetBaseWeaponSneakMult(RE::TESObjectWEAP* weapon) noexcept
+    {
+      if (!weapon) {
+        return 1.0f;
+      }
+
+      if (REL::Module::IsSE()) {
+        // Verified in SkyrimSE.exe 1.5.97 (0x140235200): indexes the 10-entry weapon-type sneak GMST table.
+        using GetWeaponSneakMultFn = float (*)(RE::TESObjectWEAP*);
+        static REL::Relocation<GetWeaponSneakMultFn> fn{REL::Offset(0x235200)};
+        const float                                  mult = fn(weapon);
+        if (std::isfinite(mult) && mult > 0.0f) {
+          return mult;
+        }
+      }
+
+      if (auto* gmst = RE::GameSettingCollection::GetSingleton()) {
+        const char* settingName = weapon->IsOneHandedDagger() ? "fCombatSneakAttackBonusDagger" : "fCombatSneakAttackBonus";
+        if (auto* s = gmst->GetSetting(settingName); s && std::isfinite(s->data.f) && s->data.f > 0.0f) {
+          return s->data.f;
+        }
+      }
+      return weapon->IsOneHandedDagger() ? 3.0f : 2.0f;
+    }
+
+    RE::SpellItem* ResolveAmbushSpell(std::string_view spec)
+    {
+      const auto trimmed = TrimSv(spec);
+      if (trimmed.empty()) {
+        return nullptr;
+      }
+
+      const auto sep = trimmed.find('|');
+      if (sep == std::string_view::npos) {
+        return nullptr;
+      }
+
+      const auto modName = TrimSv(trimmed.substr(0, sep));
+      auto       idToken = TrimSv(trimmed.substr(sep + 1));
+      if (modName.empty() || idToken.empty()) {
+        return nullptr;
+      }
+
+      if (idToken.size() > 2 && idToken[0] == '0' && (idToken[1] == 'x' || idToken[1] == 'X')) {
+        idToken.remove_prefix(2);
+      }
+
+      std::uint32_t localId = 0u;
+      const auto    [ptr, ec] = std::from_chars(idToken.data(), idToken.data() + idToken.size(), localId, 16);
+      if (ec != std::errc{} || ptr != idToken.data() + idToken.size() || localId == 0u) {
+        return nullptr;
+      }
+
+      auto* dataHandler = RE::TESDataHandler::GetSingleton();
+      return dataHandler ? dataHandler->LookupForm<RE::SpellItem>(localId, modName) : nullptr;
+    }
+
+    void QueueAmbushSpellCast(RE::Actor* target, RE::SpellItem* spell)
+    {
+      if (!target || !spell) {
+        return;
+      }
+      auto* tasks = SKSE::GetTaskInterface();
+      if (!tasks) {
+        return;
+      }
+
+      const auto targetHandle = target->GetHandle();
+      const auto spellFormId  = spell->GetFormID();
+      tasks->AddTask([targetHandle, spellFormId]() {
+        auto* player      = RE::PlayerCharacter::GetSingleton();
+        auto  targetPtr   = targetHandle.get();
+        auto* targetActor = targetPtr.get();
+        auto* spellForm   = RE::TESForm::LookupByID<RE::SpellItem>(spellFormId);
+        if (!player || !targetActor || !spellForm) {
+          return;
+        }
+        if (auto* caster = player->GetMagicCaster(RE::MagicSystem::CastingSource::kInstant)) {
+          caster->CastSpellImmediate(spellForm, false, targetActor, 1.0f, false, 0.0f, player);
+        }
+      });
+    }
+
+    void CalculateSneakAttackThunk(RE::HitData* hitData)
+    {
+      if (g_origCalculateSneakAttack.address() != 0) {
+        g_origCalculateSneakAttack(hitData);
+      }
+
+      if (!hitData || !g_hooks.config || !g_hooks.isAmbushWindowOpen || !g_hooks.isAmbushWindowOpen()) {
+        return;
+      }
+
+      if (hitData->flags.any(RE::HitData::Flag::kPredictDamage)) {
+        return;
+      }
+
+      auto* player = RE::PlayerCharacter::GetSingleton();
+      if (!player) {
+        return;
+      }
+
+      const auto aggressorPtr = hitData->aggressor.get();
+      const auto targetPtr    = hitData->target.get();
+      auto*      aggressor    = aggressorPtr.get();
+      auto*      target       = targetPtr.get();
+      if (aggressor != player || !target || target == player || target->IsDead()) {
+        return;
+      }
+
+      auto* weapon = hitData->weapon;
+      if (weapon && weapon->IsRanged()) {
+        return;
+      }
+
+      if (g_hooks.config->requireDagger) {
+        if (!weapon || !weapon->IsOneHandedDagger()) {
+          return;
+        }
+      } else {
+        if (!weapon || !weapon->IsMelee()) {
+          return;
+        }
+      }
+
+      if (!g_hooks.tryConsumeAmbushHit || !g_hooks.tryConsumeAmbushHit()) {
+        return;
+      }
+
+      SITDAPI::AmbushContext ctx{};
+      ctx.targetFormId     = target->GetFormID();
+      ctx.weaponFormId     = weapon->GetFormID();
+      ctx.baseDamage       = hitData->totalDamage;
+      ctx.bonusDamage      = 0.0f;
+      ctx.damageMultiplier = 1.0f;
+      ctx.isRanged         = false;
+      ctx.applySneakAttack = g_hooks.config->applySneakAttack;
+
+      if (g_hooks.invokeCallbacks) {
+        g_hooks.invokeCallbacks(ctx);
+      }
+
+      // Apply full standing sneak attack calculation through BGSEntryPoint::kModSneakAttackMult
+      // so Requiem perks (3x/6x/15x) AND immunities (undead/automaton/dragon setting mult <= 1.0)
+      // work identically to native crouched sneak attacks.
+      if (ctx.applySneakAttack && !hitData->flags.any(RE::HitData::Flag::kSneakAttack)) {
+        ScopedForceSneakState forceSneak(player);
+
+        const float baseMult           = GetBaseWeaponSneakMult(weapon);
+        hitData->bonusHealthDamageMult = baseMult;
+
+        RE::BGSEntryPoint::HandleEntryPoint(
+          RE::BGSEntryPoint::ENTRY_POINT::kModSneakAttackMult,
+          player,
+          weapon,
+          target,
+          &hitData->bonusHealthDamageMult);
+
+        const float finalMult = hitData->bonusHealthDamageMult;
+        if (std::isfinite(finalMult) && finalMult > 1.0f) {
+          hitData->totalDamage *= finalMult;
+          hitData->flags.set(RE::HitData::Flag::kSneakAttack);
+        }
+      }
+
+      const float safeBonus = std::isfinite(ctx.bonusDamage) ? ctx.bonusDamage : 0.0f;
+      const float safeMult  = (std::isfinite(ctx.damageMultiplier) && ctx.damageMultiplier >= 0.0f) ? ctx.damageMultiplier : 1.0f;
+      if (safeBonus != 0.0f || safeMult != 1.0f) {
+        hitData->totalDamage = std::max(0.0f, (hitData->totalDamage + safeBonus) * safeMult);
+      }
+
+      if (auto* modEvents = SKSE::GetModCallbackEventSource()) {
+        SKSE::ModCallbackEvent ev{
+          .eventName = "SITD_AmbushHit",
+          .strArg    = "",
+          .numArg    = hitData->bonusHealthDamageMult,
+          .sender    = target,
+        };
+        modEvents->SendEvent(&ev);
+      }
+
+      if (!g_hooks.config->ambushSpell.empty()) {
+        if (auto* spell = ResolveAmbushSpell(g_hooks.config->ambushSpell)) {
+          QueueAmbushSpellCast(target, spell);
+        } else {
+          logger::warn("AmbushSystem: failed to resolve AmbushSpell '{}'", g_hooks.config->ambushSpell);
+        }
+      }
+
+      logger::info(
+        "Ambush hit on '{}' (0x{:08X}) with '{}' (0x{:08X}): sneakMult={:.2f}x, totalDamage={:.1f}, sneakFlag={}",
+        target->GetName(),
+        target->GetFormID(),
+        weapon->GetName(),
+        weapon->GetFormID(),
+        hitData->bonusHealthDamageMult,
+        hitData->totalDamage,
+        hitData->flags.any(RE::HitData::Flag::kSneakAttack));
+    }
+  }  // namespace
+
+  bool AmbushSystem::Install(AmbushSystemHooks hooks)
+  {
+    g_hooks = std::move(hooks);
+    if (g_installed) {
+      return true;
+    }
+
+    if (!REL::Module::IsSE()) {
+      logger::warn("AmbushSystem: HitData::Populate sneak-attack hook offset is currently verified for Skyrim SE 1.5.97 only");
+      return false;
+    }
+
+    // Verified in SkyrimSE.exe 1.5.97: REL::ID(42832) (HitData::Populate, RVA 0x742850) + 0x372
+    // is `E8 29 17 00 00 call FUN_1407442F0` (CalculateCriticalAndSneakAttack), invoked by both vanilla melee and Precision.
+    const std::uintptr_t callSite = REL::ID(42832).address() + 0x372;
+    const auto           opcode   = *reinterpret_cast<const std::uint8_t*>(callSite);
+    if (opcode != 0xE8u) {
+      logger::error("AmbushSystem: unexpected opcode 0x{:02X} at HitData::Populate+0x372; hook skipped", opcode);
+      return false;
+    }
+
+    auto& trampoline          = SKSE::GetTrampoline();
+    g_origCalculateSneakAttack = trampoline.write_call<5>(callSite, CalculateSneakAttackThunk);
+    g_installed                = true;
+    logger::info("Installed AmbushSystem hook at HitData::Populate+0x372 (SE ID 42832)");
+    return true;
+  }
+
+  bool AmbushSystem::IsInstalled() noexcept
+  {
+    return g_installed;
+  }
+}  // namespace SITD::Engine

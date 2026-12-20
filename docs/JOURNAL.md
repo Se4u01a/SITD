@@ -111,3 +111,27 @@
 - `ResetCooldownOnKill=1` (`OpenStealthController::OnPlayerKill` + `TESDeathEvent`), безлимитная `Duration=0.0` и `Cooldown=0.0` на время тестов.
 - Проверка меча/не-кинжала: `RequireDaggerToEnter=1` (`HasValidDaggerLoadout` + `RE::SendHUDMessage::ShowHUDMessage`) и `BreakOnEquipNonDagger=1` (`TESEquipEvent` -> `BreakReason::NonDaggerEquip`).
 - **Верификация:** `.\tools\Dev.ps1 check` — `4/4` инварианта, `/W4 /WX` 0 предупреждений, `ShadowsInTheDarkness.Tests` **339 assertions passed, 0 failed**.
+
+
+---
+
+## 2026-12-20 — Полировка визуала/конуса (3.2) и Этап 4.1: Стоячий `Ambush` (`Requiem`/`Precision`) и `Shadow Dash`
+
+### Полировка визуала и конуса (по итогам прогона #3 в игре)
+- `src/engine/D3D11DecalPass.cpp` и `src/engine/ImGuiOpenStealthRenderer.cpp`:
+  - убрана яркая контрастная обводка (`ringCore` / `ringHalo` / `innerAccent` / `leadingRim`) — зоны обнаружения стали однородными по цвету с мягким `fwidth`-сглаживанием края;
+  - улучшено композирование конуса поверх круга (подавление базового круга под телом конуса, чтобы тёмно-красный конус не высветлялся до розового);
+  - дефолтный `ConeColorRGBA` затемнён до `0.58,0.05,0.05,0.62` (и off-screen дуга подогнана в тон).
+- `src/domain/OpenStealthConfig.h/.cpp` + `config/ShadowsInTheDarkness.ini`:
+  - `BackSpeedMult` снижен с `0.70` до **`0.50`** (на 50% медленнее заполнение конуса при заходе со спины).
+
+### Этап 4.1 — `AmbushSystem` + `ShadowDash`
+- Бинарная верификация `SkyrimSE.exe 1.5.97` (`dumpbin /DISASM`):
+  - `HitData::Populate` (`SE ID 42832`, `RVA 0x742850`) вызывает `CalculateCriticalAndSneakAttack` (`0x1407442F0`, `void(RE::HitData*)`) ровно по смещению `+0x372` (`0x140742BC2: E8 29 17 00 00`); вызывается как ванильным ближним боем, так и `Precision.dll`.
+  - Внутри `0x1407442F0`: базовый множитель оружия берётся из `0x140235200(weapon)`, записывается в `hitData->bonusHealthDamageMult` (`+0x70`), прогоняется через `BGSEntryPoint::HandleEntryPoint(kModSneakAttackMult (0x12), player, weapon, target, &hitData->bonusHealthDamageMult)`, умножает `hitData->totalDamage` (`+0x50`) и при `mult > 1.0f` выставляет `HitData::Flag::kSneakAttack` (`0x800`).
+- `src/engine/AmbushSystem.h/.cpp`:
+  - trampoline-хук `write_call<5>` на `REL::ID(42832) + 0x372` с проверкой опкода `0xE8`;
+  - одноразовое потребление `AmbushWindow`, временный RAII-флаг `actorState1.sneaking = 1` на время `HandleEntryPoint(kModSneakAttackMult)` (полные перки и иммунитеты `Requiem` стоя), применение `SITDAPI::AmbushCallback` (`bonusDamage` / `damageMultiplier`), событие `SKSE::ModCallbackEvent("SITD_AmbushHit")` и отложенный каст `AmbushSpell` (`Plugin.esp|0xFormID`).
+- `src/engine/ShadowDash.h/.cpp` + апгрейд `EnemySensor::QueryCrosshairTarget` + `GameEvents` (`attackStartLeft`):
+  - безопасный рывок к цели в перекрестии (`WorldPtToScreenPt3` fallback для дальних целей в пределах `ShadowDashMaxDistance`), трекинг сдвига движущейся цели, проверки геометрии и земли через `bhkWorld::PickObject` (primary → fallback, без клиппинга в стены/обрывы), `SetPosition(..., true)`, `SetAngle` и синхронизация 3rd-person камеры.
+- **Верификация:** `.\tools\Dev.ps1 check` — `4/4` инварианта, `/W4 /WX` 0 предупреждений (все 3 таргета), `ShadowsInTheDarkness.Tests` **345 assertions passed, 0 failed**.
