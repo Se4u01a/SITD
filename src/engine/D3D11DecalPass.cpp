@@ -229,12 +229,12 @@ float4 PSMain(VSOut input) : SV_Target
     // 3. The Last of Us / Assassin's Creed smooth photographic radial vignette around screen edges.
     float vigStrength = saturate(g_VignetteParams.x) * fade;
     if (vigStrength > 0.002) {
-        float2 centered = input.uv - 0.5;
-        float  radDist  = length(centered * float2(1.42, 1.24));
-        float  vigMask  = smoothstep(0.46, 1.12, radDist);
-        vigMask         = vigMask * vigMask * (3.0 - 2.0 * vigMask);
+        float2 centered = (input.uv - 0.5) * 2.0;  // [-1, +1]: 0 at center, 1.0 at edges, 1.414 at corners
+        float  radDist  = length(centered);
+        float  vigMask  = smoothstep(0.42, 1.15, radDist);
+        vigMask         = pow(vigMask, 1.35);
         float  threat   = saturate(g_VignetteParams.y);
-        float3 vigCol   = lerp(float3(0.005, 0.008, 0.018), float3(0.24, 0.012, 0.012), threat);
+        float3 vigCol   = lerp(float3(0.004, 0.006, 0.014), float3(0.28, 0.012, 0.012), threat);
         col             = lerp(col, vigCol, saturate(vigMask * vigStrength));
     }
 

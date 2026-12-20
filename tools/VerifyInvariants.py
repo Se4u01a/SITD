@@ -4,8 +4,10 @@
 Checks:
   1. domain_purity   : src/domain/ has zero Skyrim/SKSE/WinAPI/ImGui/D3D11 dependencies.
   2. abi_purity      : include/ShadowsInTheDarknessAPI.h has zero CommonLibSSE/internal/STL ABI container types.
-  3. ini_sync        : every key in config/ShadowsInTheDarkness.ini is handled in OpenStealthConfig.cpp.
-  4. encoding_hygiene: no UTF-8 BOMs, no mixed CRLF+LF, and ASCII-safe .ps1 for Windows PS 5.1.
+  3. papyrus_sync    : scripts/Source/ShadowsInTheDarkness.psc native functions match src/Plugin.cpp bindings,
+                       and scripts/ShadowsInTheDarkness.pex exists & is not older than .psc.
+  4. ini_sync        : every key in config/ShadowsInTheDarkness.ini is handled in OpenStealthConfig.cpp.
+  5. encoding_hygiene: no UTF-8 BOMs, no mixed CRLF+LF, and ASCII-safe .ps1 for Windows PS 5.1.
 """
 
 from __future__ import annotations
@@ -51,6 +53,50 @@ def check_abi_purity(errors: list[str]) -> None:
         for pattern, reason in forbidden_tokens:
             if re.search(pattern, stripped):
                 fail(errors, "abi_purity", f"include/ShadowsInTheDarknessAPI.h:{idx}: {reason}: '{line.strip()}'")
+
+
+def check_papyrus_sync(errors: list[str]) -> None:
+    psc_path = ROOT / "scripts" / "Source" / "ShadowsInTheDarkness.psc"
+    pex_path = ROOT / "scripts" / "ShadowsInTheDarkness.pex"
+    plugin_path = ROOT / "src" / "Plugin.cpp"
+
+    if not psc_path.exists():
+        fail(errors, "papyrus_sync", "scripts/Source/ShadowsInTheDarkness.psc is missing")
+        return
+
+    psc_text = psc_path.read_text(encoding="utf-8")
+    psc_funcs = set(
+        re.findall(r"\bFunction\s+([A-Za-z_][A-Za-z0-9_]*)\s*\([^)]*\)\s+global\s+native\b", psc_text)
+    )
+    plugin_text = plugin_path.read_text(encoding="utf-8")
+    cpp_funcs = set(
+        re.findall(r'vm->RegisterFunction\(\s*"([A-Za-z_][A-Za-z0-9_]*)"\s*,\s*"ShadowsInTheDarkness"', plugin_text)
+    )
+
+    if psc_funcs != cpp_funcs:
+        missing_in_cpp = sorted(psc_funcs - cpp_funcs)
+        missing_in_psc = sorted(cpp_funcs - psc_funcs)
+        if missing_in_cpp:
+            fail(
+                errors,
+                "papyrus_sync",
+                f"Declared in ShadowsInTheDarkness.psc but missing in Plugin.cpp: {missing_in_cpp}",
+            )
+        if missing_in_psc:
+            fail(
+                errors,
+                "papyrus_sync",
+                f"Bound in Plugin.cpp but missing in ShadowsInTheDarkness.psc: {missing_in_psc}",
+            )
+
+    if not pex_path.exists():
+        fail(errors, "papyrus_sync", "scripts/ShadowsInTheDarkness.pex is missing (run .\\tools\\Dev.ps1 papyrus)")
+    elif pex_path.stat().st_mtime + 1.0 < psc_path.stat().st_mtime:
+        fail(
+            errors,
+            "papyrus_sync",
+            "scripts/ShadowsInTheDarkness.pex is older than ShadowsInTheDarkness.psc (run .\\tools\\Dev.ps1 papyrus)",
+        )
 
 
 def check_ini_sync(errors: list[str]) -> None:
@@ -104,6 +150,7 @@ def main() -> int:
     checks = [
         check_domain_purity,
         check_abi_purity,
+        check_papyrus_sync,
         check_ini_sync,
         check_encoding_hygiene,
     ]

@@ -159,3 +159,18 @@
   - **Десатурация и холодный синий грейдинг** (*Splinter Cell: Conviction*): `ShadowWorldDesaturation=0.72`, `ShadowWorldTintRGBA=0.68,0.82,1.00,0.65`, минимальное приглушение `ShadowWorldDarken=0.12` (мир не проваливается в темноту);
   - **Радиальная виньетка по краям экрана** (*The Last of Us* / *Assassin's Creed*): гладкая эллиптическая виньетка в шейдере (`VignetteStrength=0.68`) с переходом к тёмно-багровому по мере роста угрозы;
   - **Мультипликативное освещение земли** (`sceneRGB * (1 + boost * tint)`): вместо молочного аддитивного слоя поверх всего тёмные стебли травы и тени остаются контрастными, а земля внутри радиуса естественно подсвечивается и возвращает цвет; добавлено исключение собственного тела игрока (`g_PlayerRelPos`), 1st-person рук/кинжала, тел врагов и вертикальных поверхностей (`slopeMask 0.46..0.78`).
+
+
+---
+
+## 2026-12-20 — Фикс радиальной виньетки и Этап 5.1: Заморозка `IVSITD_1` + Papyrus API (`ShadowsInTheDarkness.psc/.pex`)
+
+### Фикс радиальной виньетки по краям экрана
+- Причина слабой видимости виньетки в прогоне #5: `radDist` на краю экрана был `0.62–0.71` при `smoothstep(0.46, 1.12)` + двойном `smoothstep`, дававшем лишь `3–16%` затемнения у края.
+- Исправлено в [D3D11DecalPass.cpp](file:///D:/projects/ShadowsInTheDarkness/src/engine/D3D11DecalPass.cpp): нормализованные координаты `centered = (uv - 0.5) * 2.0`, `vigMask = pow(smoothstep(0.42, 1.15, length(centered)), 1.35)` и дефолт `VignetteStrength=0.85` (центр 100% чистый, по краям экрана выраженное ~72% затемнение, в углах до 85%, с плавным уходом в тёмно-багровый при угрозе).
+
+### Этап 5.1 — Публичный C++ ABI (`IVSITD_1`) и Papyrus API
+- Заморожен vtable `IVSITD_1` в [ShadowsInTheDarknessAPI.h](file:///D:/projects/ShadowsInTheDarkness/include/ShadowsInTheDarknessAPI.h) (подтверждается `ShadowsInTheDarkness.SDKCheck`).
+- Создан [ShadowsInTheDarkness.psc](file:///D:/projects/ShadowsInTheDarkness/scripts/Source/ShadowsInTheDarkness.psc) и скомпилирован `scripts/ShadowsInTheDarkness.pex` через `.\tools\Dev.ps1 papyrus` (`papyrusc.py` / `papyrus.exe`, 8 глобальных нативных функций).
+- Все 8 функций привязаны в [Plugin.cpp](file:///D:/projects/ShadowsInTheDarkness/src/Plugin.cpp) (`RegisterPapyrusFunctions` + lock-free `ambushWindowOpen`).
+- В [VerifyInvariants.py](file:///D:/projects/ShadowsInTheDarkness/tools/VerifyInvariants.py) добавлена 5-я проверка `papyrus_sync`; [DeployToMO2.ps1](file:///D:/projects/ShadowsInTheDarkness/tools/DeployToMO2.ps1) и [Package.ps1](file:///D:/projects/ShadowsInTheDarkness/tools/Package.ps1) обновлены для доставки `.pex` и `.psc`.

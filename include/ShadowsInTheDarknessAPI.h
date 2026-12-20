@@ -56,6 +56,7 @@ namespace SITDAPI
 
   using AmbushCallback = void (*)(AmbushContext* context, void* userData);
 
+  // IVSITD_1 vtable is frozen as of v0.1.0; future ABI additions MUST derive IVSITD_2.
   class IVSITD_1
   {
   public:

@@ -146,7 +146,7 @@ namespace SITD::Domain
     config.shadowWorldDarken       = ClampFinite(config.shadowWorldDarken, 0.0f, 0.85f, 0.12f);
     for (auto& c : config.shadowWorldTintRGBA) c = ClampFinite(c, 0.0f, 1.0f, 0.8f);
     config.circleLightIntensity    = ClampFinite(config.circleLightIntensity, 0.0f, 1.5f, 0.55f);
-    config.vignetteStrength        = ClampFinite(config.vignetteStrength, 0.0f, 1.0f, 0.68f);
+    config.vignetteStrength        = ClampFinite(config.vignetteStrength, 0.0f, 1.0f, 0.85f);
 
     config.circleSegments     = std::clamp(config.circleSegments, 16u, 96u);
     config.groundSamplePoints = std::clamp(config.groundSamplePoints, 0u, 24u);

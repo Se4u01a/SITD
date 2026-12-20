@@ -54,6 +54,7 @@ namespace
     std::atomic<float>         remainingDuration{0.0f};
     std::atomic<float>         remainingCooldown{0.0f};
     std::atomic<float>         maxThreatProgress{0.0f};
+    std::atomic<bool>          ambushWindowOpen{false};
     std::atomic<std::uint32_t> trackedEnemyCount{0};
 
     std::mutex                           ambushMutex;
@@ -121,6 +122,7 @@ namespace
     g_runtime->remainingDuration.store(g_runtime->controller.GetRemainingDuration(), std::memory_order_release);
     g_runtime->remainingCooldown.store(g_runtime->controller.GetRemainingCooldown(), std::memory_order_release);
     g_runtime->maxThreatProgress.store(g_runtime->controller.GetMaxThreatProgress(), std::memory_order_release);
+    g_runtime->ambushWindowOpen.store(g_runtime->controller.IsAmbushWindowOpen(), std::memory_order_release);
     g_runtime->trackedEnemyCount.store(
       static_cast<std::uint32_t>(g_runtime->controller.GetRenderFrame().enemies.size()),
       std::memory_order_release);
@@ -349,6 +351,76 @@ namespace
       std::erase_if(vec, [handle](const RegisteredAmbushHandler& h) { return h.handle == handle; });
     }
   };
+
+  // --- Papyrus Native Bindings (ShadowsInTheDarkness.psc) ---
+  bool Papyrus_StartOpenStealth(RE::StaticFunctionTag*, float afDuration, bool abIgnoreCooldown)
+  {
+    SITDAPI::OpenStealthOptions opts{};
+    opts.useDefaultDuration = (afDuration < 0.0f);
+    opts.durationSeconds    = (afDuration >= 0.0f) ? afDuration : 0.0f;
+    opts.ignoreCooldown     = abIgnoreCooldown;
+    opts.source             = SITDAPI::TriggerSource::Papyrus;
+    return SITDPluginAPI::GetSingleton().RequestStartOpenStealth(&opts) == SITDAPI::ActivateResult::Accepted;
+  }
+
+  void Papyrus_StopOpenStealth(RE::StaticFunctionTag*)
+  {
+    SITDPluginAPI::GetSingleton().RequestStopOpenStealth();
+  }
+
+  bool Papyrus_ToggleOpenStealth(RE::StaticFunctionTag*)
+  {
+    auto& api = SITDPluginAPI::GetSingleton();
+    if (api.IsOpenStealthActive()) {
+      api.RequestStopOpenStealth();
+      return true;
+    }
+    SITDAPI::OpenStealthOptions opts{};
+    opts.useDefaultDuration = true;
+    opts.ignoreCooldown     = false;
+    opts.source             = SITDAPI::TriggerSource::Papyrus;
+    return api.RequestStartOpenStealth(&opts) == SITDAPI::ActivateResult::Accepted;
+  }
+
+  bool Papyrus_IsOpenStealthActive(RE::StaticFunctionTag*)
+  {
+    return SITDPluginAPI::GetSingleton().IsOpenStealthActive();
+  }
+
+  float Papyrus_GetRemainingDuration(RE::StaticFunctionTag*)
+  {
+    return SITDPluginAPI::GetSingleton().GetRemainingDuration();
+  }
+
+  float Papyrus_GetRemainingCooldown(RE::StaticFunctionTag*)
+  {
+    return SITDPluginAPI::GetSingleton().GetRemainingCooldown();
+  }
+
+  float Papyrus_GetMaxThreatProgress(RE::StaticFunctionTag*)
+  {
+    return SITDPluginAPI::GetSingleton().GetMaxThreatProgress();
+  }
+
+  bool Papyrus_IsAmbushWindowOpen(RE::StaticFunctionTag*)
+  {
+    return g_runtime && g_runtime->ambushWindowOpen.load(std::memory_order_acquire);
+  }
+
+  bool RegisterPapyrusFunctions(RE::BSScript::IVirtualMachine* vm)
+  {
+    if (!vm) return false;
+    vm->RegisterFunction("StartOpenStealth", "ShadowsInTheDarkness", Papyrus_StartOpenStealth);
+    vm->RegisterFunction("StopOpenStealth", "ShadowsInTheDarkness", Papyrus_StopOpenStealth);
+    vm->RegisterFunction("ToggleOpenStealth", "ShadowsInTheDarkness", Papyrus_ToggleOpenStealth);
+    vm->RegisterFunction("IsOpenStealthActive", "ShadowsInTheDarkness", Papyrus_IsOpenStealthActive);
+    vm->RegisterFunction("GetRemainingDuration", "ShadowsInTheDarkness", Papyrus_GetRemainingDuration);
+    vm->RegisterFunction("GetRemainingCooldown", "ShadowsInTheDarkness", Papyrus_GetRemainingCooldown);
+    vm->RegisterFunction("GetMaxThreatProgress", "ShadowsInTheDarkness", Papyrus_GetMaxThreatProgress);
+    vm->RegisterFunction("IsAmbushWindowOpen", "ShadowsInTheDarkness", Papyrus_IsAmbushWindowOpen);
+    logger::info("Registered 8 Papyrus native functions on script 'ShadowsInTheDarkness'");
+    return true;
+  }
 
   void OnSave(SKSE::SerializationInterface* a_intfc)
   {
@@ -642,6 +714,12 @@ SKSEPluginLoad(const SKSE::LoadInterface* skse)
   } else {
     logger::error("SKSE serialization interface unavailable");
     return false;
+  }
+
+  if (auto* papyrus = SKSE::GetPapyrusInterface()) {
+    papyrus->Register(RegisterPapyrusFunctions);
+  } else {
+    logger::warn("SKSE papyrus interface unavailable; Papyrus API disabled");
   }
 
   return true;

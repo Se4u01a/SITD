@@ -10,6 +10,8 @@ $repoRoot  = Split-Path -Parent $PSScriptRoot
 $dllSource = Join-Path $repoRoot "build\windows\x64\$Mode\ShadowsInTheDarkness.dll"
 $pdbSource = Join-Path $repoRoot "build\windows\x64\$Mode\ShadowsInTheDarkness.pdb"
 $iniSource = Join-Path $repoRoot "config\ShadowsInTheDarkness.ini"
+$pexSource = Join-Path $repoRoot "scripts\ShadowsInTheDarkness.pex"
+$pscSource = Join-Path $repoRoot "scripts\Source\ShadowsInTheDarkness.psc"
 
 if (-not (Test-Path -LiteralPath $dllSource)) {
     throw "ShadowsInTheDarkness.dll not found at '$dllSource'. Build with '.\tools\Dev.ps1 build' first."
@@ -17,8 +19,10 @@ if (-not (Test-Path -LiteralPath $dllSource)) {
 
 $modRoot    = Join-Path $MO2ModsDir $ModName
 $pluginsDir = Join-Path $modRoot "SKSE\Plugins"
+$scriptsDir = Join-Path $modRoot "Scripts"
+$sourceDir  = Join-Path $scriptsDir "Source"
 
-foreach ($dir in @($modRoot, $pluginsDir)) {
+foreach ($dir in @($modRoot, $pluginsDir, $scriptsDir, $sourceDir)) {
     [System.IO.Directory]::CreateDirectory($dir) | Out-Null
 }
 
@@ -28,6 +32,12 @@ if (Test-Path -LiteralPath $pdbSource) {
 }
 if (Test-Path -LiteralPath $iniSource) {
     Copy-Item -LiteralPath $iniSource -Destination (Join-Path $pluginsDir "ShadowsInTheDarkness.ini") -Force
+}
+if (Test-Path -LiteralPath $pexSource) {
+    Copy-Item -LiteralPath $pexSource -Destination (Join-Path $scriptsDir "ShadowsInTheDarkness.pex") -Force
+}
+if (Test-Path -LiteralPath $pscSource) {
+    Copy-Item -LiteralPath $pscSource -Destination (Join-Path $sourceDir "ShadowsInTheDarkness.psc") -Force
 }
 
 Write-Host "Deployed ShadowsInTheDarkness ($Mode) to: $modRoot"

@@ -71,7 +71,7 @@ namespace
     EXPECT(NearlyEqual(defaults.shadowWorldDesaturation, 0.72f));
     EXPECT(NearlyEqual(defaults.shadowWorldDarken, 0.12f));
     EXPECT(NearlyEqual(defaults.circleLightIntensity, 0.55f));
-    EXPECT(NearlyEqual(defaults.vignetteStrength, 0.68f));
+    EXPECT(NearlyEqual(defaults.vignetteStrength, 0.85f));
     EXPECT(defaults.hotkeyScanCode == 45u);  // 'X'
     EXPECT(defaults.enableHudTimer);
 

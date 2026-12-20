@@ -84,7 +84,7 @@ namespace SITD::Domain
     std::array<float, 4> shadowWorldTintRGBA{0.68f, 0.82f, 1.00f, 0.65f};
     float                circleLightIntensity{0.55f};
     bool                 enableVignette{true};
-    float                vignetteStrength{0.68f};
+    float                vignetteStrength{0.85f};
     bool                 enableOffscreenIndicators{true};
     bool                 enableHudTimer{true};
     std::uint32_t        circleSegments{40};

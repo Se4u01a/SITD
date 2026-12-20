@@ -23,7 +23,7 @@
 #>
 param(
     [Parameter(Position = 0)]
-    [ValidateSet("check", "build", "test", "invariants", "deploy", "package", "compdb", "log", "doctor", "help")]
+    [ValidateSet("check", "build", "test", "invariants", "papyrus", "deploy", "package", "compdb", "log", "doctor", "help")]
     [string]$Task = "help",
 
     [ValidateSet("debug", "releasedbg", "release")]
@@ -158,6 +158,16 @@ Push-Location -LiteralPath $RepoRoot
 try {
     switch ($Task) {
         "invariants" { Invoke-Invariants }
+        "papyrus" {
+            $py = Resolve-Python
+            $papyrusc = Join-Path $SkyrimTools "scripts\papyrus\papyrusc.py"
+            if (-not (Test-Path -LiteralPath $papyrusc)) {
+                throw "papyrusc.py not found at '$papyrusc'."
+            }
+            Invoke-Step "Compiling scripts\Source\ShadowsInTheDarkness.psc -> scripts\ShadowsInTheDarkness.pex" {
+                & $py $papyrusc compile (Join-Path $RepoRoot "scripts\Source\ShadowsInTheDarkness.psc") -o (Join-Path $RepoRoot "scripts") --no-mo2 --no-vanilla-headers
+            }
+        }
         "build"      { Invoke-Build }
         "test"       { Invoke-Test }
         "check" {
@@ -203,7 +213,8 @@ try {
             Write-Host "  check       Full pre-commit gate: invariants + build (all 3 targets) + unit tests"
             Write-Host "  test        Fast inner loop: build & run ShadowsInTheDarkness.Tests"
             Write-Host "  build       Build ShadowsInTheDarkness, ShadowsInTheDarkness.Tests, ShadowsInTheDarkness.SDKCheck"
-            Write-Host "  invariants  Run fast (<0.2s) domain/ABI/INI/encoding checks"
+            Write-Host "  invariants  Run fast (<0.2s) domain/ABI/Papyrus/INI/encoding checks"
+            Write-Host "  papyrus     Compile scripts\Source\ShadowsInTheDarkness.psc -> scripts\ShadowsInTheDarkness.pex"
             Write-Host "  deploy      Build and deploy into MO2 (use -NoBuild to skip compilation)"
             Write-Host "  package     Run checks and build dist\ShadowsInTheDarkness-<version>.zip"
             Write-Host "  compdb      Generate .vscode\compile_commands.json for IDE/clangd"

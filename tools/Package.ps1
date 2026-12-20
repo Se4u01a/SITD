@@ -35,10 +35,12 @@ if (Test-Path -LiteralPath $zipPath) {
 }
 
 $pluginsDir = Join-Path $stageRoot "SKSE\Plugins"
+$scriptsDir = Join-Path $stageRoot "Scripts"
+$sourceDir  = Join-Path $scriptsDir "Source"
 $sdkDir     = Join-Path $stageRoot "SDK\include"
 $docsDir    = Join-Path $stageRoot "Docs"
 
-foreach ($dir in @($stageRoot, $pluginsDir, $sdkDir, $docsDir)) {
+foreach ($dir in @($stageRoot, $pluginsDir, $scriptsDir, $sourceDir, $sdkDir, $docsDir)) {
     [System.IO.Directory]::CreateDirectory($dir) | Out-Null
 }
 
@@ -47,6 +49,14 @@ if (Test-Path -LiteralPath $pdbSource) {
     Copy-Item -LiteralPath $pdbSource -Destination (Join-Path $pluginsDir "ShadowsInTheDarkness.pdb") -Force
 }
 Copy-Item -LiteralPath $iniSource -Destination (Join-Path $pluginsDir "ShadowsInTheDarkness.ini") -Force
+$pexSource = Join-Path $repoRoot "scripts\ShadowsInTheDarkness.pex"
+$pscSource = Join-Path $repoRoot "scripts\Source\ShadowsInTheDarkness.psc"
+if (Test-Path -LiteralPath $pexSource) {
+    Copy-Item -LiteralPath $pexSource -Destination (Join-Path $scriptsDir "ShadowsInTheDarkness.pex") -Force
+}
+if (Test-Path -LiteralPath $pscSource) {
+    Copy-Item -LiteralPath $pscSource -Destination (Join-Path $sourceDir "ShadowsInTheDarkness.psc") -Force
+}
 Copy-Item -LiteralPath (Join-Path $repoRoot "include\ShadowsInTheDarknessAPI.h") -Destination (Join-Path $sdkDir "ShadowsInTheDarknessAPI.h") -Force
 Copy-Item -LiteralPath (Join-Path $repoRoot "README.md") -Destination (Join-Path $docsDir "README.md") -Force
 Copy-Item -LiteralPath (Join-Path $repoRoot "docs\SPEC.md") -Destination (Join-Path $docsDir "SPEC.md") -Force
