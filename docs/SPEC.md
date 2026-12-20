@@ -33,19 +33,23 @@
   - Работает **как в бою, так и вне боя**.
   - Повторное нажатие хоткея во время активного `Shroud of Shadow` досрочно завершает сессию (с запуском кулдауна).
 - **Длительность:**
-  - По умолчанию конечный таймер (`Duration = 10.0` с, диапазон `[0.5..3600.0]`).
-  - При `useDefaultDuration == false` и `durationSeconds <= 0.0` в API — безлимитный режим до ручной отмены / срыва / обнаружения.
-- **Кулдаун (`Cooldown`, дефолт `8.0` с):**
+  - `Duration = 0.0` — безлимитный режим (временно выставлено по умолчанию на время тестов); `Duration > 0.0` (`[0.5..3600.0]`) — конечный таймер.
+  - В API `useDefaultDuration == false` и `durationSeconds <= 0.0` также задают безлимитный режим.
+- **Кулдаун (`Cooldown`, временно `0.0` на время тестов; боевой дефолт `8.0` с) и сброс при убийстве:**
   - Если `PauseCooldownWhileActive = true` (по умолчанию, стиль PoE2), КД начинает убывать только после выхода из `Shroud of Shadow`.
-  - Если `PauseCooldownWhileActive = false`, КД тикает сразу с момента активации.
+  - Если `ResetCooldownOnKill = true` (по умолчанию), убийство врага игроком мгновенно обнуляет текущий кулдаун `Shroud of Shadow`.
+- **Тень-фантом при входе (`[Phantom]`):**
+  - `EnableEntryPhantom = 1`, `EntryPhantomDuration = 0.5` — при входе в `Shroud of Shadow` в точке активации остаётся тёмный силуэт игрока через `GhostTrails.dll` (`textures\black.dds`), без зависимости от `SOF9.dll`.
 - **Скорость передвижения и визуал игрока (все настраиваются в `[Shroud]`):**
   - `SpeedBonus` (`25.0` % по умолчанию, `0` = выкл) — временная прибавка к `SpeedMult` с cosave-защитой `'SITD'`/`'SPDB'` от утечки при сохранении/загрузке.
   - `PlayerStealthAlpha` (`0.55` по умолчанию) — полупрозрачность через `SetAlpha` + хук `UpdateAlpha` без `ActorValue::kInvisibility`.
   - `ShadowEffectShader` (`1` по умолчанию) — ванильный теневой шейдер `DA02ArmorShadow` (`0x00081180`).
-- **Правила срыва (все управляются флагами в `[Shroud]`):**
+- **Правила оружия и срыва (все управляются флагами в `[Shroud]`):**
+  - **Проверка кинжала на вход:** `RequireDaggerToEnter = 1` — нельзя войти в `Shroud of Shadow` с мечом или без кинжала (выводит HUD-уведомление).
+  - **Экипировка меча / не-кинжала:** `BreakOnEquipNonDagger = 1` — экипировка меча/топора/булавы/двуручного/лука/посоха во время `Shroud of Shadow` немедленно сбрасывает режим (`NonDaggerEquip`).
   - **Спринт:** `BreakOnSprint = 0` по умолчанию — спринт **не** ломает `Shroud of Shadow`.
   - **Каст заклинаний:** `BreakOnSpellCast = 1` по умолчанию — ручной каст игрока сбрасывает режим без `Ambush`.
-  - **Атака не-кинжалом:** `BreakOnNonDaggerAttack = 1` по умолчанию — атаки любым оружием кроме кинжала (а также луком в v0.1, безоружным ударом, башем) сбрасывают режим без `Ambush`.
+  - **Атака не-кинжалом:** `BreakOnNonDaggerAttack = 1` по умолчанию — атаки любым оружием кроме кинжала сбрасывают режим без `Ambush`.
   - **Активация объектов / получение урона:** `BreakOnActivate = 0`, `BreakOnDamageTaken = 0` по умолчанию (включаются флагами в INI).
 
 ### 2.2. Формула круга обнаружения
@@ -102,13 +106,14 @@ $$M_{\text{alert}} = \text{isHighAlert}\ ?\ \text{HighAlertRadiusMult}\ :\ 1.0$$
 ## 3. Схема конфигурации (`config/ShadowsInTheDarkness.ini`)
 
 Все ключи проверяются авто-инвариантом `ini_sync` (`tools/VerifyInvariants.py`):
-- `[Timings]`: `Duration`, `Cooldown`, `PauseCooldownWhileActive`, `AmbushWindow`, `HighAlertDuration`
-- `[Shroud]`: `SpeedBonus`, `PlayerStealthAlpha`, `ShadowEffectShader`, `BreakOnSprint`, `BreakOnSpellCast`, `BreakOnNonDaggerAttack`, `BreakOnActivate`, `BreakOnDamageTaken`
+- `[Timings]`: `Duration`, `Cooldown`, `PauseCooldownWhileActive`, `ResetCooldownOnKill`, `AmbushWindow`, `HighAlertDuration`
+- `[Shroud]`: `SpeedBonus`, `PlayerStealthAlpha`, `ShadowEffectShader`, `RequireDaggerToEnter`, `BreakOnEquipNonDagger`, `BreakOnSprint`, `BreakOnSpellCast`, `BreakOnNonDaggerAttack`, `BreakOnActivate`, `BreakOnDamageTaken`
+- `[Phantom]`: `EnableEntryPhantom`, `EntryPhantomDuration`, `UseGhostTrailsDefault`, `PhantomColorRGBA`, `PhantomIntensity`, `PhantomRimPower`
 - `[DetectionCircle]`: `MinRadius`, `MaxRadius`, `BaseRadius`, `SneakWeight`, `LevelWeight`, `BackRadiusMult`, `HighLevelThreshold`, `HighLevelRadiusMult`, `HighAlertRadiusMult`, `HardMaxMultiplier`, `CloseActivationRatio`, `ScanRadius`
 - `[AlertCone]`: `ConeHalfAngleDeg`, `BaseFillSpeed`, `DecaySpeed`, `HighAlertSpeedMult`, `BackSpeedMult`, `SneakSlowdownFactor`, `MaxProximityMult`
 - `[Ambush]`: `ApplySneakAttack`, `RequireDagger`, `EnableShadowDash`, `ShadowDashMaxDistance`, `ShadowDashStopOffset`, `ShadowDashBehindTarget`, `AmbushSpell`
 - `[Triggers]`: `HotkeyScanCode` (`45` = `X`)
-- `[Visual]`: `EnableRenderer`, `EnableVignette`, `EnableOffscreenIndicators`, `EnableHudTimer`, `CircleSegments`, `GroundSamplePoints`, `CircleColorRGBA`, `HighAlertCircleColorRGBA`, `ConeColorRGBA`
+- `[Visual]`: `EnableRenderer`, `RendererMode` (`auto|d3d11|imgui`), `EnableVignette`, `EnableOffscreenIndicators`, `EnableHudTimer`, `CircleSegments`, `GroundSamplePoints`, `CircleColorRGBA`, `HighAlertCircleColorRGBA`, `ConeColorRGBA`
 - `[General]`: `LogLevel`
 
 ---

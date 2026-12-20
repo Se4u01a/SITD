@@ -54,6 +54,7 @@ namespace SITD::Engine::SMF
     ok &= Resolve(dll, "ImDrawList_AddRectFilled", g_api.addRectFilled);
     ok &= Resolve(dll, "ImDrawList_AddRectFilledMultiColor", g_api.addRectFilledMultiColor);
     ok &= Resolve(dll, "ImDrawList_AddText_Vec2", g_api.addText);
+    ok &= Resolve(dll, "ImDrawList_AddCallback", g_api.addCallback);
 
     ok &= Resolve(dll, "igText", g_api.text);
     ok &= Resolve(dll, "igSeparator", g_api.separator);

@@ -20,6 +20,8 @@ namespace SITD::Engine
     std::function<void()>                    onSpellCast;
     std::function<void()>                    onActivateObject;
     std::function<void()>                    onDamageTaken;
+    std::function<void()>                    onEquipNonDagger;
+    std::function<void()>                    onPlayerKill;
     std::function<void(const char* reason)>  onLifecycleReset;
     std::function<bool()>                    isStealthActive;
     std::function<Domain::AnchorPose()>      getActiveAnchor;
@@ -29,6 +31,9 @@ namespace SITD::Engine
   {
   public:
     static void Configure(const Domain::OpenStealthConfig* config, GameEventCallbacks callbacks);
+
+    // Returns true if the player has a dagger equipped and no disallowed non-dagger weapon (sword/axe/mace/2H/bow/staff).
+    [[nodiscard]] static bool HasValidDaggerLoadout(const RE::PlayerCharacter* player) noexcept;
 
     // Registers ScriptEventSourceHolder sinks (MagicEffect, Hit, Activate, CellLoaded, Death). Call on kDataLoaded.
     static void InitializeDataSinks();

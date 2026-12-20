@@ -11,9 +11,11 @@ namespace SITD::Domain
   struct OpenStealthConfig
   {
     // [Timings]
-    float duration{10.0f};
-    float cooldown{8.0f};
+    // 0.0f = unlimited duration (for testing or toggle-only playstyle); > 0 = timed [0.5..3600.0]
+    float duration{0.0f};
+    float cooldown{0.0f};
     bool  pauseCooldownWhileActive{true};
+    bool  resetCooldownOnKill{true};
     float ambushWindow{0.45f};
     float highAlertDuration{7.0f};
 
@@ -21,11 +23,21 @@ namespace SITD::Domain
     float speedBonus{25.0f};
     float playerStealthAlpha{0.55f};
     bool  shadowEffectShader{true};
+    bool  requireDaggerToEnter{true};
+    bool  breakOnEquipNonDagger{true};
     bool  breakOnSprint{false};
     bool  breakOnSpellCast{true};
     bool  breakOnNonDaggerAttack{true};
     bool  breakOnActivate{false};
     bool  breakOnDamageTaken{false};
+
+    // [Phantom]
+    bool                 enableEntryPhantom{true};
+    float                entryPhantomDuration{0.5f};
+    bool                 useGhostTrailsDefault{false};
+    std::array<float, 4> phantomColorRGBA{0.0f, 0.0f, 0.0f, 0.65f};
+    float                phantomIntensity{0.0f};
+    float                phantomRimPower{2.0f};
 
     // [DetectionCircle]
     float minRadius{180.0f};
@@ -64,6 +76,7 @@ namespace SITD::Domain
 
     // [Visual]
     bool                 enableRenderer{true};
+    std::string          rendererMode{"auto"};  // auto | d3d11 | imgui
     bool                 enableVignette{true};
     bool                 enableOffscreenIndicators{true};
     bool                 enableHudTimer{true};

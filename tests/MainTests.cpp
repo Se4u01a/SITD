@@ -38,7 +38,14 @@ namespace
     using namespace SITD::Domain;
 
     const OpenStealthConfig defaults{};
-    EXPECT(NearlyEqual(defaults.duration, 10.0f));
+    EXPECT(NearlyEqual(defaults.duration, 0.0f));  // 0.0 = unlimited for testing
+    EXPECT(NearlyEqual(defaults.cooldown, 0.0f));
+    EXPECT(defaults.resetCooldownOnKill);
+    EXPECT(defaults.requireDaggerToEnter);
+    EXPECT(defaults.breakOnEquipNonDagger);
+    EXPECT(defaults.enableEntryPhantom);
+    EXPECT(NearlyEqual(defaults.entryPhantomDuration, 0.5f));
+    EXPECT(defaults.rendererMode == "auto");
     EXPECT(NearlyEqual(defaults.speedBonus, 25.0f));
     EXPECT(NearlyEqual(defaults.playerStealthAlpha, 0.55f));
     EXPECT(defaults.shadowEffectShader);
@@ -211,7 +218,7 @@ LogLevel=nonsense
 )";
 
     const auto cfg = ParseIniConfig(badIni);
-    EXPECT(NearlyEqual(cfg.duration, 0.5f));
+    EXPECT(NearlyEqual(cfg.duration, 0.0f));  // <= 0 clamps to 0.0 (unlimited)
     EXPECT(NearlyEqual(cfg.cooldown, 300.0f));
     EXPECT(NearlyEqual(cfg.speedBonus, 200.0f));
     EXPECT(NearlyEqual(cfg.playerStealthAlpha, 0.05f));
@@ -419,10 +426,14 @@ LogLevel=nonsense
     using namespace SITD::Domain;
 
     OpenStealthConfig cfg{};
-    cfg.breakOnSprint      = false;
-    cfg.breakOnSpellCast   = true;
-    cfg.breakOnActivate    = false;
-    cfg.breakOnDamageTaken = false;
+    cfg.duration              = 10.0f;
+    cfg.cooldown              = 8.0f;
+    cfg.breakOnSprint         = false;
+    cfg.breakOnSpellCast      = true;
+    cfg.breakOnActivate       = false;
+    cfg.breakOnDamageTaken    = false;
+    cfg.breakOnEquipNonDagger = true;
+    cfg.resetCooldownOnKill   = true;
 
     OpenStealthController ctrl(cfg);
     std::vector<Command>  cmds;
@@ -470,6 +481,22 @@ LogLevel=nonsense
     ctrl.OnDamageTaken(cmds);
     EXPECT(!ctrl.IsActive());
     EXPECT(ctrl.GetLastBreakReason() == BreakReason::DamageTaken);
+
+    // Equipping non-dagger (e.g., sword) breaks Shroud when BreakOnEquipNonDagger = true.
+    cfg.cooldown = 8.0f;
+    ctrl.SetConfig(cfg);
+    cmds.clear();
+    EXPECT(ctrl.ToggleHotkey(cmds) == StartResult::Accepted);
+    ctrl.OnEquipNonDagger(cmds);
+    EXPECT(!ctrl.IsActive());
+    EXPECT(ctrl.GetLastBreakReason() == BreakReason::NonDaggerEquip);
+    EXPECT(NearlyEqual(ctrl.GetRemainingCooldown(), 8.0f));
+
+    // Killing an enemy immediately resets cooldown when ResetCooldownOnKill = true.
+    EXPECT(ctrl.OnPlayerKill());
+    EXPECT(NearlyEqual(ctrl.GetRemainingCooldown(), 0.0f));
+    cmds.clear();
+    EXPECT(ctrl.ToggleHotkey(cmds) == StartResult::Accepted);
   }
 
   // BDD #4: Cone growth, frozen yaw decay on LOS/range loss, CombatGroup HighAlert vs neutral NPC reveal, close activation.

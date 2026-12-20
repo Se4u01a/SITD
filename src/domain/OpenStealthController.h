@@ -30,7 +30,8 @@ namespace SITD::Domain
     Sprint          = 7,
     Activate        = 8,
     DamageTaken     = 9,
-    LifecycleReset  = 10
+    LifecycleReset  = 10,
+    NonDaggerEquip  = 11
   };
 
   enum class WeaponKind : std::uint8_t
@@ -61,6 +62,8 @@ namespace SITD::Domain
     bool  shadowEffectShader{true};
     bool  isUnlimited{false};
     float durationSeconds{0.0f};
+    bool  spawnEntryPhantom{false};
+    float entryPhantomDuration{0.5f};
 
     // DisableStealth payload
     BreakReason breakReason{BreakReason::None};
@@ -152,6 +155,9 @@ namespace SITD::Domain
     void OnSpellCast(std::vector<Command>& outCommands);
     void OnActivateObject(std::vector<Command>& outCommands);
     void OnDamageTaken(std::vector<Command>& outCommands);
+    void OnEquipNonDagger(std::vector<Command>& outCommands);
+    // Resets remaining cooldown immediately when ResetCooldownOnKill is enabled. Returns true if cooldown was cleared.
+    bool OnPlayerKill() noexcept;
 
     [[nodiscard]] bool        IsActive() const noexcept { return active_; }
     [[nodiscard]] bool        IsUnlimited() const noexcept { return unlimited_; }

@@ -1,6 +1,6 @@
 # Архитектура системы — ShadowsInTheDarkness (`SITD`)
 
-> **Статус документа:** `Этап 3.1` — реализованы доменное ядро (325 assertions), автономный движок скрытности/сенсорики (`Этапы 2.1–2.2`) и визуализация Фазы 1 через локальный `SKSE Menu Framework` v2.1 (`SMFBridge`, `IOpenStealthRenderer`, `ImGuiOpenStealthRenderer`, `DebugMenu`). Модули этапов `4–6` помечены как `planned`.
+> **Статус документа:** `Этап 3.2` — реализованы доменное ядро (339 assertions), автономный движок скрытности/сенсорики (`Этапы 2.1–2.2`), нативный `D3D11DecalPass` (Z-буфер + ImGui HUD/DebugMenu), входной теневой фантом (`GhostTrails`), сброс КД при убийстве и проверка кинжала/меча. Модули этапов `4–6` помечены как `planned`.
 
 ---
 
@@ -34,9 +34,10 @@
 |                               |             | - FrameHook + GameEvents       [OK] |
 |                               |             | - AmbushSystem + Dash     [planned] |
 | - OpenStealthRenderData  [OK] |---frame---->| - IOpenStealthRenderer         [OK] |
-|                               |             |   -> ImGui (SMF v2.1 Phase 1)  [OK] |
-|                               |             |   -> DebugMenu (SMF)           [OK] |
-|                               |             |   -> D3D11 (Phase 2)      [planned] |
+|                               |             |   -> D3D11DecalPass (Z-buf)    [OK] |
+|                               |             |   -> ImGui HUD / Fallback      [OK] |
+|                               |             |   -> DebugMenu (SMF v2.1)      [OK] |
+|                               |             | - PhantomVisualAdapter (GT)    [OK] |
 +-------------------------------+             +-------------------------------------+
 ```
 
@@ -55,8 +56,8 @@
    - Чистый C++ ABI без CommonLibSSE и не-ABI STL-контейнеров; проверяется отдельным таргетом `ShadowsInTheDarkness.SDKCheck`.
 3. **SKSE Cosave (`'SITD'`, `[OK]`):**
    - Запись `'SPDB'` (v1) для гарантированного снятия временного `SpeedBonus` (`SpeedMult`) при сохранении прямо во время `Shroud of Shadow` и последующей загрузке.
-4. **`GhostTrails.dll` (`planned` в Этапе 10):**
-   - Опциональный визуальный слой для будущей механики бессмертных теневых фантомов (в v0.1 не требуется).
+4. **`GhostTrails.dll` (`[OK]` для входного силуэта; Этап 10 — бессмертные ИИ-фантомы):**
+   - `include/GhostTrailsAPI.h` + `PhantomVisualAdapter` оставляет тёмный силуэт игрока (`textures\black.dds`) в точке активации `Shroud of Shadow` (управляется секцией `[Phantom]`, безопасная деградация без `GhostTrails.dll`).
 
 ---
 

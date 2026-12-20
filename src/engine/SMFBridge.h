@@ -32,6 +32,7 @@ namespace SITD::Engine::SMF
   static_assert(offsetof(ImGuiViewport, size) == 0x10);
 
   using RenderCallback = void (*)();
+  using DrawCallback   = void (*)(const ImDrawList*, const void*);
 
   constexpr ImDrawFlags        kDrawFlagsNone          = 0;
   constexpr ImDrawFlags        kDrawFlagsClosed        = 1 << 0;
@@ -75,6 +76,7 @@ namespace SITD::Engine::SMF
     void (*addRectFilled)(ImDrawList*, ImVec2, ImVec2, ImU32, float, ImDrawFlags){nullptr};
     void (*addRectFilledMultiColor)(ImDrawList*, ImVec2, ImVec2, ImU32, ImU32, ImU32, ImU32){nullptr};
     void (*addText)(ImDrawList*, ImVec2, ImU32, const char*, const char*){nullptr};
+    void (*addCallback)(ImDrawList*, DrawCallback, void*){nullptr};
 
     // ImGui widgets for DebugMenu
     void (*text)(const char*, ...){nullptr};

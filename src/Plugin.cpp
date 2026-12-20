@@ -12,6 +12,7 @@
 #include "engine/GameEvents.h"
 #include "engine/IOpenStealthRenderer.h"
 #include "engine/ImGuiOpenStealthRenderer.h"
+#include "engine/PhantomVisualAdapter.h"
 #include "engine/PlayerVisualController.h"
 
 #include <spdlog/sinks/basic_file_sink.h>
@@ -37,7 +38,8 @@ namespace
     Domain::OpenStealthController              controller{};
     Domain::DetectionSnapshot                  snapshot{};
     Domain::AnchorPose                         activeAnchor{};
-    Engine::EnemySensor                        sensor{};
+    Engine::EnemySensor                           sensor{};
+    Engine::PhantomVisualAdapter                  phantom{};
     std::unique_ptr<Engine::IOpenStealthRenderer> renderer{};
     std::vector<Domain::EnemySample>           scratchSamples{};
     std::vector<Domain::Command>               scratchCommands{};
@@ -80,6 +82,7 @@ namespace
       case Domain::BreakReason::Activate: return "Activate";
       case Domain::BreakReason::DamageTaken: return "DamageTaken";
       case Domain::BreakReason::LifecycleReset: return "LifecycleReset";
+      case Domain::BreakReason::NonDaggerEquip: return "NonDaggerEquip";
     }
     return "Unknown";
   }
@@ -129,24 +132,30 @@ namespace
     for (const auto& cmd : commands) {
       switch (cmd.type) {
         case Domain::CommandType::EnableStealth: {
+          const auto sessionId    = g_runtime->nextSessionId++;
           g_runtime->activeAnchor = Engine::DetectionOverrides::CaptureAnchorPose(player);
           Domain::DetectionStateView view{};
           view.stealthActive = true;
-          view.sessionId     = g_runtime->nextSessionId++;
+          view.sessionId     = sessionId;
           view.anchor        = g_runtime->activeAnchor;
           g_runtime->snapshot.Publish(view);
 
           Engine::DetectionOverrides::SuppressNearbyDetection(
             player, g_runtime->activeAnchor, g_runtime->config.scanRadius);
 
+          if (cmd.spawnEntryPhantom) {
+            g_runtime->phantom.SpawnEntryPhantom(sessionId, player, cmd.entryPhantomDuration, g_runtime->config);
+          }
+
           const float shaderDuration = cmd.isUnlimited ? -1.0f : cmd.durationSeconds;
           visuals.ApplyStealthVisuals(player, cmd.playerStealthAlpha, cmd.shadowEffectShader, shaderDuration);
           visuals.ApplySpeedBonus(player, cmd.speedBonus);
           logger::info(
-            "Shroud of Shadow activated (duration={}, speed=+{:.0f}%, alpha={:.2f})",
+            "Shroud of Shadow activated (duration={}, speed=+{:.0f}%, alpha={:.2f}, entryPhantom={})",
             cmd.isUnlimited ? std::string{"unlimited"} : std::format("{:.1f}s", cmd.durationSeconds),
             cmd.speedBonus,
-            cmd.playerStealthAlpha);
+            cmd.playerStealthAlpha,
+            cmd.spawnEntryPhantom);
           break;
         }
         case Domain::CommandType::RevealToEnemy: {
@@ -184,6 +193,7 @@ namespace
     g_runtime->controller.Reset(cmds);
     g_runtime->snapshot.Clear();
     g_runtime->sensor.Reset();
+    g_runtime->phantom.Reset();
     if (g_runtime->renderer) {
       g_runtime->renderer->Reset();
     }
@@ -203,6 +213,8 @@ namespace
     if (dt <= 0.0f) {
       return;
     }
+
+    g_runtime->phantom.Tick(dt, player);
 
     if (g_runtime->controller.IsActive()) {
       Engine::DetectionOverrides::SuppressNearbyDetection(
@@ -375,7 +387,12 @@ namespace
     if (!message || !g_runtime) return;
 
     switch (message->type) {
+      case SKSE::MessagingInterface::kPostLoad: {
+        g_runtime->phantom.AcquireAPI();
+        break;
+      }
       case SKSE::MessagingInterface::kDataLoaded: {
+        g_runtime->phantom.AcquireAPI();
         if (!g_runtime->hooksInstalled) {
           const bool detOk   = Engine::DetectionOverrides::Install(&g_runtime->snapshot);
           const bool visOk   = Engine::PlayerVisualController::InstallHooks();
@@ -488,6 +505,13 @@ SKSEPluginLoad(const SKSE::LoadInterface* skse)
         auto* player = RE::PlayerCharacter::GetSingleton();
         if (!player || player->IsDead()) return;
 
+        if (!g_runtime->controller.IsActive() && g_runtime->config.requireDaggerToEnter &&
+            !Engine::GameEvents::HasValidDaggerLoadout(player)) {
+          RE::SendHUDMessage::ShowHUDMessage("Shroud of Shadow requires a dagger");
+          logger::debug("Shroud of Shadow entry rejected: non-dagger or no dagger equipped (RequireDaggerToEnter=1)");
+          return;
+        }
+
         std::vector<Domain::Command> cmds;
         const auto                   res = g_runtime->controller.ToggleHotkey(cmds);
         if (res == Domain::StartResult::Accepted && !cmds.empty()) {
@@ -542,6 +566,21 @@ SKSEPluginLoad(const SKSE::LoadInterface* skse)
         g_runtime->controller.OnDamageTaken(cmds);
         if (!cmds.empty()) {
           ExecuteCommands(cmds, RE::PlayerCharacter::GetSingleton());
+        }
+      },
+      .onEquipNonDagger = []() {
+        if (!g_runtime || !g_runtime->controller.IsActive()) return;
+        std::vector<Domain::Command> cmds;
+        g_runtime->controller.OnEquipNonDagger(cmds);
+        if (!cmds.empty()) {
+          ExecuteCommands(cmds, RE::PlayerCharacter::GetSingleton());
+        }
+      },
+      .onPlayerKill = []() {
+        if (!g_runtime) return;
+        if (g_runtime->controller.OnPlayerKill()) {
+          SyncMirrors();
+          logger::info("Shroud of Shadow cooldown reset on kill");
         }
       },
       .onLifecycleReset = [](const char* reason) {

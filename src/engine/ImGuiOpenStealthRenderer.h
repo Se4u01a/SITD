@@ -1,6 +1,8 @@
 #pragma once
 
+#include "engine/D3D11DecalPass.h"
 #include "engine/IOpenStealthRenderer.h"
+#include "engine/SMFBridge.h"
 
 #include <cstdint>
 #include <mutex>
@@ -70,11 +72,15 @@ namespace SITD::Engine
       float                            maxThreatProgress{0.0f};
       Domain::OpenStealthConfig        config{};
       CameraSnapshot                   camera{};
+      D3D11DecalFrameData              d3d11Frame{};
+      bool                             useD3D11{false};
       std::vector<PreparedEnemyVisual> enemies{};
     };
 
     static void OnHudRenderThunk();
+    static void OnD3D11CallbackThunk(const SMF::ImDrawList* list, const void* cmd);
     void        RenderHud();
+    void        RenderD3D11Callback();
 
     float SampleGroundHeight(RE::bhkWorld* world, float x, float y, float baseZ) const;
     float InterpolateSampledZ(const std::vector<float>& sampleZ, float baseZ, float angleFraction) const noexcept;
@@ -87,9 +93,16 @@ namespace SITD::Engine
 
     std::int64_t                                        hudHandle_{-1};
     bool                                                initialized_{false};
+    float                                               elapsedTime_{0.0f};
+    D3D11DecalPass                                      d3d11Pass_{};
     std::unordered_map<std::uint32_t, GroundCacheEntry> groundCache_{};
 
     std::mutex     snapshotMutex_{};
     RenderSnapshot snapshot_{};
+
+    // Render-thread-only staging data passed from RenderHud() into OnD3D11CallbackThunk().
+    D3D11DecalFrameData pendingD3D11Frame_{};
+    SMF::ImVec2         pendingViewportPos_{};
+    SMF::ImVec2         pendingViewportSize_{};
   };
 }  // namespace SITD::Engine

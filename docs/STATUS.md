@@ -1,32 +1,25 @@
 # Status — ShadowsInTheDarkness (`SITD`)
 
 ## Быстрое восстановление контекста (Handover)
-- **Текущая веха:** `Этап 3.1` (`DONE`) — реализована визуализация Фазы 1 через установленный в MO2 `SKSE Menu Framework` v2.1 (`SMFBridge`, `IOpenStealthRenderer`, `ImGuiOpenStealthRenderer`, `DebugMenu`). **Мод готов к первому живому тесту в игре (`OS-01..OS-06`, `OS-09`)!**
+- **Текущая веха:** `Этап 3.2` (`DONE`) — реализованы нативный **D3D11 Screen-Space Depth Decal** рендер (`D3D11DecalPass` с чтением Z-буфера `kMAIN`), входная тень-фантом через `GhostTrails.dll` (`PhantomVisualAdapter`), `ResetCooldownOnKill`, строгая проверка кинжала/меча (`RequireDaggerToEnter` + `BreakOnEquipNonDagger`) и безлимитные тестовые дефолты (`Duration=0`, `Cooldown=0`).
 - **Автономность:** `ShadowsInTheDarkness.dll` полностью независим от `SOF9.dll` / `SOF9.esp`.
 - **Единая команда проверки:** `.\tools\Dev.ps1 check`
 - **Блокеры:** нет.
 
 ## Реализовано и покрыто автотестами
-- **Этапы `0.1`–`0.2` (`DONE`):** каркас репозитория, DX-контур, отвязка от `SOF9`, спецификация `Shroud of Shadow` и флаговый конфиг.
-- **Этап `1.1` (`DONE`):** чистое доменное ядро (`DetectionFormula`, `OpenStealthController`, `OpenStealthRenderData`, BDD-тесты).
-- **Этапы `2.1`–`2.2` (`DONE`):** `DetectionSnapshot`, `DetectionOverrides`, `PlayerVisualController`, cosave `'SITD'`, `EnemySensor` (+ троттленный LOS), `DetectionReveal`, `FrameHook`, `GameEvents`.
-- **Этап `3.1` (`DONE`):**
-  - `src/engine/SMFBridge.h/.cpp`: динамический резолв бинарно верифицированных экспортов `SKSEMenuFramework.dll` v2.1 (`RegisterHudElement`, `UnregisterHudElement`, `AddSectionItem`, `ImGuiViewport` layout `Pos@+0x08`/`Size@+0x10`, `cimgui` `ImDrawList_*` и виджеты).
-  - `src/engine/IOpenStealthRenderer.h` + `src/engine/ImGuiOpenStealthRenderer.h/.cpp`:
-    - потокобезопасный снимок камеры (`RE::Main::WorldRootCamera()`) и кэшированных высот земли (`GroundSamplePoints` через `bhkWorld::PickObject`, бюджет `36` лучей/кадр) на главном потоке;
-    - 3D near-plane clipping отрезков и треугольников (Sutherland-Hodgman по `w >= nearPlane`);
-    - ровные круги `visualRadius` на склонах, заполняемый красный конус поиска по `coneYaw`, затенение вне LOS, виньетка по краям, off-screen красная дуга угрозы за спиной и компактный HUD-таймер (`EnableHudTimer`).
-  - `src/engine/DebugMenu.h/.cpp`: вкладка `"Shadows in the Darkness/Settings"` в `SKSE Menu Framework` со всеми ползунками, флагами, палитрами RGBA и кнопкой сброса к INI.
+- **Этапы `0.1`–`3.1` (`DONE`):** каркас, чистое доменное ядро, автономный движок скрытности/сенсорики, SMF v2.1 ImGui HUD и `DebugMenu`.
+- **Этап `3.2` (`DONE`):**
+  - `src/engine/D3D11DecalPass.h/.cpp`: нативный HLSL SM5 screen-space depth decal pass через `ImDrawList_AddCallback` (0 конфликтов с `Community Shaders` и `SKSE Menu Framework`), чтение `depthStencils[kMAIN].depthSRV`, double-инверсия camera-relative матрицы, `ddx`/`ddy` slope-normal fade, `fwidth`-сглаживание PoE2-кругов и радиально-градиентных красных конусов, полное сохранение/восстановление D3D11 state и fallback на ImGui (`RendererMode=auto|d3d11|imgui`).
+  - `include/GhostTrailsAPI.h` + `src/engine/PhantomVisualAdapter.h/.cpp`: тёмная тень-фантом (`textures\black.dds`) в точке входа в `Shroud of Shadow` (`[Phantom] EnableEntryPhantom=1`).
+  - `ResetCooldownOnKill=1` (`TESDeathEvent` при `actorKiller == player`), `Duration=0.0` (unlimited) и `Cooldown=0.0` на время тестов.
+  - Проверка меча/кинжала: `RequireDaggerToEnter=1` (не пускает в `Shroud of Shadow` с мечом или без кинжала + HUD-уведомление) и `BreakOnEquipNonDagger=1` (`TESEquipEvent` мгновенно срывает режим при экипировке меча/другого оружия).
 - **Фактически запущенные автоматические проверки:**
-  - `.\tools\Dev.ps1 check` — **4/4 инварианта пройдено**, сборка `ShadowsInTheDarkness.dll` + `ShadowsInTheDarkness.Tests` + `ShadowsInTheDarkness.SDKCheck` под `/W4 /WX` (0 ошибок, 0 предупреждений), `ShadowsInTheDarkness.Tests` (**325 assertions passed, 0 failed**).
+  - `.\tools\Dev.ps1 check` — **4/4 инварианта пройдено**, сборка всех 3 таргетов под `/W4 /WX` (0 ошибок, 0 предупреждений), `ShadowsInTheDarkness.Tests` (**339 assertions passed, 0 failed**).
 
 ## Подтверждено в реальной / ручной проверке (Skyrim SE `1.5.97`, MO2 `SBORKA`)
-- Ожидает первого полевого теста после деплоя `Этапа 3.1`.
-
-## Ожидает реальной / ручной проверки в игре
-- Уже можно тестировать в игре (`SOF9` отключён): `OS-01`, `OS-02`, `OS-03`, `OS-04`, `OS-05`, `OS-06`, `OS-09` + живые ползунки в `SKSE Menu Framework` (`Shadows in the Darkness -> Settings`).
-- После `Этапа 4.1`: `OS-07` (`Ambush` кинжалом в `Requiem` + `Precision`) и `OS-08` (`Shadow Dash`).
+- Прогон #1 (Этап 3.1): хуки и SMF v2.1 работают чисто; ложные срывы полностью устранены в прогоне #2.
+- Прогон #3 (Этап 3.2): задеплоено в MO2, ожидает проверки D3D11-декалей, тени-фантома, проверки меча и сброса КД при убийстве.
 
 ## Следующие шаги
-1. Задеплоить в MO2 (`.\tools\Dev.ps1 deploy`) для полевой проверки визуализации и стелса.
-2. Перейти к `Этапу 4.1` — стоячий `Ambush` кинжалом (полноценный расчёт перков и иммунитетов `Requiem` + `Precision`, `AmbushDispatcher`) и рывок `Shadow Dash`.
+1. Проверить в игре качество D3D11 кругов/конусов, входную тень-фантом, запрет/сброс мечом и `ResetCooldownOnKill`.
+2. Перейти к `Этапу 4.1` — стоячий `Ambush` кинжалом (`Requiem` + `Precision`) и рывок `Shadow Dash`.

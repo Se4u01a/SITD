@@ -210,7 +210,11 @@ namespace SITD::Engine
     hudHandle_       = api.registerHudElement(&ImGuiOpenStealthRenderer::OnHudRenderThunk);
     initialized_     = (hudHandle_ >= 0);
     if (initialized_) {
-      logger::info("Registered ImGuiOpenStealthRenderer HUD element (handle={})", hudHandle_);
+      (void)d3d11Pass_.Initialize();
+      logger::info(
+        "Registered ImGuiOpenStealthRenderer HUD element (handle={}, d3d11Decals={})",
+        hudHandle_,
+        d3d11Pass_.IsReady());
     } else {
       g_activeRenderer = nullptr;
       logger::warn("SKSEMenuFramework::RegisterHudElement returned invalid handle {}", hudHandle_);
@@ -227,6 +231,7 @@ namespace SITD::Engine
     if (api.available && api.unregisterHudElement && hudHandle_ >= 0) {
       api.unregisterHudElement(static_cast<std::uint64_t>(hudHandle_));
     }
+    d3d11Pass_.Shutdown();
     hudHandle_   = -1;
     initialized_ = false;
     if (g_activeRenderer == this) {
@@ -321,109 +326,174 @@ namespace SITD::Engine
     next.config            = config;
 
     if (config.enableRenderer && frame.isActive && player) {
+      const float safeDt = (std::isfinite(dt) && dt > 0.0f) ? dt : 0.0f;
+      elapsedTime_ += safeDt;
+
+      Domain::Vec3 camPos{};
       if (auto* cam = RE::Main::WorldRootCamera()) {
         std::memcpy(next.camera.worldToCam, cam->GetRuntimeData().worldToCam, sizeof(next.camera.worldToCam));
         next.camera.port      = cam->GetRuntimeData2().port;
         next.camera.nearPlane = std::max(2.0f, cam->GetNearPlane());
         next.camera.valid     = true;
+        camPos                = Domain::Vec3{cam->world.translate.x, cam->world.translate.y, cam->world.translate.z};
       }
 
-      const float safeDt = (std::isfinite(dt) && dt > 0.0f) ? dt : 0.0f;
-      for (auto& [id, entry] : groundCache_) {
-        entry.age += safeDt;
-        entry.seen = false;
-      }
+      const bool wantD3D11 = (config.rendererMode != "imgui") && d3d11Pass_.IsReady() && next.camera.valid;
+      if (wantD3D11) {
+        if (D3D11DecalPass::BuildCameraRelativeInvViewProj(
+              next.camera.worldToCam, camPos, next.d3d11Frame.invViewProjCamRel)) {
+          next.useD3D11                            = true;
+          next.d3d11Frame.valid                    = true;
+          next.d3d11Frame.timeSeconds              = elapsedTime_;
+          next.d3d11Frame.circleColorRGBA          = config.circleColorRGBA;
+          next.d3d11Frame.highAlertCircleColorRGBA = config.highAlertCircleColorRGBA;
+          next.d3d11Frame.coneColorRGBA            = config.coneColorRGBA;
 
-      auto*         parentCell    = player->GetParentCell();
-      RE::bhkWorld* world         = parentCell ? parentCell->GetbhkWorld() : nullptr;
-      const auto    sampleCount   = config.groundSamplePoints;
-      const auto    circleSegs    = std::clamp(config.circleSegments, 16u, 96u);
-      std::uint32_t raycastsSpent = 0u;
-
-      next.enemies.reserve(frame.enemies.size());
-
-      for (const auto& enemy : frame.enemies) {
-        auto [cacheIt, isNew] = groundCache_.try_emplace(enemy.actorFormId, GroundCacheEntry{});
-        auto& entry           = cacheIt->second;
-        entry.seen            = true;
-
-        const float dx          = enemy.position.x - entry.lastPos.x;
-        const float dy          = enemy.position.y - entry.lastPos.y;
-        const float dz          = enemy.position.z - entry.lastPos.z;
-        const bool  movedFar    = (dx * dx + dy * dy + dz * dz) > kGroundMoveThresholdSq;
-        const bool  radiusDelta = std::fabs(enemy.visualRadius - entry.lastRadius) > 10.0f;
-        const bool  sizeChanged = entry.sampleZ.size() != sampleCount;
-
-        if (sampleCount == 0) {
-          entry.sampleZ.clear();
-        } else if (
-          (isNew || entry.age >= kGroundRefreshIntervalSec || movedFar || radiusDelta || sizeChanged) &&
-          (raycastsSpent + sampleCount <= kMaxGroundRaycastsPerFrame)) {
-          entry.sampleZ.resize(sampleCount);
-          for (std::uint32_t i = 0; i < sampleCount; ++i) {
-            const float angle = kTwoPi * (static_cast<float>(i) / static_cast<float>(sampleCount));
-            const float sx    = enemy.position.x + std::sin(angle) * enemy.visualRadius;
-            const float sy    = enemy.position.y + std::cos(angle) * enemy.visualRadius;
-            entry.sampleZ[i]  = SampleGroundHeight(world, sx, sy, enemy.position.z);
-          }
-          // Cyclic Gaussian smoothing (3 passes) removes rock/cliff sawtooth spikes while preserving true hill slope.
-          if (sampleCount >= 3) {
-            std::vector<float> tmp(sampleCount);
-            for (int pass = 0; pass < 3; ++pass) {
-              for (std::uint32_t i = 0; i < sampleCount; ++i) {
-                const auto prevIdx = (i == 0) ? (sampleCount - 1) : (i - 1);
-                const auto nextIdx = (i + 1) % sampleCount;
-                tmp[i]             = 0.25f * entry.sampleZ[prevIdx] + 0.50f * entry.sampleZ[i] + 0.25f * entry.sampleZ[nextIdx];
-              }
-              entry.sampleZ.swap(tmp);
+          float dynX = 1.0f;
+          float dynY = 1.0f;
+          if (const auto* bsState = RE::BSGraphics::State::GetSingleton()) {
+            const auto& rd = bsState->GetRuntimeData();
+            if (std::isfinite(rd.dynamicResolutionWidthRatio) && rd.dynamicResolutionWidthRatio > 0.1f &&
+                rd.dynamicResolutionWidthRatio <= 1.0f) {
+              dynX = rd.dynamicResolutionWidthRatio;
+            }
+            if (std::isfinite(rd.dynamicResolutionHeightRatio) && rd.dynamicResolutionHeightRatio > 0.1f &&
+                rd.dynamicResolutionHeightRatio <= 1.0f) {
+              dynY = rd.dynamicResolutionHeightRatio;
             }
           }
-          raycastsSpent += sampleCount;
-          entry.lastPos    = enemy.position;
-          entry.lastRadius = enemy.visualRadius;
-          entry.age        = 0.0f;
-        }
+          next.d3d11Frame.dynResScaleX = dynX;
+          next.d3d11Frame.dynResScaleY = dynY;
 
-        PreparedEnemyVisual vis{};
-        vis.center           = Domain::Vec3{enemy.position.x, enemy.position.y, enemy.position.z + kGroundLift};
-        vis.visualRadius     = enemy.visualRadius;
-        vis.coneProgress     = enemy.coneProgress;
-        vis.coneYawRad       = enemy.coneYawRad;
-        vis.coneHalfAngleDeg = enemy.coneHalfAngleDeg;
-        vis.hasLOS           = enemy.hasLOS;
-        vis.isHighAlert      = enemy.isHighAlert;
-        vis.isHighLevel      = enemy.isHighLevel;
+          std::uint32_t gpuIdx = 0u;
+          for (const auto& enemy : frame.enemies) {
+            if (gpuIdx >= D3D11DecalFrameData::kMaxEnemies) break;
+            std::uint32_t bits = 0u;
+            if (enemy.hasLOS) bits |= 1u;
+            if (enemy.isHighAlert) bits |= 2u;
+            if (enemy.isHighLevel) bits |= 4u;
 
-        vis.ringPoints.resize(circleSegs);
-        for (std::uint32_t i = 0; i < circleSegs; ++i) {
-          const float frac  = static_cast<float>(i) / static_cast<float>(circleSegs);
-          const float angle = kTwoPi * frac;
-          const float px    = enemy.position.x + std::sin(angle) * enemy.visualRadius;
-          const float py    = enemy.position.y + std::cos(angle) * enemy.visualRadius;
-          const float pz    = InterpolateSampledZ(entry.sampleZ, enemy.position.z, frac);
-          vis.ringPoints[i] = Domain::Vec3{px, py, pz};
-        }
-
-        if (enemy.coneProgress > 0.01f) {
-          const float coneLen = enemy.visualRadius * std::clamp(enemy.coneProgress, 0.0f, 1.0f);
-          const float halfRad = enemy.coneHalfAngleDeg * kDegToRad;
-          vis.coneArcPoints.resize(kConeWedgeSteps + 1);
-          for (std::uint32_t i = 0; i <= kConeWedgeSteps; ++i) {
-            const float t     = static_cast<float>(i) / static_cast<float>(kConeWedgeSteps);
-            const float yaw   = enemy.coneYawRad - halfRad + (2.0f * halfRad * t);
-            const float frac  = yaw / kTwoPi;
-            const float px    = enemy.position.x + std::sin(yaw) * coneLen;
-            const float py    = enemy.position.y + std::cos(yaw) * coneLen;
-            const float rimZ  = InterpolateSampledZ(entry.sampleZ, enemy.position.z, frac);
-            const float pz    = vis.center.z + (rimZ - vis.center.z) * std::clamp(enemy.coneProgress, 0.0f, 1.0f) + 1.0f;
-            vis.coneArcPoints[i] = Domain::Vec3{px, py, pz};
+            next.d3d11Frame.enemies[gpuIdx++] = DecalEnemyGpuData{
+              .relPosX          = enemy.position.x - camPos.x,
+              .relPosY          = enemy.position.y - camPos.y,
+              .relPosZ          = enemy.position.z - camPos.z,
+              .visualRadius     = enemy.visualRadius,
+              .coneProgress     = enemy.coneProgress,
+              .coneYawRad       = enemy.coneYawRad,
+              .coneHalfAngleRad = enemy.coneHalfAngleDeg * kDegToRad,
+              .flags            = static_cast<float>(bits),
+            };
           }
+          next.d3d11Frame.enemyCount = gpuIdx;
         }
-
-        next.enemies.push_back(std::move(vis));
       }
 
-      std::erase_if(groundCache_, [](const auto& pair) { return !pair.second.seen; });
+      if (next.useD3D11) {
+        // Lightweight metadata only for 2D off-screen threat arcs (zero ground raycasts!).
+        next.enemies.reserve(frame.enemies.size());
+        for (const auto& enemy : frame.enemies) {
+          PreparedEnemyVisual vis{};
+          vis.center       = Domain::Vec3{enemy.position.x, enemy.position.y, enemy.position.z + kGroundLift};
+          vis.coneProgress = enemy.coneProgress;
+          next.enemies.push_back(std::move(vis));
+        }
+        groundCache_.clear();
+      } else {
+        for (auto& [id, entry] : groundCache_) {
+          entry.age += safeDt;
+          entry.seen = false;
+        }
+
+        auto*         parentCell    = player->GetParentCell();
+        RE::bhkWorld* world         = parentCell ? parentCell->GetbhkWorld() : nullptr;
+        const auto    sampleCount   = config.groundSamplePoints;
+        const auto    circleSegs    = std::clamp(config.circleSegments, 16u, 96u);
+        std::uint32_t raycastsSpent = 0u;
+
+        next.enemies.reserve(frame.enemies.size());
+
+        for (const auto& enemy : frame.enemies) {
+          auto [cacheIt, isNew] = groundCache_.try_emplace(enemy.actorFormId, GroundCacheEntry{});
+          auto& entry           = cacheIt->second;
+          entry.seen            = true;
+
+          const float dx          = enemy.position.x - entry.lastPos.x;
+          const float dy          = enemy.position.y - entry.lastPos.y;
+          const float dz          = enemy.position.z - entry.lastPos.z;
+          const bool  movedFar    = (dx * dx + dy * dy + dz * dz) > kGroundMoveThresholdSq;
+          const bool  radiusDelta = std::fabs(enemy.visualRadius - entry.lastRadius) > 10.0f;
+          const bool  sizeChanged = entry.sampleZ.size() != sampleCount;
+
+          if (sampleCount == 0) {
+            entry.sampleZ.clear();
+          } else if (
+            (isNew || entry.age >= kGroundRefreshIntervalSec || movedFar || radiusDelta || sizeChanged) &&
+            (raycastsSpent + sampleCount <= kMaxGroundRaycastsPerFrame)) {
+            entry.sampleZ.resize(sampleCount);
+            for (std::uint32_t i = 0; i < sampleCount; ++i) {
+              const float angle = kTwoPi * (static_cast<float>(i) / static_cast<float>(sampleCount));
+              const float sx    = enemy.position.x + std::sin(angle) * enemy.visualRadius;
+              const float sy    = enemy.position.y + std::cos(angle) * enemy.visualRadius;
+              entry.sampleZ[i]  = SampleGroundHeight(world, sx, sy, enemy.position.z);
+            }
+            if (sampleCount >= 3) {
+              std::vector<float> tmp(sampleCount);
+              for (int pass = 0; pass < 3; ++pass) {
+                for (std::uint32_t i = 0; i < sampleCount; ++i) {
+                  const auto prevIdx = (i == 0) ? (sampleCount - 1) : (i - 1);
+                  const auto nextIdx = (i + 1) % sampleCount;
+                  tmp[i]             = 0.25f * entry.sampleZ[prevIdx] + 0.50f * entry.sampleZ[i] + 0.25f * entry.sampleZ[nextIdx];
+                }
+                entry.sampleZ.swap(tmp);
+              }
+            }
+            raycastsSpent += sampleCount;
+            entry.lastPos    = enemy.position;
+            entry.lastRadius = enemy.visualRadius;
+            entry.age        = 0.0f;
+          }
+
+          PreparedEnemyVisual vis{};
+          vis.center           = Domain::Vec3{enemy.position.x, enemy.position.y, enemy.position.z + kGroundLift};
+          vis.visualRadius     = enemy.visualRadius;
+          vis.coneProgress     = enemy.coneProgress;
+          vis.coneYawRad       = enemy.coneYawRad;
+          vis.coneHalfAngleDeg = enemy.coneHalfAngleDeg;
+          vis.hasLOS           = enemy.hasLOS;
+          vis.isHighAlert      = enemy.isHighAlert;
+          vis.isHighLevel      = enemy.isHighLevel;
+
+          vis.ringPoints.resize(circleSegs);
+          for (std::uint32_t i = 0; i < circleSegs; ++i) {
+            const float frac  = static_cast<float>(i) / static_cast<float>(circleSegs);
+            const float angle = kTwoPi * frac;
+            const float px    = enemy.position.x + std::sin(angle) * enemy.visualRadius;
+            const float py    = enemy.position.y + std::cos(angle) * enemy.visualRadius;
+            const float pz    = InterpolateSampledZ(entry.sampleZ, enemy.position.z, frac);
+            vis.ringPoints[i] = Domain::Vec3{px, py, pz};
+          }
+
+          if (enemy.coneProgress > 0.01f) {
+            const float coneLen = enemy.visualRadius * std::clamp(enemy.coneProgress, 0.0f, 1.0f);
+            const float halfRad = enemy.coneHalfAngleDeg * kDegToRad;
+            vis.coneArcPoints.resize(kConeWedgeSteps + 1);
+            for (std::uint32_t i = 0; i <= kConeWedgeSteps; ++i) {
+              const float t        = static_cast<float>(i) / static_cast<float>(kConeWedgeSteps);
+              const float yaw      = enemy.coneYawRad - halfRad + (2.0f * halfRad * t);
+              const float frac     = yaw / kTwoPi;
+              const float px       = enemy.position.x + std::sin(yaw) * coneLen;
+              const float py       = enemy.position.y + std::cos(yaw) * coneLen;
+              const float rimZ     = InterpolateSampledZ(entry.sampleZ, enemy.position.z, frac);
+              const float pz       = vis.center.z + (rimZ - vis.center.z) * std::clamp(enemy.coneProgress, 0.0f, 1.0f) + 1.0f;
+              vis.coneArcPoints[i] = Domain::Vec3{px, py, pz};
+            }
+          }
+
+          next.enemies.push_back(std::move(vis));
+        }
+
+        std::erase_if(groundCache_, [](const auto& pair) { return !pair.second.seen; });
+      }
     } else if (!frame.isActive) {
       groundCache_.clear();
     }
@@ -437,6 +507,23 @@ namespace SITD::Engine
     if (g_activeRenderer) {
       g_activeRenderer->RenderHud();
     }
+  }
+
+  void ImGuiOpenStealthRenderer::OnD3D11CallbackThunk(const SMF::ImDrawList*, const void*)
+  {
+    if (g_activeRenderer) {
+      g_activeRenderer->RenderD3D11Callback();
+    }
+  }
+
+  void ImGuiOpenStealthRenderer::RenderD3D11Callback()
+  {
+    d3d11Pass_.Render(
+      pendingD3D11Frame_,
+      pendingViewportPos_.x,
+      pendingViewportPos_.y,
+      pendingViewportSize_.x,
+      pendingViewportSize_.y);
   }
 
   void ImGuiOpenStealthRenderer::RenderHud()
@@ -492,56 +579,62 @@ namespace SITD::Engine
         bg, {vpPos.x + vpSize.x - bandX, vpPos.y}, {vpPos.x + vpSize.x, vpPos.y + vpSize.y}, colClear, colEdge, colEdge, colClear);
     }
 
-    // 2. 3D detection circles, alert cones, and off-screen threat arcs.
+    // 2. 3D detection circles & alert cones (Native D3D11 Screen-Space Depth Decals when ready, else ImGui fallback).
     if (snap.isActive && snap.camera.valid) {
+      if (snap.useD3D11 && api.addCallback && snap.d3d11Frame.enemyCount > 0u) {
+        pendingD3D11Frame_   = snap.d3d11Frame;
+        pendingViewportPos_  = vpPos;
+        pendingViewportSize_ = vpSize;
+        api.addCallback(bg, &ImGuiOpenStealthRenderer::OnD3D11CallbackThunk, nullptr);
+      }
+
       const auto& m    = snap.camera.worldToCam;
       const auto& port = snap.camera.port;
       const float minW = snap.camera.nearPlane;
 
       for (const auto& enemy : snap.enemies) {
-        const float losAlpha  = enemy.hasLOS ? 1.0f : 0.35f;
-        const auto& baseRgba  = enemy.isHighAlert ? snap.config.highAlertCircleColorRGBA : snap.config.circleColorRGBA;
-        const auto  ringCol   = SMF::PackColor(baseRgba, losAlpha);
-        const auto  backCol   = SMF::PackRGBA(0.0f, 0.0f, 0.0f, 0.32f * losAlpha);
-        const float thickness = enemy.isHighLevel ? 3.2f : (enemy.isHighAlert ? 2.6f : 2.0f);
+        if (!snap.useD3D11) {
+          const float losAlpha  = enemy.hasLOS ? 1.0f : 0.35f;
+          const auto& baseRgba  = enemy.isHighAlert ? snap.config.highAlertCircleColorRGBA : snap.config.circleColorRGBA;
+          const auto  ringCol   = SMF::PackColor(baseRgba, losAlpha);
+          const auto  backCol   = SMF::PackRGBA(0.0f, 0.0f, 0.0f, 0.32f * losAlpha);
+          const float thickness = enemy.isHighLevel ? 3.2f : (enemy.isHighAlert ? 2.6f : 2.0f);
 
-        // Subtle translucent ground disc makes the circle footprint easy to judge on slopes.
-        const std::size_t n = enemy.ringPoints.size();
-        if (n >= 3) {
-          const auto discFillCol = SMF::PackColor(baseRgba, (enemy.hasLOS ? 0.14f : 0.05f));
-          for (std::size_t i = 0; i < n; ++i) {
-            const auto& p0 = enemy.ringPoints[i];
-            const auto& p1 = enemy.ringPoints[(i + 1) % n];
-            DrawClippedTriangle3D(api, bg, m, port, minW, vpPos, vpSize, enemy.center, p0, p1, discFillCol);
+          const std::size_t n = enemy.ringPoints.size();
+          if (n >= 3) {
+            const auto discFillCol = SMF::PackColor(baseRgba, (enemy.hasLOS ? 0.14f : 0.05f));
+            for (std::size_t i = 0; i < n; ++i) {
+              const auto& p0 = enemy.ringPoints[i];
+              const auto& p1 = enemy.ringPoints[(i + 1) % n];
+              DrawClippedTriangle3D(api, bg, m, port, minW, vpPos, vpSize, enemy.center, p0, p1, discFillCol);
+            }
           }
-        }
 
-        // Filled red search cone (drawn over ground disc and under border outline).
-        if (enemy.coneProgress > 0.01f && enemy.coneArcPoints.size() >= 2) {
-          const auto coneFillCol = SMF::PackColor(snap.config.coneColorRGBA, enemy.hasLOS ? 1.0f : 0.40f);
-          const auto coneEdgeCol = SMF::PackRGBA(
-            snap.config.coneColorRGBA[0],
-            snap.config.coneColorRGBA[1],
-            snap.config.coneColorRGBA[2],
-            std::min(1.0f, snap.config.coneColorRGBA[3] * 1.6f) * (enemy.hasLOS ? 1.0f : 0.45f));
+          if (enemy.coneProgress > 0.01f && enemy.coneArcPoints.size() >= 2) {
+            const auto coneFillCol = SMF::PackColor(snap.config.coneColorRGBA, enemy.hasLOS ? 1.0f : 0.40f);
+            const auto coneEdgeCol = SMF::PackRGBA(
+              snap.config.coneColorRGBA[0],
+              snap.config.coneColorRGBA[1],
+              snap.config.coneColorRGBA[2],
+              std::min(1.0f, snap.config.coneColorRGBA[3] * 1.6f) * (enemy.hasLOS ? 1.0f : 0.45f));
 
-          for (std::size_t i = 0; i + 1 < enemy.coneArcPoints.size(); ++i) {
-            DrawClippedTriangle3D(
-              api, bg, m, port, minW, vpPos, vpSize, enemy.center, enemy.coneArcPoints[i], enemy.coneArcPoints[i + 1], coneFillCol);
-            DrawClippedLine3D(
-              api, bg, m, port, minW, vpPos, vpSize, enemy.coneArcPoints[i], enemy.coneArcPoints[i + 1], coneEdgeCol, 2.2f);
+            for (std::size_t i = 0; i + 1 < enemy.coneArcPoints.size(); ++i) {
+              DrawClippedTriangle3D(
+                api, bg, m, port, minW, vpPos, vpSize, enemy.center, enemy.coneArcPoints[i], enemy.coneArcPoints[i + 1], coneFillCol);
+              DrawClippedLine3D(
+                api, bg, m, port, minW, vpPos, vpSize, enemy.coneArcPoints[i], enemy.coneArcPoints[i + 1], coneEdgeCol, 2.2f);
+            }
+            DrawClippedLine3D(api, bg, m, port, minW, vpPos, vpSize, enemy.center, enemy.coneArcPoints.front(), coneEdgeCol, 1.8f);
+            DrawClippedLine3D(api, bg, m, port, minW, vpPos, vpSize, enemy.center, enemy.coneArcPoints.back(), coneEdgeCol, 1.8f);
           }
-          DrawClippedLine3D(api, bg, m, port, minW, vpPos, vpSize, enemy.center, enemy.coneArcPoints.front(), coneEdgeCol, 1.8f);
-          DrawClippedLine3D(api, bg, m, port, minW, vpPos, vpSize, enemy.center, enemy.coneArcPoints.back(), coneEdgeCol, 1.8f);
-        }
 
-        // Smooth ground-conforming circle outline (always visualRadius so circling behind never snaps).
-        if (n >= 3) {
-          for (std::size_t i = 0; i < n; ++i) {
-            const auto& p0 = enemy.ringPoints[i];
-            const auto& p1 = enemy.ringPoints[(i + 1) % n];
-            DrawClippedLine3D(api, bg, m, port, minW, vpPos, vpSize, p0, p1, backCol, thickness + 2.0f);
-            DrawClippedLine3D(api, bg, m, port, minW, vpPos, vpSize, p0, p1, ringCol, thickness);
+          if (n >= 3) {
+            for (std::size_t i = 0; i < n; ++i) {
+              const auto& p0 = enemy.ringPoints[i];
+              const auto& p1 = enemy.ringPoints[(i + 1) % n];
+              DrawClippedLine3D(api, bg, m, port, minW, vpPos, vpSize, p0, p1, backCol, thickness + 2.0f);
+              DrawClippedLine3D(api, bg, m, port, minW, vpPos, vpSize, p0, p1, ringCol, thickness);
+            }
           }
         }
 

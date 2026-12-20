@@ -34,9 +34,10 @@ namespace SITD::Engine
       bool changed = false;
 
       if (api.collapsingHeader("Timings", SMF::kTreeNodeDefaultOpen)) {
-        changed |= api.sliderFloat("Duration (s)", &g_uiConfig.duration, 0.5f, 120.0f, "%.1f", 0);
+        changed |= api.sliderFloat("Duration (0 = Unlimited)", &g_uiConfig.duration, 0.0f, 120.0f, "%.1f", 0);
         changed |= api.sliderFloat("Cooldown (s)", &g_uiConfig.cooldown, 0.0f, 60.0f, "%.1f", 0);
         changed |= api.checkbox("Pause Cooldown While Active", &g_uiConfig.pauseCooldownWhileActive);
+        changed |= api.checkbox("Reset Cooldown On Kill", &g_uiConfig.resetCooldownOnKill);
         changed |= api.sliderFloat("Ambush Window (s)", &g_uiConfig.ambushWindow, 0.05f, 2.0f, "%.2f", 0);
         changed |= api.sliderFloat("High Alert Duration (s)", &g_uiConfig.highAlertDuration, 0.0f, 30.0f, "%.1f", 0);
       }
@@ -45,11 +46,22 @@ namespace SITD::Engine
         changed |= api.sliderFloat("Speed Bonus (%)", &g_uiConfig.speedBonus, 0.0f, 150.0f, "%.0f%%", 0);
         changed |= api.sliderFloat("Player Alpha", &g_uiConfig.playerStealthAlpha, 0.05f, 1.0f, "%.2f", 0);
         changed |= api.checkbox("Shadow Effect Shader (DA02ArmorShadow)", &g_uiConfig.shadowEffectShader);
+        changed |= api.checkbox("Require Dagger To Enter", &g_uiConfig.requireDaggerToEnter);
+        changed |= api.checkbox("Break On Equip Sword / Non-Dagger", &g_uiConfig.breakOnEquipNonDagger);
         changed |= api.checkbox("Break On Sprint", &g_uiConfig.breakOnSprint);
         changed |= api.checkbox("Break On Spell Cast", &g_uiConfig.breakOnSpellCast);
         changed |= api.checkbox("Break On Non-Dagger Attack", &g_uiConfig.breakOnNonDaggerAttack);
         changed |= api.checkbox("Break On Activate", &g_uiConfig.breakOnActivate);
         changed |= api.checkbox("Break On Damage Taken", &g_uiConfig.breakOnDamageTaken);
+      }
+
+      if (api.collapsingHeader("Entry Shadow Phantom (GhostTrails)", 0)) {
+        changed |= api.checkbox("Enable Entry Phantom", &g_uiConfig.enableEntryPhantom);
+        changed |= api.sliderFloat("Entry Phantom Duration (s)", &g_uiConfig.entryPhantomDuration, 0.1f, 3.0f, "%.2f", 0);
+        changed |= api.checkbox("Use GhostTrails Default Look", &g_uiConfig.useGhostTrailsDefault);
+        changed |= api.colorEdit4("Phantom Color", g_uiConfig.phantomColorRGBA.data(), 0);
+        changed |= api.sliderFloat("Phantom Intensity", &g_uiConfig.phantomIntensity, 0.0f, 5.0f, "%.2f", 0);
+        changed |= api.sliderFloat("Phantom Rim Power", &g_uiConfig.phantomRimPower, 0.1f, 5.0f, "%.2f", 0);
       }
 
       if (api.collapsingHeader("Detection Circle", 0)) {
@@ -88,6 +100,13 @@ namespace SITD::Engine
 
       if (api.collapsingHeader("Visual Overlay", 0)) {
         changed |= api.checkbox("Enable Renderer", &g_uiConfig.enableRenderer);
+        api.text("Renderer Mode: %s", g_uiConfig.rendererMode.c_str());
+        if (api.button("Cycle Renderer (Auto / D3D11 / ImGui)", SMF::ImVec2{0.0f, 0.0f})) {
+          if (g_uiConfig.rendererMode == "auto") g_uiConfig.rendererMode = "d3d11";
+          else if (g_uiConfig.rendererMode == "d3d11") g_uiConfig.rendererMode = "imgui";
+          else g_uiConfig.rendererMode = "auto";
+          changed = true;
+        }
         changed |= api.checkbox("Enable Vignette", &g_uiConfig.enableVignette);
         changed |= api.checkbox("Enable Off-screen Threat Arcs", &g_uiConfig.enableOffscreenIndicators);
         changed |= api.checkbox("Enable HUD Timer", &g_uiConfig.enableHudTimer);

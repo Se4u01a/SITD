@@ -58,9 +58,15 @@ namespace SITD::Domain
     lastBreakReason_               = BreakReason::None;
 
     if (request.useDefaultDuration) {
-      unlimited_         = false;
-      maxDuration_       = config_.duration;
-      remainingDuration_ = config_.duration;
+      if (config_.duration <= 0.0f) {
+        unlimited_         = true;
+        maxDuration_       = 0.0f;
+        remainingDuration_ = 0.0f;
+      } else {
+        unlimited_         = false;
+        maxDuration_       = config_.duration;
+        remainingDuration_ = config_.duration;
+      }
     } else if (!std::isfinite(request.durationSeconds) || request.durationSeconds <= 0.0f) {
       unlimited_         = true;
       maxDuration_       = 0.0f;
@@ -81,12 +87,14 @@ namespace SITD::Domain
     }
 
     Command cmd{};
-    cmd.type               = CommandType::EnableStealth;
-    cmd.speedBonus         = config_.speedBonus;
-    cmd.playerStealthAlpha = config_.playerStealthAlpha;
-    cmd.shadowEffectShader = config_.shadowEffectShader;
-    cmd.isUnlimited        = unlimited_;
-    cmd.durationSeconds    = remainingDuration_;
+    cmd.type                 = CommandType::EnableStealth;
+    cmd.speedBonus           = config_.speedBonus;
+    cmd.playerStealthAlpha   = config_.playerStealthAlpha;
+    cmd.shadowEffectShader   = config_.shadowEffectShader;
+    cmd.isUnlimited          = unlimited_;
+    cmd.durationSeconds      = remainingDuration_;
+    cmd.spawnEntryPhantom    = config_.enableEntryPhantom;
+    cmd.entryPhantomDuration = config_.entryPhantomDuration;
     outCommands.push_back(cmd);
 
     SyncRenderFrameMetadata(renderFrame_.playerPosition, renderFrame_.playerYawRad);
@@ -389,6 +397,24 @@ namespace SITD::Domain
     if (active_ && config_.breakOnDamageTaken) {
       StopInternal(BreakReason::DamageTaken, /*clearAmbush=*/true, /*triggerCooldown=*/true, outCommands);
     }
+  }
+
+  void OpenStealthController::OnEquipNonDagger(std::vector<Command>& outCommands)
+  {
+    if (active_ && config_.breakOnEquipNonDagger) {
+      StopInternal(BreakReason::NonDaggerEquip, /*clearAmbush=*/true, /*triggerCooldown=*/true, outCommands);
+    }
+  }
+
+  bool OpenStealthController::OnPlayerKill() noexcept
+  {
+    if (!config_.resetCooldownOnKill) {
+      return false;
+    }
+    const bool hadCooldown = (remainingCooldown_ > 0.0f);
+    remainingCooldown_     = 0.0f;
+    renderFrame_.remainingCooldown = 0.0f;
+    return hadCooldown;
   }
 
   bool OpenStealthController::IsEnemyHighAlert(std::uint32_t actorFormId) const noexcept

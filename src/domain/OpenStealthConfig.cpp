@@ -93,13 +93,22 @@ namespace SITD::Domain
 
   void SanitizeConfig(OpenStealthConfig& config) noexcept
   {
-    config.duration          = ClampFinite(config.duration, 0.5f, 3600.0f, 10.0f);
-    config.cooldown          = ClampFinite(config.cooldown, 0.0f, 300.0f, 8.0f);
+    if (!std::isfinite(config.duration) || config.duration <= 0.0f) {
+      config.duration = 0.0f;  // 0.0 = unlimited
+    } else {
+      config.duration = std::clamp(config.duration, 0.5f, 3600.0f);
+    }
+    config.cooldown          = ClampFinite(config.cooldown, 0.0f, 300.0f, 0.0f);
     config.ambushWindow      = ClampFinite(config.ambushWindow, 0.05f, 2.0f, 0.45f);
     config.highAlertDuration = ClampFinite(config.highAlertDuration, 0.0f, 60.0f, 7.0f);
 
     config.speedBonus         = ClampFinite(config.speedBonus, 0.0f, 200.0f, 25.0f);
     config.playerStealthAlpha = ClampFinite(config.playerStealthAlpha, 0.05f, 1.0f, 0.55f);
+
+    config.entryPhantomDuration = ClampFinite(config.entryPhantomDuration, 0.1f, 5.0f, 0.5f);
+    for (auto& c : config.phantomColorRGBA) c = ClampFinite(c, 0.0f, 1.0f, 0.0f);
+    config.phantomIntensity = ClampFinite(config.phantomIntensity, 0.0f, 10.0f, 0.0f);
+    config.phantomRimPower  = ClampFinite(config.phantomRimPower, 0.1f, 10.0f, 2.0f);
 
     config.minRadius            = ClampFinite(config.minRadius, 50.0f, 2000.0f, 180.0f);
     config.maxRadius            = ClampFinite(config.maxRadius, config.minRadius, 3000.0f, 700.0f);
@@ -124,6 +133,13 @@ namespace SITD::Domain
 
     config.shadowDashMaxDistance = ClampFinite(config.shadowDashMaxDistance, 100.0f, 1500.0f, 450.0f);
     config.shadowDashStopOffset  = ClampFinite(config.shadowDashStopOffset, 40.0f, 200.0f, 90.0f);
+
+    const auto rmode = ToLower(config.rendererMode);
+    if (rmode == "auto" || rmode == "d3d11" || rmode == "imgui") {
+      config.rendererMode = rmode;
+    } else {
+      config.rendererMode = "auto";
+    }
 
     config.circleSegments     = std::clamp(config.circleSegments, 16u, 96u);
     config.groundSamplePoints = std::clamp(config.groundSamplePoints, 0u, 24u);
@@ -174,17 +190,27 @@ namespace SITD::Domain
         if (key == "duration") cfg.duration = ParseFloat(val, cfg.duration);
         else if (key == "cooldown") cfg.cooldown = ParseFloat(val, cfg.cooldown);
         else if (key == "pausecooldownwhileactive") cfg.pauseCooldownWhileActive = ParseBool(val, cfg.pauseCooldownWhileActive);
+        else if (key == "resetcooldownonkill") cfg.resetCooldownOnKill = ParseBool(val, cfg.resetCooldownOnKill);
         else if (key == "ambushwindow") cfg.ambushWindow = ParseFloat(val, cfg.ambushWindow);
         else if (key == "highalertduration") cfg.highAlertDuration = ParseFloat(val, cfg.highAlertDuration);
       } else if (section == "shroud") {
         if (key == "speedbonus") cfg.speedBonus = ParseFloat(val, cfg.speedBonus);
         else if (key == "playerstealthalpha") cfg.playerStealthAlpha = ParseFloat(val, cfg.playerStealthAlpha);
         else if (key == "shadoweffectshader") cfg.shadowEffectShader = ParseBool(val, cfg.shadowEffectShader);
+        else if (key == "requiredaggertoenter") cfg.requireDaggerToEnter = ParseBool(val, cfg.requireDaggerToEnter);
+        else if (key == "breakonequipnondagger") cfg.breakOnEquipNonDagger = ParseBool(val, cfg.breakOnEquipNonDagger);
         else if (key == "breakonsprint") cfg.breakOnSprint = ParseBool(val, cfg.breakOnSprint);
         else if (key == "breakonspellcast") cfg.breakOnSpellCast = ParseBool(val, cfg.breakOnSpellCast);
         else if (key == "breakonnondaggerattack") cfg.breakOnNonDaggerAttack = ParseBool(val, cfg.breakOnNonDaggerAttack);
         else if (key == "breakonactivate") cfg.breakOnActivate = ParseBool(val, cfg.breakOnActivate);
         else if (key == "breakondamagetaken") cfg.breakOnDamageTaken = ParseBool(val, cfg.breakOnDamageTaken);
+      } else if (section == "phantom") {
+        if (key == "enableentryphantom") cfg.enableEntryPhantom = ParseBool(val, cfg.enableEntryPhantom);
+        else if (key == "entryphantomduration") cfg.entryPhantomDuration = ParseFloat(val, cfg.entryPhantomDuration);
+        else if (key == "useghosttrailsdefault") cfg.useGhostTrailsDefault = ParseBool(val, cfg.useGhostTrailsDefault);
+        else if (key == "phantomcolorrgba") cfg.phantomColorRGBA = ParseRGBA(val, cfg.phantomColorRGBA);
+        else if (key == "phantomintensity") cfg.phantomIntensity = ParseFloat(val, cfg.phantomIntensity);
+        else if (key == "phantomrimpower") cfg.phantomRimPower = ParseFloat(val, cfg.phantomRimPower);
       } else if (section == "detectioncircle") {
         if (key == "minradius") cfg.minRadius = ParseFloat(val, cfg.minRadius);
         else if (key == "maxradius") cfg.maxRadius = ParseFloat(val, cfg.maxRadius);
@@ -218,6 +244,7 @@ namespace SITD::Domain
         if (key == "hotkeyscancode") cfg.hotkeyScanCode = ParseUInt(val, cfg.hotkeyScanCode);
       } else if (section == "visual") {
         if (key == "enablerenderer") cfg.enableRenderer = ParseBool(val, cfg.enableRenderer);
+        else if (key == "renderermode") cfg.rendererMode = std::string(val);
         else if (key == "enablevignette") cfg.enableVignette = ParseBool(val, cfg.enableVignette);
         else if (key == "enableoffscreenindicators") cfg.enableOffscreenIndicators = ParseBool(val, cfg.enableOffscreenIndicators);
         else if (key == "enablehudtimer") cfg.enableHudTimer = ParseBool(val, cfg.enableHudTimer);

@@ -303,6 +303,40 @@ namespace SITD::Engine
       }
     };
 
+    class EquipBreakSink final : public RE::BSTEventSink<RE::TESEquipEvent>
+    {
+    public:
+      static EquipBreakSink& GetSingleton()
+      {
+        static EquipBreakSink instance;
+        return instance;
+      }
+
+      RE::BSEventNotifyControl ProcessEvent(
+        const RE::TESEquipEvent*              a_event,
+        RE::BSTEventSource<RE::TESEquipEvent>*) override
+      {
+        if (!a_event || !a_event->equipped || !g_callbacks.isStealthActive || !g_callbacks.isStealthActive()) {
+          return RE::BSEventNotifyControl::kContinue;
+        }
+        if (!a_event->actor || !a_event->actor->IsPlayerRef()) {
+          return RE::BSEventNotifyControl::kContinue;
+        }
+        if (const auto* form = RE::TESForm::LookupByID(a_event->baseObject)) {
+          if (const auto* weap = form->As<RE::TESObjectWEAP>()) {
+            if (!weap->IsOneHandedDagger() && !weap->IsHandToHandMelee()) {
+              QueueOnMainThread([]() {
+                if (g_callbacks.onEquipNonDagger) {
+                  g_callbacks.onEquipNonDagger();
+                }
+              });
+            }
+          }
+        }
+        return RE::BSEventNotifyControl::kContinue;
+      }
+    };
+
     class DeathSink final : public RE::BSTEventSink<RE::TESDeathEvent>
     {
     public:
@@ -316,10 +350,24 @@ namespace SITD::Engine
         const RE::TESDeathEvent*              a_event,
         RE::BSTEventSource<RE::TESDeathEvent>*) override
       {
-        if (a_event && a_event->actorDying && a_event->actorDying->IsPlayerRef()) {
+        if (!a_event || !a_event->actorDying) {
+          return RE::BSEventNotifyControl::kContinue;
+        }
+
+        if (a_event->actorDying->IsPlayerRef()) {
           QueueOnMainThread([]() {
             if (g_callbacks.onLifecycleReset) {
               g_callbacks.onLifecycleReset("PlayerDied");
+            }
+          });
+          return RE::BSEventNotifyControl::kContinue;
+        }
+
+        // Non-player killed by player -> trigger ResetCooldownOnKill once on initial dying edge (!dead).
+        if (!a_event->dead && a_event->actorKiller && a_event->actorKiller->IsPlayerRef()) {
+          QueueOnMainThread([]() {
+            if (g_callbacks.onPlayerKill) {
+              g_callbacks.onPlayerKill();
             }
           });
         }
@@ -396,6 +444,32 @@ namespace SITD::Engine
     g_callbacks = std::move(callbacks);
   }
 
+  bool GameEvents::HasValidDaggerLoadout(const RE::PlayerCharacter* player) noexcept
+  {
+    if (!player) return false;
+
+    const auto* rightForm = player->GetEquippedObject(false);
+    const auto* leftForm  = player->GetEquippedObject(true);
+
+    bool hasDagger     = false;
+    bool hasDisallowed = false;
+
+    auto inspect = [&](const RE::TESForm* form) {
+      if (!form) return;
+      if (const auto* weap = form->As<RE::TESObjectWEAP>()) {
+        if (weap->IsOneHandedDagger()) {
+          hasDagger = true;
+        } else if (!weap->IsHandToHandMelee()) {
+          hasDisallowed = true;
+        }
+      }
+    };
+
+    inspect(rightForm);
+    inspect(leftForm);
+    return hasDagger && !hasDisallowed;
+  }
+
   void GameEvents::InitializeDataSinks()
   {
     if (g_dataSinksRegistered) return;
@@ -404,10 +478,11 @@ namespace SITD::Engine
       holder->AddEventSink(&MagicEffectApplySink::GetSingleton());
       holder->AddEventSink(&HitBreakSink::GetSingleton());
       holder->AddEventSink(&ActivateBreakSink::GetSingleton());
+      holder->AddEventSink(&EquipBreakSink::GetSingleton());
       holder->AddEventSink(&CellLoadedSink::GetSingleton());
       holder->AddEventSink(&DeathSink::GetSingleton());
       g_dataSinksRegistered = true;
-      logger::info("Registered ScriptEventSourceHolder sinks (MagicEffect, Hit, Activate, CellLoaded, Death)");
+      logger::info("Registered ScriptEventSourceHolder sinks (MagicEffect, Hit, Activate, Equip, CellLoaded, Death)");
     }
   }
 

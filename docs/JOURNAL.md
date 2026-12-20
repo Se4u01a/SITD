@@ -96,3 +96,18 @@
   1. *Зубчатые круги на горных склонах и камнях:* уменьшен вертикальный диапазон raycast (`+55/-75`, кламп `[-65, +50]`), увеличены `GroundSamplePoints` до `16`, добавлено 3-проходное циклическое гауссово сглаживание высот, косинусная интерполяция и лёгкая полупрозрачная заливка площади круга (`alpha * 0.14`), чтобы границу круга было легко читать на склонах.
   2. *Неожиданный срыв за `~0.65 с` (`0xFF0017EA` в логе):* добавлена фильтрация невидимых/незагруженных акторов (`!Is3DLoaded() || !Get3D()`), флага `TESActorBaseData::AffectsStealthMeter()`, детей и мирных маунтов в `EnemySensor`; дефолт `CloseActivationRatio` снижен с `1.0` до `0.60` (чтобы активация у внешнего края круга не вешала мгновенный `HighAlert`); улучшена направленность off-screen дуги для угроз за спиной; в `DetectionReveal` добавлен подробный лог (имя актора, `dist`, `visR`, `effR`, `lvl`, `sneak`, `highAlert`, `behind`).
   3. Исправлена проверка `$LASTEXITCODE` в `tools/Dev.ps1` `Invoke-Step` для PowerShell 5.1 при вызове `.ps1`-подскриптов.
+
+---
+
+## 2026-12-20 — Этап 3.2: Нативный D3D11 Depth Decal рендер, входная тень-фантом (`GhostTrails`), сброс КД на убийство и проверка меча
+
+### Реализация
+- `src/engine/D3D11DecalPass.h/.cpp` + `SMFBridge` (`ImDrawList_AddCallback`):
+  - нативный HLSL SM5 полноэкранный depth-decal проход за 1 draw call (до 32 врагов) с чтением `RE::BSGraphics::Renderer::GetDepthStencilData().depthStencils[kMAIN].depthSRV`;
+  - инверсия `NiCamera::worldToCam` в `double` с переводом в camera-relative пространство для максимальной точности в любой точке мира;
+  - `ddx`/`ddy` реконструкция нормали поверхности (декали естественно ложатся на дороги, камни и лестницы и мягко затухают на вертикальных скалах и телах NPC), `fwidth`-антиалиасинг колец и красных конусов, полное сохранение/восстановление D3D11 состояния;
+  - переключение `RendererMode=auto|d3d11|imgui` на лету в `DebugMenu` с авто-откатом на ImGui.
+- `include/GhostTrailsAPI.h` + `src/engine/PhantomVisualAdapter.h/.cpp` — возвращена тёмная тень-фантом (`textures\black.dds`) в точке входа в `Shroud of Shadow` (секция `[Phantom]`, без зависимости от `SOF9.dll`).
+- `ResetCooldownOnKill=1` (`OpenStealthController::OnPlayerKill` + `TESDeathEvent`), безлимитная `Duration=0.0` и `Cooldown=0.0` на время тестов.
+- Проверка меча/не-кинжала: `RequireDaggerToEnter=1` (`HasValidDaggerLoadout` + `RE::SendHUDMessage::ShowHUDMessage`) и `BreakOnEquipNonDagger=1` (`TESEquipEvent` -> `BreakReason::NonDaggerEquip`).
+- **Верификация:** `.\tools\Dev.ps1 check` — `4/4` инварианта, `/W4 /WX` 0 предупреждений, `ShadowsInTheDarkness.Tests` **339 assertions passed, 0 failed**.
