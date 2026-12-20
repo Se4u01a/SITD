@@ -1,0 +1,153 @@
+#include "PCH.h"
+#include "engine/DebugMenu.h"
+
+#include "engine/SMFBridge.h"
+
+namespace SITD::Engine
+{
+  namespace
+  {
+    bool                         g_registered{false};
+    Domain::OpenStealthConfig    g_uiConfig{};
+    Domain::OpenStealthConfig    g_initialConfig{};
+    DebugMenu::OnConfigChangedFn g_onChanged{};
+    DebugMenu::GetStatusFn       g_getStatus{};
+
+    void RenderDebugMenu()
+    {
+      const auto& api = SMF::GetApi();
+      if (!api.available) return;
+
+      api.text("Shadows in the Darkness - Shroud of Shadow (v0.1.0)");
+      if (g_getStatus) {
+        const auto st = g_getStatus();
+        api.text(
+          "Status: %s | Remaining: %.1fs | Cooldown: %.1fs | Threat: %.0f%% | Tracked NPCs: %u",
+          st.isActive ? "ACTIVE" : "Inactive",
+          st.remainingDuration,
+          st.remainingCooldown,
+          st.maxThreatProgress * 100.0f,
+          st.trackedEnemyCount);
+      }
+      api.separator();
+
+      bool changed = false;
+
+      if (api.collapsingHeader("Timings", SMF::kTreeNodeDefaultOpen)) {
+        changed |= api.sliderFloat("Duration (s)", &g_uiConfig.duration, 0.5f, 120.0f, "%.1f", 0);
+        changed |= api.sliderFloat("Cooldown (s)", &g_uiConfig.cooldown, 0.0f, 60.0f, "%.1f", 0);
+        changed |= api.checkbox("Pause Cooldown While Active", &g_uiConfig.pauseCooldownWhileActive);
+        changed |= api.sliderFloat("Ambush Window (s)", &g_uiConfig.ambushWindow, 0.05f, 2.0f, "%.2f", 0);
+        changed |= api.sliderFloat("High Alert Duration (s)", &g_uiConfig.highAlertDuration, 0.0f, 30.0f, "%.1f", 0);
+      }
+
+      if (api.collapsingHeader("Shroud & Break Flags", SMF::kTreeNodeDefaultOpen)) {
+        changed |= api.sliderFloat("Speed Bonus (%)", &g_uiConfig.speedBonus, 0.0f, 150.0f, "%.0f%%", 0);
+        changed |= api.sliderFloat("Player Alpha", &g_uiConfig.playerStealthAlpha, 0.05f, 1.0f, "%.2f", 0);
+        changed |= api.checkbox("Shadow Effect Shader (DA02ArmorShadow)", &g_uiConfig.shadowEffectShader);
+        changed |= api.checkbox("Break On Sprint", &g_uiConfig.breakOnSprint);
+        changed |= api.checkbox("Break On Spell Cast", &g_uiConfig.breakOnSpellCast);
+        changed |= api.checkbox("Break On Non-Dagger Attack", &g_uiConfig.breakOnNonDaggerAttack);
+        changed |= api.checkbox("Break On Activate", &g_uiConfig.breakOnActivate);
+        changed |= api.checkbox("Break On Damage Taken", &g_uiConfig.breakOnDamageTaken);
+      }
+
+      if (api.collapsingHeader("Detection Circle", 0)) {
+        changed |= api.sliderFloat("Min Radius", &g_uiConfig.minRadius, 50.0f, 1000.0f, "%.0f", 0);
+        changed |= api.sliderFloat("Max Radius", &g_uiConfig.maxRadius, 100.0f, 2000.0f, "%.0f", 0);
+        changed |= api.sliderFloat("Base Radius", &g_uiConfig.baseRadius, 100.0f, 1500.0f, "%.0f", 0);
+        changed |= api.sliderFloat("Sneak Weight", &g_uiConfig.sneakWeight, 0.0f, 15.0f, "%.2f", 0);
+        changed |= api.sliderFloat("Level Weight", &g_uiConfig.levelWeight, 0.0f, 20.0f, "%.2f", 0);
+        changed |= api.sliderFloat("Back Radius Mult (Logic)", &g_uiConfig.backRadiusMult, 0.25f, 1.0f, "%.2f", 0);
+        changed |= api.sliderFloat("High-Level Threshold (k)", &g_uiConfig.highLevelThreshold, -50.0f, 50.0f, "%.0f", 0);
+        changed |= api.sliderFloat("High-Level Radius Mult", &g_uiConfig.highLevelRadiusMult, 1.0f, 2.5f, "%.2f", 0);
+        changed |= api.sliderFloat("High Alert Radius Mult", &g_uiConfig.highAlertRadiusMult, 1.0f, 2.5f, "%.2f", 0);
+        changed |= api.sliderFloat("Hard Max Multiplier", &g_uiConfig.hardMaxMultiplier, 1.0f, 3.0f, "%.2f", 0);
+        changed |= api.sliderFloat("Close Activation Ratio", &g_uiConfig.closeActivationRatio, 0.0f, 2.0f, "%.2f", 0);
+        changed |= api.sliderFloat("Scan Radius", &g_uiConfig.scanRadius, 500.0f, 6000.0f, "%.0f", 0);
+      }
+
+      if (api.collapsingHeader("Alert Cone", 0)) {
+        changed |= api.sliderFloat("Cone Half-Angle (deg)", &g_uiConfig.coneHalfAngleDeg, 5.0f, 60.0f, "%.1f", 0);
+        changed |= api.sliderFloat("Base Fill Speed (/s)", &g_uiConfig.baseFillSpeed, 0.1f, 4.0f, "%.2f", 0);
+        changed |= api.sliderFloat("Decay Speed (/s)", &g_uiConfig.decaySpeed, 0.1f, 5.0f, "%.2f", 0);
+        changed |= api.sliderFloat("High Alert Speed Mult", &g_uiConfig.highAlertSpeedMult, 1.0f, 4.0f, "%.2f", 0);
+        changed |= api.sliderFloat("Back Speed Mult", &g_uiConfig.backSpeedMult, 0.2f, 1.0f, "%.2f", 0);
+        changed |= api.sliderFloat("Sneak Slowdown Factor", &g_uiConfig.sneakSlowdownFactor, 0.0f, 0.75f, "%.2f", 0);
+        changed |= api.sliderFloat("Max Proximity Mult", &g_uiConfig.maxProximityMult, 1.0f, 3.0f, "%.2f", 0);
+      }
+
+      if (api.collapsingHeader("Ambush & Shadow Dash", 0)) {
+        changed |= api.checkbox("Apply Sneak Attack (Requiem)", &g_uiConfig.applySneakAttack);
+        changed |= api.checkbox("Require Dagger (v0.1)", &g_uiConfig.requireDagger);
+        changed |= api.checkbox("Enable Shadow Dash", &g_uiConfig.enableShadowDash);
+        changed |= api.sliderFloat("Shadow Dash Max Distance", &g_uiConfig.shadowDashMaxDistance, 100.0f, 1200.0f, "%.0f", 0);
+        changed |= api.sliderFloat("Shadow Dash Stop Offset", &g_uiConfig.shadowDashStopOffset, 40.0f, 200.0f, "%.0f", 0);
+        changed |= api.checkbox("Shadow Dash Behind Target", &g_uiConfig.shadowDashBehindTarget);
+      }
+
+      if (api.collapsingHeader("Visual Overlay", 0)) {
+        changed |= api.checkbox("Enable Renderer", &g_uiConfig.enableRenderer);
+        changed |= api.checkbox("Enable Vignette", &g_uiConfig.enableVignette);
+        changed |= api.checkbox("Enable Off-screen Threat Arcs", &g_uiConfig.enableOffscreenIndicators);
+        changed |= api.checkbox("Enable HUD Timer", &g_uiConfig.enableHudTimer);
+
+        int segs = static_cast<int>(g_uiConfig.circleSegments);
+        if (api.sliderInt("Circle Segments", &segs, 16, 96, "%d", 0)) {
+          g_uiConfig.circleSegments = static_cast<std::uint32_t>(segs);
+          changed                   = true;
+        }
+        int samples = static_cast<int>(g_uiConfig.groundSamplePoints);
+        if (api.sliderInt("Ground Sample Points", &samples, 0, 24, "%d", 0)) {
+          g_uiConfig.groundSamplePoints = static_cast<std::uint32_t>(samples);
+          changed                       = true;
+        }
+
+        changed |= api.colorEdit4("Circle Color", g_uiConfig.circleColorRGBA.data(), 0);
+        changed |= api.colorEdit4("High Alert Circle Color", g_uiConfig.highAlertCircleColorRGBA.data(), 0);
+        changed |= api.colorEdit4("Alert Cone Color", g_uiConfig.coneColorRGBA.data(), 0);
+      }
+
+      api.separator();
+      if (api.button("Reset to INI Defaults", SMF::ImVec2{0.0f, 0.0f})) {
+        g_uiConfig = g_initialConfig;
+        changed    = true;
+      }
+
+      if (changed) {
+        Domain::SanitizeConfig(g_uiConfig);
+        if (g_onChanged) {
+          g_onChanged(g_uiConfig);
+        }
+      }
+    }
+  }  // namespace
+
+  bool DebugMenu::Initialize(
+    const Domain::OpenStealthConfig& initialConfig,
+    OnConfigChangedFn                onConfigChanged,
+    GetStatusFn                      getStatus)
+  {
+    if (g_registered) {
+      return true;
+    }
+    if (!SMF::Initialize()) {
+      return false;
+    }
+
+    const auto& api = SMF::GetApi();
+    if (!api.available || !api.addSectionItem) {
+      return false;
+    }
+
+    g_initialConfig = initialConfig;
+    g_uiConfig      = initialConfig;
+    g_onChanged     = std::move(onConfigChanged);
+    g_getStatus     = std::move(getStatus);
+
+    api.addSectionItem("Shadows in the Darkness/Settings", &RenderDebugMenu);
+    g_registered = true;
+    logger::info("Registered SKSE Menu Framework section 'Shadows in the Darkness/Settings'");
+    return true;
+  }
+}  // namespace SITD::Engine

@@ -72,3 +72,20 @@
 - `src/engine/DetectionReveal.h/.cpp` — дифференцированное раскрытие при `DetectedByCone`: для враждебных/боевых — `ActorKnowledge` + `CombatGroup` + все члены группы (с предварительным `snapshot.Clear()`, чтобы `StartCombat`/`DoDetect` не подавлял раскрытие); для нейтральных вне боя — строго `detectLevel = 100` в `ActorKnowledge` без принудительного агра.
 - `src/engine/FrameHook.h/.cpp` + `src/engine/GameEvents.h/.cpp` — `PlayerCharacter::Update` (`0x0AD`), toggle-хоткей `X`, классификация оружия (`Dagger` vs остальные) на анимациях атаки, ручной каст (`*_SpellFire_Event` + слоты `0..2`), активация, получение урона, реальная смена локации и смерть игрока.
 - **Верификация:** `.\tools\Dev.ps1 check` — `4/4` инварианта, `/W4 /WX` 0 предупреждений, `ShadowsInTheDarkness.Tests` **325 assertions passed, 0 failed**.
+
+---
+
+## 2026-12-20 — Этап 3.1: Визуализация Фаза 1 (`SKSE Menu Framework` v2.1 ImGui) и `DebugMenu`
+
+### Бинарная верификация локального `SKSEMenuFramework.dll` v2.1 (MO2)
+- Проверка экспорта и дизассемблирование `dumpbin /DISASM` по локальному `SKSEMenuFramework.dll` + `.pdb` выявила точный ABI установленной версии v2.1:
+  - регистрация HUD: `RegisterHudElement(void(*)()) -> int64_t` и `UnregisterHudElement(uint64_t)` (а не `AddHudElement` из более новых SDK);
+  - регистрация меню: `AddSectionItem("Shadows in the Darkness/Settings", void(*)())`;
+  - `ImGuiViewport`: `Pos` по смещению `+0x08`, `Size` по смещению `+0x10`;
+  - все ImGui-примитивы и виджеты экспортированы через `cimgui` (`ImDrawList_AddLine`, `AddPolyline`, `AddTriangleFilled`, `AddRectFilledMultiColor`, `AddText_Vec2`, `igSliderFloat`, `igCheckbox`, `igColorEdit4`, `igCollapsingHeader_TreeNodeFlags`, `igButton`).
+
+### Реализация
+- `src/engine/SMFBridge.h/.cpp` — динамический загрузчик с безопасной деградацией при отсутствии `SKSEMenuFramework.dll`.
+- `src/engine/IOpenStealthRenderer.h` + `src/engine/ImGuiOpenStealthRenderer.h/.cpp` — снимок камеры (`Main::WorldRootCamera()`) и кэшированных высот земли на главном потоке, 3D near-plane clipping (отрезки + Sutherland-Hodgman треугольники) на рендер-потоке, ровные круги, заполняемый красный конус, виньетка, off-screen дуга угроз за спиной и HUD-таймер.
+- `src/engine/DebugMenu.h/.cpp` — живая панель настройки всех параметров/флагов/цветов в SMF.
+- **Верификация:** `.\tools\Dev.ps1 check` — `4/4` инварианта, `/W4 /WX` 0 предупреждений, `ShadowsInTheDarkness.Tests` **325 assertions passed, 0 failed**.

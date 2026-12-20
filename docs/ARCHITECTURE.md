@@ -1,6 +1,6 @@
 # Архитектура системы — ShadowsInTheDarkness (`SITD`)
 
-> **Статус документа:** `Этап 2.2` — реализованы доменное ядро (325 assertions) и полный автономный движок скрытности, сенсорики, раскрытия и событий (`DetectionOverrides`, `PlayerVisualController`, `EnemySensor`, `DetectionReveal`, `FrameHook`, `GameEvents`, cosave `'SITD'`). Модули этапов `3–6` помечены как `planned`.
+> **Статус документа:** `Этап 3.1` — реализованы доменное ядро (325 assertions), автономный движок скрытности/сенсорики (`Этапы 2.1–2.2`) и визуализация Фазы 1 через локальный `SKSE Menu Framework` v2.1 (`SMFBridge`, `IOpenStealthRenderer`, `ImGuiOpenStealthRenderer`, `DebugMenu`). Модули этапов `4–6` помечены как `planned`.
 
 ---
 
@@ -33,8 +33,9 @@
 |    AmbushWindow, ShadowDash)  |             | - DetectionReveal              [OK] |
 |                               |             | - FrameHook + GameEvents       [OK] |
 |                               |             | - AmbushSystem + Dash     [planned] |
-| - OpenStealthRenderData  [OK] |---frame---->| - IOpenStealthRenderer    [planned] |
-|                               |             |   -> ImGui (SMF Phase 1)  [planned] |
+| - OpenStealthRenderData  [OK] |---frame---->| - IOpenStealthRenderer         [OK] |
+|                               |             |   -> ImGui (SMF v2.1 Phase 1)  [OK] |
+|                               |             |   -> DebugMenu (SMF)           [OK] |
 |                               |             |   -> D3D11 (Phase 2)      [planned] |
 +-------------------------------+             +-------------------------------------+
 ```
@@ -47,9 +48,9 @@
 
 ## 3. Внешние контракты
 
-1. **`SKSE Menu Framework` (Фаза 1 рендера, `planned`, локально в MO2):**
-   - `SKSEMenuFramework::AddHudElement` — 2D/3D-проекционный оверлей поверх `Community Shaders` без собственных D3D11-хуков.
-   - `SKSEMenuFramework::AddSectionItem` — панель живой настройки параметров и флагов в игре.
+1. **`SKSE Menu Framework` v2.1 (Фаза 1 рендера, `[OK]`, бинарно верифицирован по локальному DLL в MO2):**
+   - `RegisterHudElement` / `UnregisterHudElement` + cimgui `ImDrawList_*` — 2D/3D-проекционный оверлей поверх `Community Shaders` без собственных D3D11-хуков (рендер-поток читает только POD-снимок `RenderSnapshot`, без вызовов движка Skyrim).
+   - `AddSectionItem("Shadows in the Darkness/Settings", ...)` — живая панель настройки всех параметров и флагов в игре (изменения маршалятся на главный поток через `AddTask`).
 2. **Публичный C++ ABI (`include/ShadowsInTheDarknessAPI.h`, `SITDAPI::IVSITD_1`):**
    - Чистый C++ ABI без CommonLibSSE и не-ABI STL-контейнеров; проверяется отдельным таргетом `ShadowsInTheDarkness.SDKCheck`.
 3. **SKSE Cosave (`'SITD'`, `[OK]`):**

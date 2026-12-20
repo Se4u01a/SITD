@@ -1,0 +1,614 @@
+#include "PCH.h"
+#include "engine/ImGuiOpenStealthRenderer.h"
+
+#include "engine/SMFBridge.h"
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstdio>
+#include <cstring>
+#include <numbers>
+
+namespace SITD::Engine
+{
+  namespace
+  {
+    ImGuiOpenStealthRenderer* g_activeRenderer{nullptr};
+
+    constexpr float kTwoPi = 2.0f * std::numbers::pi_v<float>;
+    constexpr float kDegToRad = std::numbers::pi_v<float> / 180.0f;
+
+    float ComputeClipW(const float m[4][4], const Domain::Vec3& p) noexcept
+    {
+      return m[3][0] * p.x + m[3][1] * p.y + m[3][2] * p.z + m[3][3];
+    }
+
+    bool ProjectClippedPoint(
+      const float              m[4][4],
+      const RE::NiRect<float>& port,
+      const SMF::ImVec2&       vpPos,
+      const SMF::ImVec2&       vpSize,
+      const Domain::Vec3&      p,
+      SMF::ImVec2&             outScreen) noexcept
+    {
+      float xOut = 0.0f;
+      float yOut = 0.0f;
+      float zOut = 0.0f;
+      const RE::NiPoint3 pt{p.x, p.y, p.z};
+      if (!RE::NiCamera::WorldPtToScreenPt3(m, port, pt, xOut, yOut, zOut, 1e-5f)) {
+        return false;
+      }
+      if (!std::isfinite(xOut) || !std::isfinite(yOut)) {
+        return false;
+      }
+      outScreen.x = vpPos.x + xOut * vpSize.x;
+      outScreen.y = vpPos.y + (1.0f - yOut) * vpSize.y;
+      return true;
+    }
+
+    bool ClipSegmentNearPlane(
+      const Domain::Vec3& a,
+      const Domain::Vec3& b,
+      const float         m[4][4],
+      float               minW,
+      Domain::Vec3&       outA,
+      Domain::Vec3&       outB) noexcept
+    {
+      const float wA = ComputeClipW(m, a);
+      const float wB = ComputeClipW(m, b);
+      if (wA <= minW && wB <= minW) {
+        return false;
+      }
+
+      outA = a;
+      outB = b;
+
+      if (wA <= minW) {
+        const float denom = wB - wA;
+        if (std::fabs(denom) < 1e-6f) return false;
+        const float t = (minW - wA) / denom;
+        outA.x        = a.x + (b.x - a.x) * t;
+        outA.y        = a.y + (b.y - a.y) * t;
+        outA.z        = a.z + (b.z - a.z) * t;
+      } else if (wB <= minW) {
+        const float denom = wA - wB;
+        if (std::fabs(denom) < 1e-6f) return false;
+        const float t = (minW - wB) / denom;
+        outB.x        = b.x + (a.x - b.x) * t;
+        outB.y        = b.y + (a.y - b.y) * t;
+        outB.z        = b.z + (a.z - b.z) * t;
+      }
+      return true;
+    }
+
+    void DrawClippedLine3D(
+      const SMF::Api&          api,
+      SMF::ImDrawList*         drawList,
+      const float              m[4][4],
+      const RE::NiRect<float>& port,
+      float                    minW,
+      const SMF::ImVec2&       vpPos,
+      const SMF::ImVec2&       vpSize,
+      const Domain::Vec3&      a,
+      const Domain::Vec3&      b,
+      SMF::ImU32               color,
+      float                    thickness)
+    {
+      Domain::Vec3 cA{};
+      Domain::Vec3 cB{};
+      if (!ClipSegmentNearPlane(a, b, m, minW, cA, cB)) {
+        return;
+      }
+      SMF::ImVec2 sA{};
+      SMF::ImVec2 sB{};
+      if (!ProjectClippedPoint(m, port, vpPos, vpSize, cA, sA) ||
+          !ProjectClippedPoint(m, port, vpPos, vpSize, cB, sB)) {
+        return;
+      }
+      api.addLine(drawList, sA, sB, color, thickness);
+    }
+
+    void DrawClippedTriangle3D(
+      const SMF::Api&          api,
+      SMF::ImDrawList*         drawList,
+      const float              m[4][4],
+      const RE::NiRect<float>& port,
+      float                    minW,
+      const SMF::ImVec2&       vpPos,
+      const SMF::ImVec2&       vpSize,
+      const Domain::Vec3&      p0,
+      const Domain::Vec3&      p1,
+      const Domain::Vec3&      p2,
+      SMF::ImU32               color)
+    {
+      // Sutherland-Hodgman clipping against near plane w >= minW (produces 0, 3, or 4 vertices).
+      const std::array<Domain::Vec3, 3> input{p0, p1, p2};
+      std::array<Domain::Vec3, 4>       clipped{};
+      std::size_t                       outCount = 0;
+
+      Domain::Vec3 prev   = input[2];
+      float        prevW  = ComputeClipW(m, prev);
+      bool         prevIn = (prevW >= minW);
+
+      for (std::size_t i = 0; i < 3; ++i) {
+        const Domain::Vec3 curr   = input[i];
+        const float        currW  = ComputeClipW(m, curr);
+        const bool         currIn = (currW >= minW);
+
+        if (currIn != prevIn) {
+          const float denom = currW - prevW;
+          if (std::fabs(denom) >= 1e-6f && outCount < 4) {
+            const float t = (minW - prevW) / denom;
+            clipped[outCount++] = Domain::Vec3{
+              prev.x + (curr.x - prev.x) * t,
+              prev.y + (curr.y - prev.y) * t,
+              prev.z + (curr.z - prev.z) * t,
+            };
+          }
+        }
+        if (currIn && outCount < 4) {
+          clipped[outCount++] = curr;
+        }
+
+        prev   = curr;
+        prevW  = currW;
+        prevIn = currIn;
+      }
+
+      if (outCount < 3) {
+        return;
+      }
+
+      std::array<SMF::ImVec2, 4> screen{};
+      for (std::size_t i = 0; i < outCount; ++i) {
+        if (!ProjectClippedPoint(m, port, vpPos, vpSize, clipped[i], screen[i])) {
+          return;
+        }
+      }
+
+      api.addTriangleFilled(drawList, screen[0], screen[1], screen[2], color);
+      if (outCount == 4) {
+        api.addTriangleFilled(drawList, screen[0], screen[2], screen[3], color);
+      }
+    }
+
+    bool ShouldSuppressHud()
+    {
+      auto* ui = RE::UI::GetSingleton();
+      if (!ui) return true;
+      if (ui->IsMenuOpen(RE::MainMenu::MENU_NAME) || ui->IsMenuOpen(RE::LoadingMenu::MENU_NAME) ||
+          ui->IsMenuOpen(RE::MapMenu::MENU_NAME) || ui->IsMenuOpen(RE::JournalMenu::MENU_NAME) ||
+          ui->IsMenuOpen(RE::BookMenu::MENU_NAME) || ui->IsMenuOpen(RE::InventoryMenu::MENU_NAME) ||
+          ui->IsMenuOpen(RE::MagicMenu::MENU_NAME) || ui->IsMenuOpen(RE::StatsMenu::MENU_NAME)) {
+        return true;
+      }
+      return false;
+    }
+  }  // namespace
+
+  ImGuiOpenStealthRenderer::~ImGuiOpenStealthRenderer()
+  {
+    Shutdown();
+  }
+
+  bool ImGuiOpenStealthRenderer::Initialize()
+  {
+    if (initialized_) {
+      return true;
+    }
+    if (!SMF::Initialize()) {
+      return false;
+    }
+
+    const auto& api = SMF::GetApi();
+    if (!api.available || !api.registerHudElement) {
+      return false;
+    }
+
+    g_activeRenderer = this;
+    hudHandle_       = api.registerHudElement(&ImGuiOpenStealthRenderer::OnHudRenderThunk);
+    initialized_     = (hudHandle_ >= 0);
+    if (initialized_) {
+      logger::info("Registered ImGuiOpenStealthRenderer HUD element (handle={})", hudHandle_);
+    } else {
+      g_activeRenderer = nullptr;
+      logger::warn("SKSEMenuFramework::RegisterHudElement returned invalid handle {}", hudHandle_);
+    }
+    return initialized_;
+  }
+
+  void ImGuiOpenStealthRenderer::Shutdown()
+  {
+    if (!initialized_) {
+      return;
+    }
+    const auto& api = SMF::GetApi();
+    if (api.available && api.unregisterHudElement && hudHandle_ >= 0) {
+      api.unregisterHudElement(static_cast<std::uint64_t>(hudHandle_));
+    }
+    hudHandle_   = -1;
+    initialized_ = false;
+    if (g_activeRenderer == this) {
+      g_activeRenderer = nullptr;
+    }
+    Reset();
+  }
+
+  void ImGuiOpenStealthRenderer::Reset()
+  {
+    groundCache_.clear();
+    std::scoped_lock lock(snapshotMutex_);
+    snapshot_ = {};
+  }
+
+  float ImGuiOpenStealthRenderer::SampleGroundHeight(RE::bhkWorld* world, float x, float y, float baseZ) const
+  {
+    if (!world) {
+      return baseZ;
+    }
+
+    const float worldScale = RE::bhkWorld::GetWorldScale();
+    const float fromZ      = baseZ + 90.0f;
+    const float toZ        = baseZ - 160.0f;
+
+    RE::bhkPickData pick{};
+    pick.rayInput.from = RE::hkVector4(x * worldScale, y * worldScale, fromZ * worldScale, 0.0f);
+    pick.rayInput.to   = RE::hkVector4(x * worldScale, y * worldScale, toZ * worldScale, 0.0f);
+    pick.rayInput.filterInfo.SetCollisionLayer(RE::COL_LAYER::kLOS);
+    pick.ray = pick.rayInput.to - pick.rayInput.from;
+
+    {
+      RE::BSReadLockGuard lock(world->worldLock);
+      world->PickObject(pick);
+    }
+
+    if (!pick.rayOutput.HasHit()) {
+      return baseZ;
+    }
+
+    const float hitZ = fromZ + (toZ - fromZ) * pick.rayOutput.hitFraction;
+    return std::clamp(hitZ, baseZ - 140.0f, baseZ + 85.0f);
+  }
+
+  float ImGuiOpenStealthRenderer::InterpolateSampledZ(
+    const std::vector<float>& sampleZ,
+    float                     baseZ,
+    float                     angleFraction) const noexcept
+  {
+    if (sampleZ.empty()) {
+      return baseZ + kGroundLift;
+    }
+    const std::size_t n = sampleZ.size();
+    if (n == 1) {
+      return sampleZ[0] + kGroundLift;
+    }
+
+    float wrapped = std::fmod(angleFraction, 1.0f);
+    if (wrapped < 0.0f) {
+      wrapped += 1.0f;
+    }
+
+    const float       scaled = wrapped * static_cast<float>(n);
+    const std::size_t idx0   = static_cast<std::size_t>(scaled) % n;
+    const std::size_t idx1   = (idx0 + 1) % n;
+    const float       frac   = scaled - std::floor(scaled);
+    const float       z      = sampleZ[idx0] + (sampleZ[idx1] - sampleZ[idx0]) * frac;
+    return z + kGroundLift;
+  }
+
+  void ImGuiOpenStealthRenderer::UpdateFrame(
+    const Domain::OpenStealthRenderFrame& frame,
+    const Domain::OpenStealthConfig&      config,
+    RE::PlayerCharacter*                  player,
+    float                                 dt)
+  {
+    if (!initialized_) {
+      return;
+    }
+
+    RenderSnapshot next{};
+    next.hasFrame          = true;
+    next.isActive          = frame.isActive;
+    next.isUnlimited       = frame.isUnlimited;
+    next.remainingDuration = frame.remainingDuration;
+    next.maxDuration       = frame.maxDuration;
+    next.remainingCooldown = frame.remainingCooldown;
+    next.maxCooldown       = frame.maxCooldown;
+    next.maxThreatProgress = frame.maxThreatProgress;
+    next.config            = config;
+
+    if (config.enableRenderer && frame.isActive && player) {
+      if (auto* cam = RE::Main::WorldRootCamera()) {
+        std::memcpy(next.camera.worldToCam, cam->GetRuntimeData().worldToCam, sizeof(next.camera.worldToCam));
+        next.camera.port      = cam->GetRuntimeData2().port;
+        next.camera.nearPlane = std::max(2.0f, cam->GetNearPlane());
+        next.camera.valid     = true;
+      }
+
+      const float safeDt = (std::isfinite(dt) && dt > 0.0f) ? dt : 0.0f;
+      for (auto& [id, entry] : groundCache_) {
+        entry.age += safeDt;
+        entry.seen = false;
+      }
+
+      auto*         parentCell    = player->GetParentCell();
+      RE::bhkWorld* world         = parentCell ? parentCell->GetbhkWorld() : nullptr;
+      const auto    sampleCount   = config.groundSamplePoints;
+      const auto    circleSegs    = std::clamp(config.circleSegments, 16u, 96u);
+      std::uint32_t raycastsSpent = 0u;
+
+      next.enemies.reserve(frame.enemies.size());
+
+      for (const auto& enemy : frame.enemies) {
+        auto [cacheIt, isNew] = groundCache_.try_emplace(enemy.actorFormId, GroundCacheEntry{});
+        auto& entry           = cacheIt->second;
+        entry.seen            = true;
+
+        const float dx          = enemy.position.x - entry.lastPos.x;
+        const float dy          = enemy.position.y - entry.lastPos.y;
+        const float dz          = enemy.position.z - entry.lastPos.z;
+        const bool  movedFar    = (dx * dx + dy * dy + dz * dz) > kGroundMoveThresholdSq;
+        const bool  radiusDelta = std::fabs(enemy.visualRadius - entry.lastRadius) > 10.0f;
+        const bool  sizeChanged = entry.sampleZ.size() != sampleCount;
+
+        if (sampleCount == 0) {
+          entry.sampleZ.clear();
+        } else if (
+          (isNew || entry.age >= kGroundRefreshIntervalSec || movedFar || radiusDelta || sizeChanged) &&
+          (raycastsSpent + sampleCount <= kMaxGroundRaycastsPerFrame)) {
+          entry.sampleZ.resize(sampleCount);
+          for (std::uint32_t i = 0; i < sampleCount; ++i) {
+            const float angle = kTwoPi * (static_cast<float>(i) / static_cast<float>(sampleCount));
+            const float sx    = enemy.position.x + std::sin(angle) * enemy.visualRadius;
+            const float sy    = enemy.position.y + std::cos(angle) * enemy.visualRadius;
+            entry.sampleZ[i]  = SampleGroundHeight(world, sx, sy, enemy.position.z);
+          }
+          raycastsSpent += sampleCount;
+          entry.lastPos    = enemy.position;
+          entry.lastRadius = enemy.visualRadius;
+          entry.age        = 0.0f;
+        }
+
+        PreparedEnemyVisual vis{};
+        vis.center           = Domain::Vec3{enemy.position.x, enemy.position.y, enemy.position.z + kGroundLift};
+        vis.visualRadius     = enemy.visualRadius;
+        vis.coneProgress     = enemy.coneProgress;
+        vis.coneYawRad       = enemy.coneYawRad;
+        vis.coneHalfAngleDeg = enemy.coneHalfAngleDeg;
+        vis.hasLOS           = enemy.hasLOS;
+        vis.isHighAlert      = enemy.isHighAlert;
+        vis.isHighLevel      = enemy.isHighLevel;
+
+        vis.ringPoints.resize(circleSegs);
+        for (std::uint32_t i = 0; i < circleSegs; ++i) {
+          const float frac  = static_cast<float>(i) / static_cast<float>(circleSegs);
+          const float angle = kTwoPi * frac;
+          const float px    = enemy.position.x + std::sin(angle) * enemy.visualRadius;
+          const float py    = enemy.position.y + std::cos(angle) * enemy.visualRadius;
+          const float pz    = InterpolateSampledZ(entry.sampleZ, enemy.position.z, frac);
+          vis.ringPoints[i] = Domain::Vec3{px, py, pz};
+        }
+
+        if (enemy.coneProgress > 0.01f) {
+          const float coneLen = enemy.visualRadius * std::clamp(enemy.coneProgress, 0.0f, 1.0f);
+          const float halfRad = enemy.coneHalfAngleDeg * kDegToRad;
+          vis.coneArcPoints.resize(kConeWedgeSteps + 1);
+          for (std::uint32_t i = 0; i <= kConeWedgeSteps; ++i) {
+            const float t     = static_cast<float>(i) / static_cast<float>(kConeWedgeSteps);
+            const float yaw   = enemy.coneYawRad - halfRad + (2.0f * halfRad * t);
+            const float frac  = yaw / kTwoPi;
+            const float px    = enemy.position.x + std::sin(yaw) * coneLen;
+            const float py    = enemy.position.y + std::cos(yaw) * coneLen;
+            const float rimZ  = InterpolateSampledZ(entry.sampleZ, enemy.position.z, frac);
+            const float pz    = vis.center.z + (rimZ - vis.center.z) * std::clamp(enemy.coneProgress, 0.0f, 1.0f) + 1.0f;
+            vis.coneArcPoints[i] = Domain::Vec3{px, py, pz};
+          }
+        }
+
+        next.enemies.push_back(std::move(vis));
+      }
+
+      std::erase_if(groundCache_, [](const auto& pair) { return !pair.second.seen; });
+    } else if (!frame.isActive) {
+      groundCache_.clear();
+    }
+
+    std::scoped_lock lock(snapshotMutex_);
+    snapshot_ = std::move(next);
+  }
+
+  void ImGuiOpenStealthRenderer::OnHudRenderThunk()
+  {
+    if (g_activeRenderer) {
+      g_activeRenderer->RenderHud();
+    }
+  }
+
+  void ImGuiOpenStealthRenderer::RenderHud()
+  {
+    const auto& api = SMF::GetApi();
+    if (!api.available || ShouldSuppressHud()) {
+      return;
+    }
+
+    RenderSnapshot snap{};
+    {
+      std::scoped_lock lock(snapshotMutex_);
+      snap = snapshot_;
+    }
+
+    if (!snap.hasFrame || !snap.config.enableRenderer) {
+      return;
+    }
+
+    auto* vp = api.getMainViewport ? api.getMainViewport() : nullptr;
+    auto* bg = api.getBackgroundDrawList ? api.getBackgroundDrawList() : nullptr;
+    auto* fg = api.getForegroundDrawList ? api.getForegroundDrawList() : nullptr;
+    if (!vp || !bg || !fg || vp->size.x <= 1.0f || vp->size.y <= 1.0f) {
+      return;
+    }
+
+    const SMF::ImVec2 vpPos  = vp->pos;
+    const SMF::ImVec2 vpSize = vp->size;
+
+    // 1. Vignette around screen edges while Shroud of Shadow is active.
+    if (snap.isActive && snap.config.enableVignette) {
+      const float threat = std::clamp(snap.maxThreatProgress, 0.0f, 1.0f);
+      const float edgeR  = 0.06f + 0.36f * threat;
+      const float edgeG  = 0.05f * (1.0f - threat);
+      const float edgeB  = 0.14f * (1.0f - threat);
+      const float edgeA  = 0.36f + 0.24f * threat;
+
+      const SMF::ImU32 colEdge  = SMF::PackRGBA(edgeR, edgeG, edgeB, edgeA);
+      const SMF::ImU32 colClear = SMF::PackRGBA(edgeR, edgeG, edgeB, 0.0f);
+
+      const float bandY = vpSize.y * 0.14f;
+      const float bandX = vpSize.x * 0.10f;
+
+      // Top
+      api.addRectFilledMultiColor(bg, vpPos, {vpPos.x + vpSize.x, vpPos.y + bandY}, colEdge, colEdge, colClear, colClear);
+      // Bottom
+      api.addRectFilledMultiColor(
+        bg, {vpPos.x, vpPos.y + vpSize.y - bandY}, {vpPos.x + vpSize.x, vpPos.y + vpSize.y}, colClear, colClear, colEdge, colEdge);
+      // Left
+      api.addRectFilledMultiColor(bg, vpPos, {vpPos.x + bandX, vpPos.y + vpSize.y}, colEdge, colClear, colClear, colEdge);
+      // Right
+      api.addRectFilledMultiColor(
+        bg, {vpPos.x + vpSize.x - bandX, vpPos.y}, {vpPos.x + vpSize.x, vpPos.y + vpSize.y}, colClear, colEdge, colEdge, colClear);
+    }
+
+    // 2. 3D detection circles, alert cones, and off-screen threat arcs.
+    if (snap.isActive && snap.camera.valid) {
+      const auto& m    = snap.camera.worldToCam;
+      const auto& port = snap.camera.port;
+      const float minW = snap.camera.nearPlane;
+
+      for (const auto& enemy : snap.enemies) {
+        const float losAlpha  = enemy.hasLOS ? 1.0f : 0.35f;
+        const auto& baseRgba  = enemy.isHighAlert ? snap.config.highAlertCircleColorRGBA : snap.config.circleColorRGBA;
+        const auto  ringCol   = SMF::PackColor(baseRgba, losAlpha);
+        const auto  backCol   = SMF::PackRGBA(0.0f, 0.0f, 0.0f, 0.32f * losAlpha);
+        const float thickness = enemy.isHighLevel ? 3.2f : (enemy.isHighAlert ? 2.6f : 2.0f);
+
+        // Filled red search cone (drawn before outline so circle border remains readable).
+        if (enemy.coneProgress > 0.01f && enemy.coneArcPoints.size() >= 2) {
+          const auto coneFillCol = SMF::PackColor(snap.config.coneColorRGBA, enemy.hasLOS ? 1.0f : 0.40f);
+          const auto coneEdgeCol = SMF::PackRGBA(
+            snap.config.coneColorRGBA[0],
+            snap.config.coneColorRGBA[1],
+            snap.config.coneColorRGBA[2],
+            std::min(1.0f, snap.config.coneColorRGBA[3] * 1.6f) * (enemy.hasLOS ? 1.0f : 0.45f));
+
+          for (std::size_t i = 0; i + 1 < enemy.coneArcPoints.size(); ++i) {
+            DrawClippedTriangle3D(
+              api, bg, m, port, minW, vpPos, vpSize, enemy.center, enemy.coneArcPoints[i], enemy.coneArcPoints[i + 1], coneFillCol);
+            DrawClippedLine3D(
+              api, bg, m, port, minW, vpPos, vpSize, enemy.coneArcPoints[i], enemy.coneArcPoints[i + 1], coneEdgeCol, 2.2f);
+          }
+          DrawClippedLine3D(api, bg, m, port, minW, vpPos, vpSize, enemy.center, enemy.coneArcPoints.front(), coneEdgeCol, 1.8f);
+          DrawClippedLine3D(api, bg, m, port, minW, vpPos, vpSize, enemy.center, enemy.coneArcPoints.back(), coneEdgeCol, 1.8f);
+        }
+
+        // Smooth ground-conforming circle outline (always visualRadius so circling behind never snaps).
+        const std::size_t n = enemy.ringPoints.size();
+        if (n >= 3) {
+          for (std::size_t i = 0; i < n; ++i) {
+            const auto& p0 = enemy.ringPoints[i];
+            const auto& p1 = enemy.ringPoints[(i + 1) % n];
+            DrawClippedLine3D(api, bg, m, port, minW, vpPos, vpSize, p0, p1, backCol, thickness + 2.0f);
+            DrawClippedLine3D(api, bg, m, port, minW, vpPos, vpSize, p0, p1, ringCol, thickness);
+          }
+        }
+
+        // Off-screen directional red threat arc for enemies behind camera or outside viewport whose cone is filling.
+        if (snap.config.enableOffscreenIndicators && enemy.coneProgress > 0.05f) {
+          const float clipX = m[0][0] * enemy.center.x + m[0][1] * enemy.center.y + m[0][2] * enemy.center.z + m[0][3];
+          const float clipY = m[1][0] * enemy.center.x + m[1][1] * enemy.center.y + m[1][2] * enemy.center.z + m[1][3];
+          const float clipW = ComputeClipW(m, enemy.center);
+
+          bool        isOffscreen = (clipW <= minW);
+          SMF::ImVec2 proj{};
+          if (!isOffscreen) {
+            if (!ProjectClippedPoint(m, port, vpPos, vpSize, enemy.center, proj)) {
+              isOffscreen = true;
+            } else if (
+              proj.x < vpPos.x || proj.x > vpPos.x + vpSize.x || proj.y < vpPos.y || proj.y > vpPos.y + vpSize.y) {
+              isOffscreen = true;
+            }
+          }
+
+          if (isOffscreen) {
+            float dirX = clipX;
+            float dirY = -clipY;  // screen Y grows downward
+            if (clipW <= 0.0f && std::fabs(dirX) < 1e-2f && std::fabs(dirY) < 1e-2f) {
+              dirX = 0.0f;
+              dirY = 1.0f;  // directly behind -> bottom edge
+            }
+            const float centerAngle = std::atan2(dirY, dirX);
+            const float arcHalfRad  = (14.0f + 16.0f * enemy.coneProgress) * kDegToRad;
+            const float cx          = vpPos.x + vpSize.x * 0.5f;
+            const float cy          = vpPos.y + vpSize.y * 0.5f;
+            const float rx          = vpSize.x * 0.36f;
+            const float ry          = vpSize.y * 0.36f;
+
+            const auto  arcCol = SMF::PackRGBA(1.0f, 0.14f, 0.14f, 0.45f + 0.55f * enemy.coneProgress);
+            const float arcW   = 3.5f + 4.5f * enemy.coneProgress;
+
+            constexpr int                    kArcSegs = 12;
+            std::array<SMF::ImVec2, kArcSegs + 1> pts{};
+            for (int s = 0; s <= kArcSegs; ++s) {
+              const float t = static_cast<float>(s) / static_cast<float>(kArcSegs);
+              const float a = centerAngle - arcHalfRad + (2.0f * arcHalfRad * t);
+              pts[static_cast<std::size_t>(s)] = SMF::ImVec2{cx + std::cos(a) * rx, cy + std::sin(a) * ry};
+            }
+            api.addPolyline(fg, pts.data(), kArcSegs + 1, arcCol, SMF::kDrawFlagsNone, arcW);
+          }
+        }
+      }
+    }
+
+    // 3. Compact HUD timer / cooldown bar.
+    if (snap.config.enableHudTimer && (snap.isActive || snap.remainingCooldown > 0.01f)) {
+      const float barW = 220.0f;
+      const float barH = 10.0f;
+      const float barX = vpPos.x + (vpSize.x - barW) * 0.5f;
+      const float barY = vpPos.y + vpSize.y * 0.87f;
+
+      const SMF::ImU32 bgCol     = SMF::PackRGBA(0.05f, 0.05f, 0.08f, 0.72f);
+      const SMF::ImU32 borderCol = SMF::PackRGBA(0.75f, 0.80f, 0.90f, 0.55f);
+
+      float      fillFrac = 0.0f;
+      SMF::ImU32 fillCol  = SMF::PackRGBA(0.55f, 0.65f, 0.95f, 0.85f);
+      char       label[64]{};
+
+      if (snap.isActive) {
+        const float threat = std::clamp(snap.maxThreatProgress, 0.0f, 1.0f);
+        fillFrac           = snap.isUnlimited ? 1.0f
+                                              : ((snap.maxDuration > 1e-3f)
+                                                   ? std::clamp(snap.remainingDuration / snap.maxDuration, 0.0f, 1.0f)
+                                                   : 0.0f);
+        fillCol = SMF::PackRGBA(0.45f + 0.55f * threat, 0.62f * (1.0f - threat) + 0.16f * threat, 0.95f * (1.0f - threat) + 0.16f * threat, 0.90f);
+        if (snap.isUnlimited) {
+          std::snprintf(label, sizeof(label), "Shroud of Shadow  INF");
+        } else {
+          std::snprintf(label, sizeof(label), "Shroud of Shadow  %.1fs", snap.remainingDuration);
+        }
+      } else {
+        fillFrac = (snap.maxCooldown > 1e-3f) ? std::clamp(snap.remainingCooldown / snap.maxCooldown, 0.0f, 1.0f) : 0.0f;
+        fillCol  = SMF::PackRGBA(0.55f, 0.58f, 0.65f, 0.70f);
+        std::snprintf(label, sizeof(label), "Shroud Cooldown  %.1fs", snap.remainingCooldown);
+      }
+
+      api.addRectFilled(fg, {barX, barY}, {barX + barW, barY + barH}, bgCol, 3.0f, SMF::kDrawFlagsNone);
+      if (fillFrac > 0.005f) {
+        api.addRectFilled(fg, {barX, barY}, {barX + barW * fillFrac, barY + barH}, fillCol, 3.0f, SMF::kDrawFlagsNone);
+      }
+      api.addRect(fg, {barX, barY}, {barX + barW, barY + barH}, borderCol, 3.0f, SMF::kDrawFlagsNone, 1.0f);
+
+      const SMF::ImVec2 textPos{barX, barY - 18.0f};
+      api.addText(fg, {textPos.x + 1.0f, textPos.y + 1.0f}, SMF::PackRGBA(0.0f, 0.0f, 0.0f, 0.85f), label, nullptr);
+      api.addText(fg, textPos, SMF::PackRGBA(0.92f, 0.95f, 1.0f, 0.95f), label, nullptr);
+    }
+  }
+}  // namespace SITD::Engine

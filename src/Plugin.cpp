@@ -4,11 +4,14 @@
 #include "domain/DetectionSnapshot.h"
 #include "domain/OpenStealthConfig.h"
 #include "domain/OpenStealthController.h"
+#include "engine/DebugMenu.h"
 #include "engine/DetectionOverrides.h"
 #include "engine/DetectionReveal.h"
 #include "engine/EnemySensor.h"
 #include "engine/FrameHook.h"
 #include "engine/GameEvents.h"
+#include "engine/IOpenStealthRenderer.h"
+#include "engine/ImGuiOpenStealthRenderer.h"
 #include "engine/PlayerVisualController.h"
 
 #include <spdlog/sinks/basic_file_sink.h>
@@ -30,21 +33,23 @@ namespace
 
   struct RuntimeState
   {
-    Domain::OpenStealthConfig        config{};
-    Domain::OpenStealthController    controller{};
-    Domain::DetectionSnapshot        snapshot{};
-    Domain::AnchorPose               activeAnchor{};
-    Engine::EnemySensor              sensor{};
-    std::vector<Domain::EnemySample> scratchSamples{};
-    std::vector<Domain::Command>     scratchCommands{};
-    std::uint64_t                    nextSessionId{1};
-    bool                             hooksInstalled{false};
-    bool                             dataLoaded{false};
+    Domain::OpenStealthConfig                  config{};
+    Domain::OpenStealthController              controller{};
+    Domain::DetectionSnapshot                  snapshot{};
+    Domain::AnchorPose                         activeAnchor{};
+    Engine::EnemySensor                        sensor{};
+    std::unique_ptr<Engine::IOpenStealthRenderer> renderer{};
+    std::vector<Domain::EnemySample>           scratchSamples{};
+    std::vector<Domain::Command>               scratchCommands{};
+    std::uint64_t                              nextSessionId{1};
+    bool                                       hooksInstalled{false};
+    bool                                       dataLoaded{false};
 
-    std::atomic<bool>  isActive{false};
-    std::atomic<float> remainingDuration{0.0f};
-    std::atomic<float> remainingCooldown{0.0f};
-    std::atomic<float> maxThreatProgress{0.0f};
+    std::atomic<bool>          isActive{false};
+    std::atomic<float>         remainingDuration{0.0f};
+    std::atomic<float>         remainingCooldown{0.0f};
+    std::atomic<float>         maxThreatProgress{0.0f};
+    std::atomic<std::uint32_t> trackedEnemyCount{0};
 
     std::mutex                           ambushMutex;
     std::uint64_t                        nextAmbushHandle{1};
@@ -110,6 +115,9 @@ namespace
     g_runtime->remainingDuration.store(g_runtime->controller.GetRemainingDuration(), std::memory_order_release);
     g_runtime->remainingCooldown.store(g_runtime->controller.GetRemainingCooldown(), std::memory_order_release);
     g_runtime->maxThreatProgress.store(g_runtime->controller.GetMaxThreatProgress(), std::memory_order_release);
+    g_runtime->trackedEnemyCount.store(
+      static_cast<std::uint32_t>(g_runtime->controller.GetRenderFrame().enemies.size()),
+      std::memory_order_release);
   }
 
   void ExecuteCommands(const std::vector<Domain::Command>& commands, RE::PlayerCharacter* player)
@@ -176,6 +184,9 @@ namespace
     g_runtime->controller.Reset(cmds);
     g_runtime->snapshot.Clear();
     g_runtime->sensor.Reset();
+    if (g_runtime->renderer) {
+      g_runtime->renderer->Reset();
+    }
     Engine::GetPlayerVisualController().Reset(player);
     SyncMirrors();
     logger::debug("Shroud of Shadow reset (reason={})", reason ? reason : "Unknown");
@@ -221,6 +232,10 @@ namespace
       ExecuteCommands(g_runtime->scratchCommands, player);
     } else {
       SyncMirrors();
+    }
+
+    if (g_runtime->renderer) {
+      g_runtime->renderer->UpdateFrame(g_runtime->controller.GetRenderFrame(), g_runtime->config, player, dt);
     }
   }
 
@@ -368,6 +383,37 @@ namespace
           g_runtime->hooksInstalled = detOk && visOk && frameOk;
         }
         Engine::GameEvents::InitializeDataSinks();
+
+        if (!g_runtime->renderer) {
+          auto imguiRenderer = std::make_unique<Engine::ImGuiOpenStealthRenderer>();
+          if (imguiRenderer->Initialize()) {
+            g_runtime->renderer = std::move(imguiRenderer);
+          }
+        }
+
+        (void)Engine::DebugMenu::Initialize(
+          g_runtime->config,
+          [](const Domain::OpenStealthConfig& updated) {
+            if (auto* tasks = SKSE::GetTaskInterface()) {
+              tasks->AddTask([updated]() {
+                if (!g_runtime) return;
+                g_runtime->config = updated;
+                g_runtime->controller.SetConfig(g_runtime->config);
+                SyncMirrors();
+              });
+            }
+          },
+          []() -> Engine::DebugMenuStatus {
+            if (!g_runtime) return {};
+            return Engine::DebugMenuStatus{
+              .isActive          = g_runtime->isActive.load(std::memory_order_acquire),
+              .remainingDuration = g_runtime->remainingDuration.load(std::memory_order_acquire),
+              .remainingCooldown = g_runtime->remainingCooldown.load(std::memory_order_acquire),
+              .maxThreatProgress = g_runtime->maxThreatProgress.load(std::memory_order_acquire),
+              .trackedEnemyCount = g_runtime->trackedEnemyCount.load(std::memory_order_acquire),
+            };
+          });
+
         g_runtime->dataLoaded = true;
         logger::info(
           "ShadowsInTheDarkness data loaded (hooks={}, Hotkey=0x{:X}, Duration={:.1f}s, SpeedBonus=+{:.0f}%, "
