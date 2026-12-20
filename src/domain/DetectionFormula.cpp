@@ -1,0 +1,176 @@
+#include "domain/DetectionFormula.h"
+
+#include <algorithm>
+#include <cmath>
+#include <numbers>
+
+namespace SITD::Domain
+{
+  namespace
+  {
+    constexpr float kEpsilonSq = 1e-6f;
+  }
+
+  float Distance2D(Vec3 a, Vec3 b) noexcept
+  {
+    const float dx = b.x - a.x;
+    const float dy = b.y - a.y;
+    return std::sqrt(dx * dx + dy * dy);
+  }
+
+  float Distance3D(Vec3 a, Vec3 b) noexcept
+  {
+    const float dx = b.x - a.x;
+    const float dy = b.y - a.y;
+    const float dz = b.z - a.z;
+    return std::sqrt(dx * dx + dy * dy + dz * dz);
+  }
+
+  float ComputeHeadingYaw(Vec3 from, Vec3 to) noexcept
+  {
+    const float dx = to.x - from.x;
+    const float dy = to.y - from.y;
+    if ((dx * dx + dy * dy) < kEpsilonSq) {
+      return 0.0f;
+    }
+    return std::atan2(dx, dy);
+  }
+
+  float WrapAnglePi(float angleRad) noexcept
+  {
+    constexpr float kPi    = std::numbers::pi_v<float>;
+    constexpr float kTwoPi = 2.0f * kPi;
+    float           a      = std::fmod(angleRad + kPi, kTwoPi);
+    if (a < 0.0f) {
+      a += kTwoPi;
+    }
+    return a - kPi;
+  }
+
+  bool IsHighLevelEnemy(float enemyLevel, float playerSneak, const OpenStealthConfig& cfg) noexcept
+  {
+    const float safeLevel = std::isfinite(enemyLevel) ? std::max(0.0f, enemyLevel) : 0.0f;
+    const float safeSneak = std::isfinite(playerSneak) ? std::max(0.0f, playerSneak) : 0.0f;
+    return safeLevel >= (safeSneak + cfg.highLevelThreshold);
+  }
+
+  bool IsPlayerBehindEnemy(Vec3 enemyPos, float enemyYawRad, Vec3 playerPos) noexcept
+  {
+    const float dx     = playerPos.x - enemyPos.x;
+    const float dy     = playerPos.y - enemyPos.y;
+    const float lenSq  = dx * dx + dy * dy;
+    if (lenSq < kEpsilonSq) {
+      return false;
+    }
+    const float fwdX = std::sin(enemyYawRad);
+    const float fwdY = std::cos(enemyYawRad);
+    const float dot  = fwdX * dx + fwdY * dy;
+    return dot < 0.0f;
+  }
+
+  DetectionRadiusResult ComputeDetectionRadius(
+    float                    playerSneak,
+    float                    enemyLevel,
+    bool                     isBehindEnemy,
+    bool                     isHighAlert,
+    const OpenStealthConfig& cfg) noexcept
+  {
+    const float safeSneak = std::isfinite(playerSneak) ? std::max(0.0f, playerSneak) : 0.0f;
+    const float safeLevel = std::isfinite(enemyLevel) ? std::max(0.0f, enemyLevel) : 0.0f;
+
+    const float rawRadius     = cfg.baseRadius + (safeLevel * cfg.levelWeight) - (safeSneak * cfg.sneakWeight);
+    const float clampedRadius = std::clamp(rawRadius, cfg.minRadius, cfg.maxRadius);
+
+    const bool  isHighLevel = IsHighLevelEnemy(safeLevel, safeSneak, cfg);
+    const float mHighLevel  = isHighLevel ? cfg.highLevelRadiusMult : 1.0f;
+    const float mAlert      = isHighAlert ? cfg.highAlertRadiusMult : 1.0f;
+    const float hardMax     = cfg.maxRadius * cfg.hardMaxMultiplier;
+
+    const float visualRadius    = std::clamp(clampedRadius * mHighLevel * mAlert, cfg.minRadius, hardMax);
+    const float mFacing         = isBehindEnemy ? cfg.backRadiusMult : 1.0f;
+    const float effectiveRadius = std::clamp(visualRadius * mFacing, cfg.minRadius, hardMax);
+
+    return DetectionRadiusResult{
+      .visualRadius    = visualRadius,
+      .effectiveRadius = effectiveRadius,
+      .isHighLevel     = isHighLevel,
+    };
+  }
+
+  float ComputeConeFillRate(
+    float                    playerSneak,
+    float                    distance,
+    float                    effectiveRadius,
+    bool                     isBehindEnemy,
+    bool                     isHighAlert,
+    const OpenStealthConfig& cfg) noexcept
+  {
+    const float clampedSneak = std::isfinite(playerSneak) ? std::clamp(playerSneak, 0.0f, 100.0f) : 0.0f;
+    const float sneakFactor  = std::clamp(1.0f - (clampedSneak / 100.0f) * cfg.sneakSlowdownFactor, 0.35f, 1.25f);
+
+    float normDist = 0.0f;
+    if (effectiveRadius > 1e-3f && std::isfinite(distance)) {
+      normDist = std::clamp(distance / effectiveRadius, 0.0f, 1.0f);
+    }
+    const float proximityFactor = 1.0f + (1.0f - normDist) * (cfg.maxProximityMult - 1.0f);
+
+    const float mAlertSpeed = isHighAlert ? cfg.highAlertSpeedMult : 1.0f;
+    const float mBackSpeed  = isBehindEnemy ? cfg.backSpeedMult : 1.0f;
+
+    return cfg.baseFillSpeed * mAlertSpeed * mBackSpeed * sneakFactor * proximityFactor;
+  }
+
+  ShadowDashPlan ComputeShadowDashPlan(
+    Vec3                     playerPos,
+    Vec3                     targetPos,
+    float                    targetYawRad,
+    bool                     hasLOS,
+    const OpenStealthConfig& cfg) noexcept
+  {
+    ShadowDashPlan plan{};
+    plan.preferBehind = cfg.shadowDashBehindTarget;
+
+    if (!cfg.enableShadowDash || !hasLOS) {
+      return plan;
+    }
+
+    const float dist = Distance3D(playerPos, targetPos);
+    if (!std::isfinite(dist) || dist > cfg.shadowDashMaxDistance || dist <= cfg.shadowDashStopOffset) {
+      return plan;
+    }
+
+    const float fwdX = std::sin(targetYawRad);
+    const float fwdY = std::cos(targetYawRad);
+
+    // Position behind the target (opposite of target's forward vector).
+    const Vec3 behindPos{
+      .x = targetPos.x - fwdX * cfg.shadowDashStopOffset,
+      .y = targetPos.y - fwdY * cfg.shadowDashStopOffset,
+      .z = targetPos.z,
+    };
+
+    // Position on the approach side (between target and player at stopOffset from target).
+    const float toPlayerX = playerPos.x - targetPos.x;
+    const float toPlayerY = playerPos.y - targetPos.y;
+    const float toLen2D   = std::sqrt(toPlayerX * toPlayerX + toPlayerY * toPlayerY);
+
+    float approachDirX = fwdX;
+    float approachDirY = fwdY;
+    if (toLen2D > 1e-3f) {
+      approachDirX = toPlayerX / toLen2D;
+      approachDirY = toPlayerY / toLen2D;
+    }
+
+    const Vec3 frontPos{
+      .x = targetPos.x + approachDirX * cfg.shadowDashStopOffset,
+      .y = targetPos.y + approachDirY * cfg.shadowDashStopOffset,
+      .z = targetPos.z,
+    };
+
+    plan.shouldDash           = true;
+    plan.primaryDestination   = cfg.shadowDashBehindTarget ? behindPos : frontPos;
+    plan.fallbackDestination  = cfg.shadowDashBehindTarget ? frontPos : behindPos;
+    plan.facingYawToTargetRad = ComputeHeadingYaw(plan.primaryDestination, targetPos);
+    return plan;
+  }
+}  // namespace SITD::Domain

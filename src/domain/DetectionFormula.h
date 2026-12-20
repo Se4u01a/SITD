@@ -1,0 +1,55 @@
+#pragma once
+
+#include "domain/OpenStealthConfig.h"
+#include "domain/OpenStealthRenderData.h"
+
+namespace SITD::Domain
+{
+  struct DetectionRadiusResult
+  {
+    float visualRadius{0.0f};
+    float effectiveRadius{0.0f};
+    bool  isHighLevel{false};
+  };
+
+  struct ShadowDashPlan
+  {
+    bool  shouldDash{false};
+    bool  preferBehind{true};
+    Vec3  primaryDestination{};
+    Vec3  fallbackDestination{};
+    float facingYawToTargetRad{0.0f};
+  };
+
+  // Skyrim heading convention: yaw = 0 points North (+Y), yaw = +pi/2 points East (+X).
+  // Forward XY vector = (sin(yaw), cos(yaw)).
+  [[nodiscard]] float Distance2D(Vec3 a, Vec3 b) noexcept;
+  [[nodiscard]] float Distance3D(Vec3 a, Vec3 b) noexcept;
+  [[nodiscard]] float ComputeHeadingYaw(Vec3 from, Vec3 to) noexcept;
+  [[nodiscard]] float WrapAnglePi(float angleRad) noexcept;
+
+  [[nodiscard]] bool IsHighLevelEnemy(float enemyLevel, float playerSneak, const OpenStealthConfig& cfg) noexcept;
+  [[nodiscard]] bool IsPlayerBehindEnemy(Vec3 enemyPos, float enemyYawRad, Vec3 playerPos) noexcept;
+
+  [[nodiscard]] DetectionRadiusResult ComputeDetectionRadius(
+    float                    playerSneak,
+    float                    enemyLevel,
+    bool                     isBehindEnemy,
+    bool                     isHighAlert,
+    const OpenStealthConfig& cfg) noexcept;
+
+  [[nodiscard]] float ComputeConeFillRate(
+    float                    playerSneak,
+    float                    distance,
+    float                    effectiveRadius,
+    bool                     isBehindEnemy,
+    bool                     isHighAlert,
+    const OpenStealthConfig& cfg) noexcept;
+
+  [[nodiscard]] ShadowDashPlan ComputeShadowDashPlan(
+    Vec3                     playerPos,
+    Vec3                     targetPos,
+    float                    targetYawRad,
+    bool                     hasLOS,
+    const OpenStealthConfig& cfg) noexcept;
+}  // namespace SITD::Domain

@@ -1,6 +1,6 @@
 # Архитектура системы — ShadowsInTheDarkness (`SITD`)
 
-> **Статус документа:** `Этап 0.2` — автономный каркас без зависимости от `SOF9.dll`, обновлённая спецификация `Shroud of Shadow`, флаговый `OpenStealthConfig` и чистый публичный ABI `SITDAPI::IVSITD_1`. Модули этапов `1–6` помечены как `planned`.
+> **Статус документа:** `Этап 1.1` — реализовано чистое доменное ядро (`OpenStealthConfig`, `DetectionFormula`, `OpenStealthController`, `OpenStealthRenderData`), покрытое 311 assertions в `ShadowsInTheDarkness.Tests`. Модули этапов `2–6` помечены как `planned`.
 
 ---
 
@@ -27,13 +27,13 @@
 |                               |             |                                     |
 | - OpenStealthConfig      [OK] |             | - DetectionOverrides      [planned] |
 | - DetectionSnapshot [planned] |<--seqlock---|   (DoDetect, Noise, Knowledge, Bump)|
-| - DetectionFormula  [planned] |             | - PlayerVisualController  [planned] |
-| - OpenStealthController       |--commands-->|   (Alpha, DA02ArmorShadow, Speed)   |
+| - DetectionFormula       [OK] |             | - PlayerVisualController  [planned] |
+| - OpenStealthController  [OK] |--commands-->|   (Alpha, DA02ArmorShadow, Speed)   |
 |   (Shroud, cones, HighAlert,  |             | - EnemySensor + LOS       [planned] |
 |    AmbushWindow, ShadowDash)  |             | - DetectionReveal         [planned] |
-|                    [planned]  |             | - AmbushSystem + Dash     [planned] |
-| - OpenStealthRenderData       |---frame---->| - IOpenStealthRenderer    [planned] |
-|                    [planned]  |             |   -> ImGui (SMF Phase 1)  [planned] |
+|                               |             | - AmbushSystem + Dash     [planned] |
+| - OpenStealthRenderData  [OK] |---frame---->| - IOpenStealthRenderer    [planned] |
+|                               |             |   -> ImGui (SMF Phase 1)  [planned] |
 |                               |             |   -> D3D11 (Phase 2)      [planned] |
 +-------------------------------+             +-------------------------------------+
 ```

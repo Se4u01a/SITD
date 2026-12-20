@@ -25,7 +25,7 @@
 ## Этап 1 — Доменное ядро `Shroud of Shadow` (Pure C++ + Unit-тесты)
 
 ### 1.1. `DetectionFormula`, `OpenStealthController`, `AlertCone`, `HighAlert`, `AmbushWindow` и `ShadowDash`
-- **Статус:** `TODO`
+- **Статус:** `DONE`
 - **Зависимости:** `0.2`
 - **Цель:** реализовать полностью изолированную от движка бизнес-логику `Shroud of Shadow` и покрыть все BDD-сценарии из `docs/SPEC.md`.
 - **Изменения:**

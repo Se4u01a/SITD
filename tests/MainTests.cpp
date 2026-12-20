@@ -1,10 +1,14 @@
 #define SITD_NO_WINDOWS_HELPER
 #include "ShadowsInTheDarknessAPI.h"
+#include "domain/DetectionFormula.h"
 #include "domain/OpenStealthConfig.h"
+#include "domain/OpenStealthController.h"
 
 #include <cmath>
 #include <iostream>
+#include <numbers>
 #include <string_view>
+#include <vector>
 
 namespace
 {
@@ -231,6 +235,490 @@ LogLevel=nonsense
     EXPECT(ctx.applySneakAttack);
     EXPECT(NearlyEqual(ctx.damageMultiplier, 1.0f));
   }
+
+  // BDD #2: Radius formula, clamps, HighLevel threshold (EnemyLevel >= PlayerSneak + k), stable visual circle behind enemy.
+  void TestDetectionRadiusFormulaAndClamps()
+  {
+    using namespace SITD::Domain;
+
+    OpenStealthConfig cfg{};
+    cfg.minRadius           = 180.0f;
+    cfg.maxRadius           = 700.0f;
+    cfg.baseRadius          = 420.0f;
+    cfg.sneakWeight         = 3.0f;
+    cfg.levelWeight         = 6.0f;
+    cfg.backRadiusMult      = 0.72f;
+    cfg.highLevelThreshold  = 0.0f;
+    cfg.highLevelRadiusMult = 1.25f;
+    cfg.highAlertRadiusMult = 1.30f;
+    cfg.hardMaxMultiplier   = 1.50f;
+
+    // Sneak 100 vs Level 1 -> raw = 420 + 6 - 300 = 126 -> clamped to MinRadius = 180.
+    const auto weak = ComputeDetectionRadius(100.0f, 1.0f, false, false, cfg);
+    EXPECT(!weak.isHighLevel);
+    EXPECT(NearlyEqual(weak.visualRadius, 180.0f));
+    EXPECT(NearlyEqual(weak.effectiveRadius, 180.0f));
+
+    // Sneak 15 vs Level 80 -> raw = 420 + 480 - 45 = 855 -> base clamped to 700, HighLevel (80 >= 15) -> 700 * 1.25 = 875.
+    const auto high = ComputeDetectionRadius(15.0f, 80.0f, false, false, cfg);
+    EXPECT(high.isHighLevel);
+    EXPECT(NearlyEqual(high.visualRadius, 875.0f));
+    EXPECT(NearlyEqual(high.effectiveRadius, 875.0f));
+
+    // HighLevel + HighAlert stacking -> 700 * 1.25 * 1.30 = 1137.5 -> hard capped to 700 * 1.50 = 1050.
+    const auto stacked = ComputeDetectionRadius(15.0f, 80.0f, false, true, cfg);
+    EXPECT(NearlyEqual(stacked.visualRadius, 1050.0f));
+    EXPECT(NearlyEqual(stacked.effectiveRadius, 1050.0f));
+
+    // Visual circle stability when player walks behind enemy: visualRadius stays constant, effectiveRadius shrinks.
+    const auto frontMid = ComputeDetectionRadius(40.0f, 20.0f, false, false, cfg);  // raw = 420 + 120 - 120 = 420
+    const auto backMid  = ComputeDetectionRadius(40.0f, 20.0f, true, false, cfg);
+    EXPECT(!frontMid.isHighLevel);
+    EXPECT(NearlyEqual(frontMid.visualRadius, 420.0f));
+    EXPECT(NearlyEqual(backMid.visualRadius, 420.0f));  // unchanged!
+    EXPECT(NearlyEqual(backMid.effectiveRadius, 420.0f * 0.72f));
+
+    // Signed HighLevelThreshold (+/- k): EnemyLevel >= PlayerSneak + k
+    cfg.highLevelThreshold = 10.0f;
+    EXPECT(!IsHighLevelEnemy(39.0f, 30.0f, cfg));
+    EXPECT(IsHighLevelEnemy(40.0f, 30.0f, cfg));
+    cfg.highLevelThreshold = -10.0f;
+    EXPECT(!IsHighLevelEnemy(19.0f, 30.0f, cfg));
+    EXPECT(IsHighLevelEnemy(20.0f, 30.0f, cfg));
+  }
+
+  void TestFacingAndConeFillRate()
+  {
+    using namespace SITD::Domain;
+
+    constexpr float kHalfPi = std::numbers::pi_v<float> * 0.5f;
+
+    // Enemy at origin facing North (+Y, yaw = 0)
+    EXPECT(!IsPlayerBehindEnemy({0.0f, 0.0f, 0.0f}, 0.0f, {0.0f, 100.0f, 0.0f}));
+    EXPECT(IsPlayerBehindEnemy({0.0f, 0.0f, 0.0f}, 0.0f, {0.0f, -100.0f, 0.0f}));
+    // Enemy facing East (+X, yaw = +pi/2)
+    EXPECT(!IsPlayerBehindEnemy({0.0f, 0.0f, 0.0f}, kHalfPi, {100.0f, 0.0f, 0.0f}));
+    EXPECT(IsPlayerBehindEnemy({0.0f, 0.0f, 0.0f}, kHalfPi, {-100.0f, 0.0f, 0.0f}));
+
+    OpenStealthConfig cfg{};
+    cfg.baseFillSpeed       = 1.0f;
+    cfg.sneakSlowdownFactor = 0.45f;
+    cfg.maxProximityMult    = 1.60f;
+    cfg.backSpeedMult       = 0.70f;
+    cfg.highAlertSpeedMult  = 1.75f;
+
+    // Sneak = 0, edge of circle (dist == radius) -> proximity = 1.0, rate = 1.0
+    const float edgeRate   = ComputeConeFillRate(0.0f, 400.0f, 400.0f, false, false, cfg);
+    const float centerRate = ComputeConeFillRate(0.0f, 0.0f, 400.0f, false, false, cfg);
+    EXPECT(NearlyEqual(edgeRate, 1.0f));
+    EXPECT(NearlyEqual(centerRate, 1.60f));
+
+    // Higher sneak slows down cone fill; behind enemy slows it; HighAlert speeds it up.
+    const float sneak100Rate = ComputeConeFillRate(100.0f, 400.0f, 400.0f, false, false, cfg);
+    EXPECT(NearlyEqual(sneak100Rate, 0.55f));
+    const float backAlertRate = ComputeConeFillRate(0.0f, 400.0f, 400.0f, true, true, cfg);
+    EXPECT(NearlyEqual(backAlertRate, 0.70f * 1.75f));
+  }
+
+  // BDD #1: Timer, toggle hotkey X, PauseCooldownWhileActive = true / false, unlimited API mode.
+  void TestSessionTimerToggleAndCooldown()
+  {
+    using namespace SITD::Domain;
+
+    OpenStealthConfig cfg{};
+    cfg.duration                 = 10.0f;
+    cfg.cooldown                 = 8.0f;
+    cfg.pauseCooldownWhileActive = true;
+    cfg.speedBonus               = 30.0f;
+
+    OpenStealthController ctrl(cfg);
+    std::vector<Command>  cmds;
+
+    EXPECT(ctrl.ToggleHotkey(cmds) == StartResult::Accepted);
+    EXPECT(ctrl.IsActive());
+    EXPECT(cmds.size() == 1 && cmds[0].type == CommandType::EnableStealth);
+    EXPECT(NearlyEqual(cmds[0].speedBonus, 30.0f));
+    EXPECT(NearlyEqual(ctrl.GetRemainingCooldown(), 0.0f));
+
+    // Tick 9.5s in 0.5s steps -> still active, cooldown still paused at 0.
+    FrameInput input{};
+    input.deltaSeconds = 0.5f;
+    for (int i = 0; i < 19; ++i) {
+      cmds.clear();
+      ctrl.Tick(input, cmds);
+      EXPECT(ctrl.IsActive());
+      EXPECT(cmds.empty());
+    }
+    EXPECT(NearlyEqual(ctrl.GetRemainingDuration(), 0.5f));
+    EXPECT(NearlyEqual(ctrl.GetRemainingCooldown(), 0.0f));
+
+    // Final 0.5s -> expires at 10.0s, emits DisableStealth(TimerExpired), starts 8.0s cooldown.
+    cmds.clear();
+    ctrl.Tick(input, cmds);
+    EXPECT(!ctrl.IsActive());
+    EXPECT(ctrl.GetLastBreakReason() == BreakReason::TimerExpired);
+    EXPECT(cmds.size() == 1 && cmds[0].type == CommandType::DisableStealth);
+    EXPECT(cmds[0].breakReason == BreakReason::TimerExpired);
+    EXPECT(NearlyEqual(ctrl.GetRemainingCooldown(), 8.0f));
+
+    // Cannot start during cooldown.
+    cmds.clear();
+    EXPECT(ctrl.ToggleHotkey(cmds) == StartResult::OnCooldown);
+    EXPECT(cmds.empty());
+
+    // Tick 8.0s cooldown -> ready again.
+    for (int i = 0; i < 16; ++i) {
+      ctrl.Tick(input, cmds);
+    }
+    EXPECT(NearlyEqual(ctrl.GetRemainingCooldown(), 0.0f));
+
+    // Toggle start, then toggle early cancel at 3.0s -> ManualToggle + 8.0s cooldown.
+    cmds.clear();
+    EXPECT(ctrl.ToggleHotkey(cmds) == StartResult::Accepted);
+    for (int i = 0; i < 6; ++i) {
+      ctrl.Tick(input, cmds);
+    }
+    cmds.clear();
+    EXPECT(ctrl.ToggleHotkey(cmds) == StartResult::Accepted);
+    EXPECT(!ctrl.IsActive());
+    EXPECT(ctrl.GetLastBreakReason() == BreakReason::ManualToggle);
+    EXPECT(NearlyEqual(ctrl.GetRemainingCooldown(), 8.0f));
+
+    // PauseCooldownWhileActive = false -> cooldown ticks while active.
+    cfg.pauseCooldownWhileActive = false;
+    OpenStealthController ctrl2(cfg);
+    cmds.clear();
+    EXPECT(ctrl2.ToggleHotkey(cmds) == StartResult::Accepted);
+    EXPECT(NearlyEqual(ctrl2.GetRemainingCooldown(), 8.0f));
+    for (int i = 0; i < 6; ++i) {
+      ctrl2.Tick(input, cmds);
+    }
+    EXPECT(NearlyEqual(ctrl2.GetRemainingCooldown(), 5.0f));
+
+    // Unlimited mode via API (useDefaultDuration = false, durationSeconds = 0.0f)
+    cmds.clear();
+    StartRequest unlim{};
+    unlim.useDefaultDuration = false;
+    unlim.durationSeconds    = 0.0f;
+    unlim.ignoreCooldown     = true;
+    ctrl2.Stop(BreakReason::ManualToggle, cmds);
+    cmds.clear();
+    EXPECT(ctrl2.TryStart(unlim, cmds) == StartResult::Accepted);
+    EXPECT(ctrl2.IsUnlimited());
+    for (int i = 0; i < 40; ++i) {
+      cmds.clear();
+      ctrl2.Tick(input, cmds);
+      EXPECT(ctrl2.IsActive());
+    }
+  }
+
+  // BDD #3: Sprint does not break by default; spell cast & flag-controlled early breaks work.
+  void TestSprintAndEarlyBreakFlags()
+  {
+    using namespace SITD::Domain;
+
+    OpenStealthConfig cfg{};
+    cfg.breakOnSprint      = false;
+    cfg.breakOnSpellCast   = true;
+    cfg.breakOnActivate    = false;
+    cfg.breakOnDamageTaken = false;
+
+    OpenStealthController ctrl(cfg);
+    std::vector<Command>  cmds;
+    EXPECT(ctrl.ToggleHotkey(cmds) == StartResult::Accepted);
+
+    FrameInput input{};
+    input.deltaSeconds      = 0.25f;
+    input.isPlayerSprinting = true;
+    cmds.clear();
+    ctrl.Tick(input, cmds);
+    EXPECT(ctrl.IsActive());  // Sprint does NOT break!
+
+    // Activate & DamageTaken ignored when flags are false.
+    ctrl.OnActivateObject(cmds);
+    ctrl.OnDamageTaken(cmds);
+    EXPECT(ctrl.IsActive());
+
+    // Spell cast breaks when BreakOnSpellCast = true and clears ambush.
+    ctrl.OnSpellCast(cmds);
+    EXPECT(!ctrl.IsActive());
+    EXPECT(ctrl.GetLastBreakReason() == BreakReason::SpellCast);
+    EXPECT(!ctrl.IsAmbushWindowOpen());
+
+    // Enabling BreakOnSprint / BreakOnActivate / BreakOnDamageTaken makes each break.
+    cfg.breakOnSprint      = true;
+    cfg.breakOnActivate    = true;
+    cfg.breakOnDamageTaken = true;
+    cfg.cooldown           = 0.0f;
+    ctrl.SetConfig(cfg);
+
+    cmds.clear();
+    EXPECT(ctrl.ToggleHotkey(cmds) == StartResult::Accepted);
+    ctrl.Tick(input, cmds);
+    EXPECT(!ctrl.IsActive());
+    EXPECT(ctrl.GetLastBreakReason() == BreakReason::Sprint);
+
+    cmds.clear();
+    EXPECT(ctrl.ToggleHotkey(cmds) == StartResult::Accepted);
+    ctrl.OnActivateObject(cmds);
+    EXPECT(!ctrl.IsActive());
+    EXPECT(ctrl.GetLastBreakReason() == BreakReason::Activate);
+
+    cmds.clear();
+    EXPECT(ctrl.ToggleHotkey(cmds) == StartResult::Accepted);
+    ctrl.OnDamageTaken(cmds);
+    EXPECT(!ctrl.IsActive());
+    EXPECT(ctrl.GetLastBreakReason() == BreakReason::DamageTaken);
+  }
+
+  // BDD #4: Cone growth, frozen yaw decay on LOS/range loss, CombatGroup HighAlert vs neutral NPC reveal, close activation.
+  void TestConeGrowthDecayFreezeAndDetection()
+  {
+    using namespace SITD::Domain;
+
+    OpenStealthConfig cfg{};
+    cfg.cooldown             = 0.0f;
+    cfg.baseFillSpeed        = 1.0f;
+    cfg.decaySpeed           = 2.0f;
+    cfg.highAlertDuration    = 7.0f;
+    cfg.closeActivationRatio = 0.0f;  // test normal cone growth first
+
+    OpenStealthController ctrl(cfg);
+    std::vector<Command>  cmds;
+    EXPECT(ctrl.ToggleHotkey(cmds) == StartResult::Accepted);
+
+    // Enemy 101 at (0, 200) facing South toward player at (0, 0), CombatGroup 42.
+    // Enemy 102 is ally in CombatGroup 42 far away; Enemy 103 is in CombatGroup 99.
+    std::vector<EnemySample> enemies{
+      EnemySample{101u, 42u, {0.0f, 200.0f, 0.0f}, std::numbers::pi_v<float>, 10.0f, true, true},
+      EnemySample{102u, 42u, {1000.0f, 0.0f, 0.0f}, 0.0f, 10.0f, false, true},
+      EnemySample{103u, 99u, {1200.0f, 0.0f, 0.0f}, 0.0f, 10.0f, false, true},
+    };
+
+    FrameInput input{};
+    input.deltaSeconds   = 0.25f;
+    input.playerPosition = {0.0f, 0.0f, 0.0f};
+    input.playerSneak    = 15.0f;
+    input.enemies        = enemies;
+
+    cmds.clear();
+    ctrl.Tick(input, cmds);
+    const float progressAfterGrow = ctrl.GetEnemyConeProgress(101u);
+    EXPECT(ctrl.IsActive());
+    EXPECT(progressAfterGrow > 0.2f && progressAfterGrow < 0.9f);
+    EXPECT(!ctrl.GetRenderFrame().enemies.empty());
+    const float yawWhenGrowing = ctrl.GetRenderFrame().enemies[0].coneYawRad;
+
+    // Lose LOS and move player sideways -> coneYaw must FREEZE and coneProgress must decay without breaking stealth.
+    enemies[0].hasLOS    = false;
+    input.playerPosition = {300.0f, 200.0f, 0.0f};
+    input.deltaSeconds   = 0.1f;
+    ctrl.Tick(input, cmds);
+    EXPECT(ctrl.IsActive());
+    EXPECT(ctrl.GetEnemyConeProgress(101u) < progressAfterGrow);
+    EXPECT(NearlyEqual(ctrl.GetRenderFrame().enemies[0].coneYawRad, yawWhenGrowing));
+
+    // Decay to 0.0
+    input.deltaSeconds = 0.5f;
+    ctrl.Tick(input, cmds);
+    EXPECT(NearlyEqual(ctrl.GetEnemyConeProgress(101u), 0.0f));
+
+    // Re-enter with LOS until full detection (coneProgress >= 1.0)
+    enemies[0].hasLOS    = true;
+    input.playerPosition = {0.0f, 50.0f, 0.0f};
+    input.deltaSeconds   = 0.2f;
+    cmds.clear();
+    for (int i = 0; i < 10 && ctrl.IsActive(); ++i) {
+      ctrl.Tick(input, cmds);
+    }
+    EXPECT(!ctrl.IsActive());
+    EXPECT(ctrl.GetLastBreakReason() == BreakReason::DetectedByCone);
+
+    bool foundReveal  = false;
+    bool foundDisable = false;
+    for (const auto& c : cmds) {
+      if (c.type == CommandType::RevealToEnemy) {
+        foundReveal = true;
+        EXPECT(c.detectorFormId == 101u);
+        EXPECT(c.combatGroupId == 42u);
+        EXPECT(c.isHostileOrInCombat);
+      }
+      if (c.type == CommandType::DisableStealth) {
+        foundDisable = true;
+        EXPECT(c.breakReason == BreakReason::DetectedByCone);
+      }
+    }
+    EXPECT(foundReveal);
+    EXPECT(foundDisable);
+
+    // HighAlert applied to detector (101) AND CombatGroup ally (102), NOT unrelated enemy (103).
+    EXPECT(ctrl.IsEnemyHighAlert(101u));
+    EXPECT(ctrl.IsEnemyHighAlert(102u));
+    EXPECT(!ctrl.IsEnemyHighAlert(103u));
+
+    // HighAlert ticks down while inactive and expires after HighAlertDuration (7.0s).
+    input.deltaSeconds = 1.0f;
+    for (int i = 0; i < 7; ++i) {
+      ctrl.Tick(input, cmds);
+    }
+    EXPECT(!ctrl.IsEnemyHighAlert(101u));
+    EXPECT(!ctrl.IsEnemyHighAlert(102u));
+
+    // Neutral NPC outside combat -> RevealToEnemy carries isHostileOrInCombat = false (detectLevel = 100 without aggro).
+    std::vector<EnemySample> neutral{
+      EnemySample{201u, 0u, {0.0f, 100.0f, 0.0f}, std::numbers::pi_v<float>, 10.0f, true, false},
+    };
+    input.playerPosition = {0.0f, 0.0f, 0.0f};
+    input.enemies        = neutral;
+    input.deltaSeconds   = 0.25f;
+    cmds.clear();
+    EXPECT(ctrl.ToggleHotkey(cmds) == StartResult::Accepted);
+    cmds.clear();
+    for (int i = 0; i < 10 && ctrl.IsActive(); ++i) {
+      ctrl.Tick(input, cmds);
+    }
+    EXPECT(!ctrl.IsActive());
+    bool neutralRevealOk = false;
+    for (const auto& c : cmds) {
+      if (c.type == CommandType::RevealToEnemy && c.detectorFormId == 201u && !c.isHostileOrInCombat) {
+        neutralRevealOk = true;
+      }
+    }
+    EXPECT(neutralRevealOk);
+
+    // Close-activation HighAlert test.
+    cfg.closeActivationRatio = 1.0f;
+    ctrl.SetConfig(cfg);
+    cmds.clear();
+    ctrl.Reset(cmds);
+    cmds.clear();
+    EXPECT(ctrl.ToggleHotkey(cmds) == StartResult::Accepted);
+    input.deltaSeconds = 0.05f;
+    ctrl.Tick(input, cmds);
+    EXPECT(ctrl.IsEnemyHighAlert(201u));
+  }
+
+  // BDD #5: Dagger AmbushWindow (single-use) vs non-dagger break, plus Shadow Dash command planning.
+  void TestDaggerAmbushAndShadowDash()
+  {
+    using namespace SITD::Domain;
+
+    OpenStealthConfig cfg{};
+    cfg.cooldown               = 0.0f;
+    cfg.ambushWindow           = 0.45f;
+    cfg.requireDagger          = true;
+    cfg.breakOnNonDaggerAttack = true;
+    cfg.enableShadowDash       = true;
+    cfg.shadowDashMaxDistance  = 450.0f;
+    cfg.shadowDashStopOffset   = 90.0f;
+    cfg.shadowDashBehindTarget = true;
+
+    OpenStealthController ctrl(cfg);
+    std::vector<Command>  cmds;
+
+    // 1. Dagger attack with valid crosshair target in range & LOS -> ExecuteShadowDash + AmbushWindow open.
+    EXPECT(ctrl.ToggleHotkey(cmds) == StartResult::Accepted);
+    AttackIntent daggerAttack{};
+    daggerAttack.weapon             = WeaponKind::Dagger;
+    daggerAttack.playerPosition     = {0.0f, 0.0f, 0.0f};
+    daggerAttack.hasCrosshairTarget = true;
+    daggerAttack.crosshairTarget    = CrosshairTargetSample{
+      .actorFormId   = 301u,
+      .position      = {0.0f, 300.0f, 0.0f},
+      .facingYawRad  = 0.0f,  // target facing North (+Y), behind is South (0, 210, 0)
+      .hasLOS        = true,
+      .isValidTarget = true,
+    };
+
+    cmds.clear();
+    EXPECT(ctrl.OnPlayerAttack(daggerAttack, cmds));
+    EXPECT(!ctrl.IsActive());
+    EXPECT(ctrl.GetLastBreakReason() == BreakReason::DaggerAttack);
+    EXPECT(ctrl.IsAmbushWindowOpen());
+
+    bool foundDash = false;
+    for (const auto& c : cmds) {
+      if (c.type == CommandType::ExecuteShadowDash) {
+        foundDash = true;
+        EXPECT(c.dashTargetFormId == 301u);
+        EXPECT(c.dashPlan.shouldDash);
+        EXPECT(NearlyEqual(c.dashPlan.primaryDestination.x, 0.0f));
+        EXPECT(NearlyEqual(c.dashPlan.primaryDestination.y, 210.0f));
+        EXPECT(NearlyEqual(c.dashPlan.facingYawToTargetRad, 0.0f));
+      }
+    }
+    EXPECT(foundDash);
+
+    // Hit lands 0.25s later (inside 0.45s AmbushWindow) -> 1st hit consumes Ambush, 2nd hit does NOT.
+    FrameInput tick{};
+    tick.deltaSeconds = 0.25f;
+    ctrl.Tick(tick, cmds);
+    EXPECT(ctrl.IsAmbushWindowOpen());
+    EXPECT(ctrl.TryConsumeAmbushHit(cmds));
+    EXPECT(!ctrl.IsAmbushWindowOpen());
+    EXPECT(!ctrl.TryConsumeAmbushHit(cmds));
+
+    // 2. AmbushWindow expires if no hit lands within 0.45s.
+    cmds.clear();
+    EXPECT(ctrl.ToggleHotkey(cmds) == StartResult::Accepted);
+    daggerAttack.hasCrosshairTarget = false;
+    EXPECT(ctrl.OnPlayerAttack(daggerAttack, cmds));
+    tick.deltaSeconds = 0.50f;
+    ctrl.Tick(tick, cmds);
+    EXPECT(!ctrl.IsAmbushWindowOpen());
+    EXPECT(!ctrl.TryConsumeAmbushHit(cmds));
+
+    // 3. Non-dagger attacks (sword, bow) break Shroud of Shadow WITHOUT Ambush when RequireDagger = true.
+    for (const WeaponKind w : {WeaponKind::OtherMelee, WeaponKind::BowOrCrossbow, WeaponKind::Unarmed, WeaponKind::ShieldBash}) {
+      cmds.clear();
+      EXPECT(ctrl.ToggleHotkey(cmds) == StartResult::Accepted);
+      AttackIntent nonDagger{};
+      nonDagger.weapon = w;
+      cmds.clear();
+      EXPECT(!ctrl.OnPlayerAttack(nonDagger, cmds));
+      EXPECT(!ctrl.IsActive());
+      EXPECT(ctrl.GetLastBreakReason() == BreakReason::NonDaggerAttack);
+      EXPECT(!ctrl.IsAmbushWindowOpen());
+      EXPECT(!ctrl.TryConsumeAmbushHit(cmds));
+    }
+
+    // 4. ShadowDash skipped when disabled / out of range / no LOS / already in melee range.
+    EXPECT(!ComputeShadowDashPlan({0.0f, 0.0f, 0.0f}, {0.0f, 600.0f, 0.0f}, 0.0f, true, cfg).shouldDash);
+    EXPECT(!ComputeShadowDashPlan({0.0f, 0.0f, 0.0f}, {0.0f, 300.0f, 0.0f}, 0.0f, false, cfg).shouldDash);
+    EXPECT(!ComputeShadowDashPlan({0.0f, 0.0f, 0.0f}, {0.0f, 60.0f, 0.0f}, 0.0f, true, cfg).shouldDash);
+    cfg.enableShadowDash = false;
+    EXPECT(!ComputeShadowDashPlan({0.0f, 0.0f, 0.0f}, {0.0f, 300.0f, 0.0f}, 0.0f, true, cfg).shouldDash);
+
+    // 5. RequireDagger = false allows OtherMelee (still excludes bow in v0.1).
+    cfg.requireDagger = false;
+    ctrl.SetConfig(cfg);
+    cmds.clear();
+    EXPECT(ctrl.ToggleHotkey(cmds) == StartResult::Accepted);
+    AttackIntent sword{};
+    sword.weapon = WeaponKind::OtherMelee;
+    EXPECT(ctrl.OnPlayerAttack(sword, cmds));
+    EXPECT(ctrl.IsAmbushWindowOpen());
+    EXPECT(ctrl.TryConsumeAmbushHit(cmds));
+  }
+
+  void TestLifecycleReset()
+  {
+    using namespace SITD::Domain;
+
+    OpenStealthConfig     cfg{};
+    OpenStealthController ctrl(cfg);
+    std::vector<Command>  cmds;
+
+    EXPECT(ctrl.ToggleHotkey(cmds) == StartResult::Accepted);
+    cmds.clear();
+    ctrl.Reset(cmds);
+    EXPECT(!ctrl.IsActive());
+    EXPECT(NearlyEqual(ctrl.GetRemainingDuration(), 0.0f));
+    EXPECT(NearlyEqual(ctrl.GetRemainingCooldown(), 0.0f));
+    EXPECT(!ctrl.IsAmbushWindowOpen());
+    EXPECT(cmds.size() == 1 && cmds[0].type == CommandType::DisableStealth);
+    EXPECT(cmds[0].breakReason == BreakReason::LifecycleReset);
+  }
 }  // namespace
 
 int main()
@@ -238,6 +726,13 @@ int main()
   TestDefaultConfigAndIniParsing();
   TestConfigSanitization();
   TestAbiDefaults();
+  TestDetectionRadiusFormulaAndClamps();
+  TestFacingAndConeFillRate();
+  TestSessionTimerToggleAndCooldown();
+  TestSprintAndEarlyBreakFlags();
+  TestConeGrowthDecayFreezeAndDetection();
+  TestDaggerAmbushAndShadowDash();
+  TestLifecycleReset();
 
   std::cout << "ShadowsInTheDarkness.Tests: " << g_passed << " assertions passed, " << g_failed << " failed\n";
   return g_failed == 0 ? 0 : 1;

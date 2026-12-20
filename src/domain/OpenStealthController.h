@@ -1,0 +1,193 @@
+#pragma once
+
+#include "domain/DetectionFormula.h"
+#include "domain/OpenStealthConfig.h"
+#include "domain/OpenStealthRenderData.h"
+
+#include <cstdint>
+#include <span>
+#include <unordered_map>
+#include <vector>
+
+namespace SITD::Domain
+{
+  enum class StartResult : std::uint8_t
+  {
+    Accepted      = 0,
+    AlreadyActive = 1,
+    OnCooldown    = 2
+  };
+
+  enum class BreakReason : std::uint8_t
+  {
+    None            = 0,
+    ManualToggle    = 1,
+    TimerExpired    = 2,
+    DetectedByCone  = 3,
+    DaggerAttack    = 4,
+    NonDaggerAttack = 5,
+    SpellCast       = 6,
+    Sprint          = 7,
+    Activate        = 8,
+    DamageTaken     = 9,
+    LifecycleReset  = 10
+  };
+
+  enum class WeaponKind : std::uint8_t
+  {
+    Dagger        = 0,
+    OtherMelee    = 1,
+    BowOrCrossbow = 2,
+    Unarmed       = 3,
+    StaffOrSpell  = 4,
+    ShieldBash    = 5
+  };
+
+  enum class CommandType : std::uint8_t
+  {
+    EnableStealth     = 0,
+    DisableStealth    = 1,
+    RevealToEnemy     = 2,
+    ExecuteShadowDash = 3
+  };
+
+  struct Command
+  {
+    CommandType type{CommandType::DisableStealth};
+
+    // EnableStealth payload
+    float speedBonus{0.0f};
+    float playerStealthAlpha{0.55f};
+    bool  shadowEffectShader{true};
+    bool  isUnlimited{false};
+    float durationSeconds{0.0f};
+
+    // DisableStealth payload
+    BreakReason breakReason{BreakReason::None};
+
+    // RevealToEnemy payload
+    std::uint32_t detectorFormId{0};
+    std::uint32_t combatGroupId{0};
+    bool          isHostileOrInCombat{false};
+    Vec3          revealPosition{};
+
+    // ExecuteShadowDash payload
+    std::uint32_t dashTargetFormId{0};
+    Vec3          dashTargetPosition{};
+    ShadowDashPlan dashPlan{};
+  };
+
+  struct StartRequest
+  {
+    bool  useDefaultDuration{true};
+    float durationSeconds{0.0f};
+    bool  ignoreCooldown{false};
+  };
+
+  struct EnemySample
+  {
+    std::uint32_t actorFormId{0};
+    std::uint32_t combatGroupId{0};
+    Vec3          position{};
+    float         facingYawRad{0.0f};
+    float         level{1.0f};
+    bool          hasLOS{false};
+    bool          isHostileOrInCombat{false};
+  };
+
+  struct FrameInput
+  {
+    float                        deltaSeconds{0.0f};
+    Vec3                         playerPosition{};
+    float                        playerYawRad{0.0f};
+    float                        playerSneak{15.0f};
+    bool                         isPlayerSprinting{false};
+    std::span<const EnemySample> enemies{};
+  };
+
+  struct CrosshairTargetSample
+  {
+    std::uint32_t actorFormId{0};
+    Vec3          position{};
+    float         facingYawRad{0.0f};
+    bool          hasLOS{false};
+    bool          isValidTarget{false};
+  };
+
+  struct AttackIntent
+  {
+    WeaponKind            weapon{WeaponKind::Dagger};
+    Vec3                  playerPosition{};
+    bool                  hasCrosshairTarget{false};
+    CrosshairTargetSample crosshairTarget{};
+  };
+
+  class OpenStealthController
+  {
+  public:
+    explicit OpenStealthController(OpenStealthConfig config = {});
+
+    void SetConfig(OpenStealthConfig config) noexcept;
+    [[nodiscard]] const OpenStealthConfig& GetConfig() const noexcept { return config_; }
+
+    StartResult TryStart(const StartRequest& request, std::vector<Command>& outCommands);
+    StartResult ToggleHotkey(std::vector<Command>& outCommands);
+    void        Stop(BreakReason reason, std::vector<Command>& outCommands);
+    void        Reset(std::vector<Command>& outCommands);
+
+    void Tick(const FrameInput& input, std::vector<Command>& outCommands);
+
+    // Returns true if the attack qualified for Ambush and opened AmbushWindow.
+    bool OnPlayerAttack(const AttackIntent& intent, std::vector<Command>& outCommands);
+    // Consumes the single-use Ambush charge if active or within AmbushWindow.
+    bool TryConsumeAmbushHit(std::vector<Command>& outCommands);
+
+    void OnSpellCast(std::vector<Command>& outCommands);
+    void OnActivateObject(std::vector<Command>& outCommands);
+    void OnDamageTaken(std::vector<Command>& outCommands);
+
+    [[nodiscard]] bool        IsActive() const noexcept { return active_; }
+    [[nodiscard]] bool        IsUnlimited() const noexcept { return unlimited_; }
+    [[nodiscard]] float       GetRemainingDuration() const noexcept { return remainingDuration_; }
+    [[nodiscard]] float       GetRemainingCooldown() const noexcept { return remainingCooldown_; }
+    [[nodiscard]] float       GetMaxThreatProgress() const noexcept { return maxThreatProgress_; }
+    [[nodiscard]] bool        IsAmbushWindowOpen() const noexcept { return ambushAvailable_ && (active_ || ambushWindowRemaining_ > 0.0f); }
+    [[nodiscard]] float       GetAmbushWindowRemaining() const noexcept { return ambushWindowRemaining_; }
+    [[nodiscard]] BreakReason GetLastBreakReason() const noexcept { return lastBreakReason_; }
+    [[nodiscard]] bool        IsEnemyHighAlert(std::uint32_t actorFormId) const noexcept;
+    [[nodiscard]] float       GetEnemyHighAlertRemaining(std::uint32_t actorFormId) const noexcept;
+    [[nodiscard]] float       GetEnemyConeProgress(std::uint32_t actorFormId) const noexcept;
+
+    [[nodiscard]] const OpenStealthRenderFrame& GetRenderFrame() const noexcept { return renderFrame_; }
+
+  private:
+    struct EnemyTrackState
+    {
+      float coneProgress{0.0f};
+      float coneYawRad{0.0f};
+      float highAlertRemaining{0.0f};
+      bool  seenThisTick{false};
+    };
+
+    void StopInternal(BreakReason reason, bool clearAmbush, bool triggerCooldown, std::vector<Command>& outCommands);
+    void SyncRenderFrameMetadata(Vec3 playerPos, float playerYawRad) noexcept;
+    void PruneInactiveTracks();
+
+    OpenStealthConfig config_{};
+
+    bool        active_{false};
+    bool        unlimited_{false};
+    bool        pendingCloseActivationCheck_{false};
+    float       remainingDuration_{0.0f};
+    float       maxDuration_{0.0f};
+    float       remainingCooldown_{0.0f};
+    float       maxCooldown_{0.0f};
+    float       maxThreatProgress_{0.0f};
+    bool        ambushAvailable_{false};
+    float       ambushWindowRemaining_{0.0f};
+    BreakReason lastBreakReason_{BreakReason::None};
+
+    std::unordered_map<std::uint32_t, EnemyTrackState> tracks_{};
+    OpenStealthRenderFrame                             renderFrame_{};
+  };
+}  // namespace SITD::Domain

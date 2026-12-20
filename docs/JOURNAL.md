@@ -39,3 +39,14 @@
 4. **Дорожная карта v0.2+:**
    - Вынесены в отдельные этапы: отдельные правила для **лука** (Этап 8), ресурс **«Очки тьмы»** (Этап 9), **бессмертные теневые фантомы** с опорой на `GhostTrails` (Этап 10).
    - Подтверждено наличие локального `SKSE Menu Framework` в MO2 для Этапа 3; v0.1 остаётся без ESP/ESL.
+
+---
+
+## 2026-12-20 — Этап 1.1: Реализация чистого доменного ядра `Shroud of Shadow`
+
+### Реализация и проверенные решения
+- Созданы модули чистого домена (`src/domain/`, 0 зависимостей от Skyrim/SKSE/WinAPI):
+  - `OpenStealthRenderData.h` — POD-снимки кадра (`EnemyRenderTrack`, `OpenStealthRenderFrame`).
+  - `DetectionFormula.h/.cpp` — формулы `visualRadius` / `effectiveRadius` (ровный визуальный круг + логический `BackRadiusMult`), порог `EnemyLevel >= PlayerSneak + HighLevelThreshold`, `ComputeConeFillRate` с линейным `proximityFactor` и `ComputeShadowDashPlan` (предпочтение за спину + fallback перед целью).
+  - `OpenStealthController.h/.cpp` — полный конечный автомат: toggle `X`, конечный/безлимитный таймер, пауза КД (с живым сжатием `remainingCooldown_` в `SetConfig` при снижении КД в DebugMenu), рост/откат конуса с заморозкой `coneYaw`, `HighAlert` на `CombatGroup` vs нейтральный `RevealToEnemy(isHostileOrInCombat=false)`, близкая активация, флаговые срывы, `AmbushWindow` кинжалом (1 удар) и команда `ExecuteShadowDash`.
+- **Верификация:** `.\tools\Dev.ps1 check` — `4/4` инварианта, `/W4 /WX` 0 предупреждений, `ShadowsInTheDarkness.Tests` **311 assertions passed, 0 failed**.
