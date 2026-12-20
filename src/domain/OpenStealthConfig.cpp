@@ -1,0 +1,229 @@
+#include "domain/OpenStealthConfig.h"
+
+#include <algorithm>
+#include <cctype>
+#include <charconv>
+#include <cmath>
+#include <fstream>
+#include <sstream>
+
+namespace SITD::Domain
+{
+  namespace
+  {
+    std::string_view Trim(std::string_view sv) noexcept
+    {
+      while (!sv.empty() && std::isspace(static_cast<unsigned char>(sv.front()))) {
+        sv.remove_prefix(1);
+      }
+      while (!sv.empty() && std::isspace(static_cast<unsigned char>(sv.back()))) {
+        sv.remove_suffix(1);
+      }
+      return sv;
+    }
+
+    std::string ToLower(std::string_view sv)
+    {
+      std::string out;
+      out.reserve(sv.size());
+      for (const char ch : sv) {
+        out.push_back(static_cast<char>(std::tolower(static_cast<unsigned char>(ch))));
+      }
+      return out;
+    }
+
+    float ClampFinite(float value, float lo, float hi, float fallback) noexcept
+    {
+      if (!std::isfinite(value)) return fallback;
+      return std::clamp(value, lo, hi);
+    }
+
+    bool ParseBool(std::string_view value, bool fallback) noexcept
+    {
+      const auto lower = ToLower(Trim(value));
+      if (lower == "1" || lower == "true" || lower == "yes" || lower == "on") return true;
+      if (lower == "0" || lower == "false" || lower == "no" || lower == "off") return false;
+      return fallback;
+    }
+
+    float ParseFloat(std::string_view value, float fallback) noexcept
+    {
+      const auto trimmed = Trim(value);
+      if (trimmed.empty()) return fallback;
+      float parsed = fallback;
+      const auto [ptr, ec] = std::from_chars(trimmed.data(), trimmed.data() + trimmed.size(), parsed);
+      if (ec != std::errc{} || ptr != trimmed.data() + trimmed.size() || !std::isfinite(parsed)) {
+        return fallback;
+      }
+      return parsed;
+    }
+
+    std::uint32_t ParseUInt(std::string_view value, std::uint32_t fallback) noexcept
+    {
+      auto trimmed = Trim(value);
+      if (trimmed.empty()) return fallback;
+      int base = 10;
+      if (trimmed.size() > 2 && trimmed[0] == '0' && (trimmed[1] == 'x' || trimmed[1] == 'X')) {
+        trimmed.remove_prefix(2);
+        base = 16;
+      }
+      std::uint32_t parsed = fallback;
+      const auto [ptr, ec] = std::from_chars(trimmed.data(), trimmed.data() + trimmed.size(), parsed, base);
+      if (ec != std::errc{} || ptr != trimmed.data() + trimmed.size()) {
+        return fallback;
+      }
+      return parsed;
+    }
+
+    std::array<float, 4> ParseRGBA(std::string_view value, const std::array<float, 4>& fallback) noexcept
+    {
+      std::array<float, 4> out = fallback;
+      std::size_t          idx = 0;
+      while (!value.empty() && idx < 4) {
+        const auto pos   = value.find(',');
+        const auto token = (pos == std::string_view::npos) ? value : value.substr(0, pos);
+        out[idx]         = ClampFinite(ParseFloat(token, fallback[idx]), 0.0f, 1.0f, fallback[idx]);
+        ++idx;
+        if (pos == std::string_view::npos) break;
+        value.remove_prefix(pos + 1);
+      }
+      return (idx == 4) ? out : fallback;
+    }
+  }  // namespace
+
+  void SanitizeConfig(OpenStealthConfig& config) noexcept
+  {
+    config.duration               = ClampFinite(config.duration, 0.5f, 3600.0f, 10.0f);
+    config.cooldown               = ClampFinite(config.cooldown, 0.0f, 300.0f, 8.0f);
+    config.ambushWindow           = ClampFinite(config.ambushWindow, 0.05f, 2.0f, 0.45f);
+    config.projectileAmbushWindow = ClampFinite(config.projectileAmbushWindow, 0.2f, 10.0f, 3.0f);
+    config.highAlertDuration      = ClampFinite(config.highAlertDuration, 0.0f, 60.0f, 7.0f);
+
+    config.minRadius            = ClampFinite(config.minRadius, 50.0f, 2000.0f, 180.0f);
+    config.maxRadius            = ClampFinite(config.maxRadius, config.minRadius, 3000.0f, 700.0f);
+    config.baseRadius           = ClampFinite(config.baseRadius, 50.0f, 3000.0f, 420.0f);
+    config.sneakWeight          = ClampFinite(config.sneakWeight, 0.0f, 50.0f, 3.0f);
+    config.levelWeight          = ClampFinite(config.levelWeight, 0.0f, 50.0f, 6.0f);
+    config.backRadiusMult       = ClampFinite(config.backRadiusMult, 0.25f, 1.0f, 0.72f);
+    config.bossRadiusMult       = ClampFinite(config.bossRadiusMult, 1.0f, 2.5f, 1.25f);
+    config.highAlertRadiusMult  = ClampFinite(config.highAlertRadiusMult, 1.0f, 2.5f, 1.30f);
+    config.hardMaxMultiplier    = ClampFinite(config.hardMaxMultiplier, 1.0f, 3.0f, 1.50f);
+    config.closeActivationRatio = ClampFinite(config.closeActivationRatio, 0.0f, 2.0f, 1.0f);
+    config.scanRadius           = ClampFinite(config.scanRadius, 500.0f, 6000.0f, 2600.0f);
+
+    config.coneHalfAngleDeg    = ClampFinite(config.coneHalfAngleDeg, 5.0f, 60.0f, 22.0f);
+    config.baseFillSpeed       = ClampFinite(config.baseFillSpeed, 0.1f, 5.0f, 0.85f);
+    config.decaySpeed          = ClampFinite(config.decaySpeed, 0.1f, 5.0f, 1.40f);
+    config.highAlertSpeedMult  = ClampFinite(config.highAlertSpeedMult, 1.0f, 4.0f, 1.75f);
+    config.backSpeedMult       = ClampFinite(config.backSpeedMult, 0.2f, 1.0f, 0.70f);
+    config.sneakSlowdownFactor = ClampFinite(config.sneakSlowdownFactor, 0.0f, 0.75f, 0.45f);
+
+    config.circleSegments     = std::clamp(config.circleSegments, 16u, 96u);
+    config.groundSamplePoints = std::clamp(config.groundSamplePoints, 0u, 24u);
+
+    for (auto& c : config.circleColorRGBA) c = ClampFinite(c, 0.0f, 1.0f, 0.5f);
+    for (auto& c : config.highAlertCircleColorRGBA) c = ClampFinite(c, 0.0f, 1.0f, 0.5f);
+    for (auto& c : config.coneColorRGBA) c = ClampFinite(c, 0.0f, 1.0f, 0.5f);
+
+    const auto lvl = ToLower(config.logLevel);
+    if (lvl == "debug" || lvl == "info" || lvl == "warn" || lvl == "error") {
+      config.logLevel = lvl;
+    } else {
+      config.logLevel = "info";
+    }
+  }
+
+  OpenStealthConfig ParseIniConfig(std::string_view iniText)
+  {
+    OpenStealthConfig cfg{};
+    std::string       section;
+
+    std::size_t start = 0;
+    while (start <= iniText.size()) {
+      const auto end  = iniText.find('\n', start);
+      auto       line = (end == std::string_view::npos) ? iniText.substr(start) : iniText.substr(start, end - start);
+      start           = (end == std::string_view::npos) ? iniText.size() + 1 : end + 1;
+
+      if (!line.empty() && line.back() == '\r') {
+        line.remove_suffix(1);
+      }
+      line = Trim(line);
+      if (line.empty() || line.front() == ';' || line.front() == '#') {
+        continue;
+      }
+      if (line.front() == '[' && line.back() == ']') {
+        section = ToLower(Trim(line.substr(1, line.size() - 2)));
+        continue;
+      }
+
+      const auto eq = line.find('=');
+      if (eq == std::string_view::npos) {
+        continue;
+      }
+      const auto key = ToLower(Trim(line.substr(0, eq)));
+      const auto val = Trim(line.substr(eq + 1));
+
+      if (section == "timings") {
+        if (key == "duration") cfg.duration = ParseFloat(val, cfg.duration);
+        else if (key == "cooldown") cfg.cooldown = ParseFloat(val, cfg.cooldown);
+        else if (key == "pausecooldownwhileactive") cfg.pauseCooldownWhileActive = ParseBool(val, cfg.pauseCooldownWhileActive);
+        else if (key == "ambushwindow") cfg.ambushWindow = ParseFloat(val, cfg.ambushWindow);
+        else if (key == "projectileambushwindow") cfg.projectileAmbushWindow = ParseFloat(val, cfg.projectileAmbushWindow);
+        else if (key == "highalertduration") cfg.highAlertDuration = ParseFloat(val, cfg.highAlertDuration);
+      } else if (section == "detectioncircle") {
+        if (key == "minradius") cfg.minRadius = ParseFloat(val, cfg.minRadius);
+        else if (key == "maxradius") cfg.maxRadius = ParseFloat(val, cfg.maxRadius);
+        else if (key == "baseradius") cfg.baseRadius = ParseFloat(val, cfg.baseRadius);
+        else if (key == "sneakweight") cfg.sneakWeight = ParseFloat(val, cfg.sneakWeight);
+        else if (key == "levelweight") cfg.levelWeight = ParseFloat(val, cfg.levelWeight);
+        else if (key == "backradiusmult") cfg.backRadiusMult = ParseFloat(val, cfg.backRadiusMult);
+        else if (key == "bossradiusmult") cfg.bossRadiusMult = ParseFloat(val, cfg.bossRadiusMult);
+        else if (key == "highalertradiusmult") cfg.highAlertRadiusMult = ParseFloat(val, cfg.highAlertRadiusMult);
+        else if (key == "hardmaxmultiplier") cfg.hardMaxMultiplier = ParseFloat(val, cfg.hardMaxMultiplier);
+        else if (key == "closeactivationratio") cfg.closeActivationRatio = ParseFloat(val, cfg.closeActivationRatio);
+        else if (key == "scanradius") cfg.scanRadius = ParseFloat(val, cfg.scanRadius);
+      } else if (section == "alertcone") {
+        if (key == "conehalfangledeg") cfg.coneHalfAngleDeg = ParseFloat(val, cfg.coneHalfAngleDeg);
+        else if (key == "basefillspeed") cfg.baseFillSpeed = ParseFloat(val, cfg.baseFillSpeed);
+        else if (key == "decayspeed") cfg.decaySpeed = ParseFloat(val, cfg.decaySpeed);
+        else if (key == "highalertspeedmult") cfg.highAlertSpeedMult = ParseFloat(val, cfg.highAlertSpeedMult);
+        else if (key == "backspeedmult") cfg.backSpeedMult = ParseFloat(val, cfg.backSpeedMult);
+        else if (key == "sneakslowdownfactor") cfg.sneakSlowdownFactor = ParseFloat(val, cfg.sneakSlowdownFactor);
+      } else if (section == "ambush") {
+        if (key == "applysneakattack") cfg.applySneakAttack = ParseBool(val, cfg.applySneakAttack);
+        else if (key == "breakonsprint") cfg.breakOnSprint = ParseBool(val, cfg.breakOnSprint);
+        else if (key == "spawnphantomonenter") cfg.spawnPhantomOnEnter = ParseBool(val, cfg.spawnPhantomOnEnter);
+        else if (key == "ambushspell") cfg.ambushSpell = std::string(val);
+      } else if (section == "triggers") {
+        if (key == "hotkeyscancode") cfg.hotkeyScanCode = ParseUInt(val, cfg.hotkeyScanCode);
+      } else if (section == "visual") {
+        if (key == "enablerenderer") cfg.enableRenderer = ParseBool(val, cfg.enableRenderer);
+        else if (key == "enablevignette") cfg.enableVignette = ParseBool(val, cfg.enableVignette);
+        else if (key == "enableoffscreenindicators") cfg.enableOffscreenIndicators = ParseBool(val, cfg.enableOffscreenIndicators);
+        else if (key == "circlesegments") cfg.circleSegments = ParseUInt(val, cfg.circleSegments);
+        else if (key == "groundsamplepoints") cfg.groundSamplePoints = ParseUInt(val, cfg.groundSamplePoints);
+        else if (key == "circlecolorrgba") cfg.circleColorRGBA = ParseRGBA(val, cfg.circleColorRGBA);
+        else if (key == "highalertcirclecolorrgba") cfg.highAlertCircleColorRGBA = ParseRGBA(val, cfg.highAlertCircleColorRGBA);
+        else if (key == "conecolorrgba") cfg.coneColorRGBA = ParseRGBA(val, cfg.coneColorRGBA);
+      } else if (section == "general") {
+        if (key == "loglevel") cfg.logLevel = std::string(val);
+      }
+    }
+
+    SanitizeConfig(cfg);
+    return cfg;
+  }
+
+  OpenStealthConfig LoadConfigFromFile(const std::filesystem::path& path)
+  {
+    std::ifstream file(path);
+    if (!file.is_open()) {
+      OpenStealthConfig defaults{};
+      SanitizeConfig(defaults);
+      return defaults;
+    }
+    std::ostringstream buffer;
+    buffer << file.rdbuf();
+    return ParseIniConfig(buffer.str());
+  }
+}  // namespace SITD::Domain

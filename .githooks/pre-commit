@@ -1,0 +1,14 @@
+#!/bin/sh
+# Fast pre-commit guard for ShadowsInTheDarkness (~0.1s): catches domain/ABI/INI/encoding drift.
+set -e
+
+if command -v python >/dev/null 2>&1; then
+    PY=python
+elif [ -x "/c/Python315/python.exe" ]; then
+    PY="/c/Python315/python.exe"
+else
+    echo "ShadowsInTheDarkness pre-commit: python not found, skipping invariant check" >&2
+    exit 0
+fi
+
+"$PY" tools/VerifyInvariants.py

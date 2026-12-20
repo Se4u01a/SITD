@@ -1,0 +1,68 @@
+#pragma once
+
+#include <array>
+#include <cstdint>
+#include <filesystem>
+#include <string>
+#include <string_view>
+
+namespace SITD::Domain
+{
+  struct OpenStealthConfig
+  {
+    // [Timings]
+    float duration{10.0f};
+    float cooldown{8.0f};
+    bool  pauseCooldownWhileActive{true};
+    float ambushWindow{0.45f};
+    float projectileAmbushWindow{3.0f};
+    float highAlertDuration{7.0f};
+
+    // [DetectionCircle]
+    float minRadius{180.0f};
+    float maxRadius{700.0f};
+    float baseRadius{420.0f};
+    float sneakWeight{3.0f};
+    float levelWeight{6.0f};
+    float backRadiusMult{0.72f};
+    float bossRadiusMult{1.25f};
+    float highAlertRadiusMult{1.30f};
+    float hardMaxMultiplier{1.50f};
+    float closeActivationRatio{1.0f};
+    float scanRadius{2600.0f};
+
+    // [AlertCone]
+    float coneHalfAngleDeg{22.0f};
+    float baseFillSpeed{0.85f};
+    float decaySpeed{1.40f};
+    float highAlertSpeedMult{1.75f};
+    float backSpeedMult{0.70f};
+    float sneakSlowdownFactor{0.45f};
+
+    // [Ambush]
+    bool        applySneakAttack{true};
+    bool        breakOnSprint{false};
+    bool        spawnPhantomOnEnter{false};
+    std::string ambushSpell{};
+
+    // [Triggers]
+    std::uint32_t hotkeyScanCode{46};  // 0x2E = 'C'
+
+    // [Visual]
+    bool                 enableRenderer{true};
+    bool                 enableVignette{true};
+    bool                 enableOffscreenIndicators{true};
+    std::uint32_t        circleSegments{40};
+    std::uint32_t        groundSamplePoints{12};
+    std::array<float, 4> circleColorRGBA{0.85f, 0.92f, 1.0f, 0.45f};
+    std::array<float, 4> highAlertCircleColorRGBA{1.0f, 0.58f, 0.18f, 0.68f};
+    std::array<float, 4> coneColorRGBA{1.0f, 0.16f, 0.16f, 0.52f};
+
+    // [General]
+    std::string logLevel{"info"};
+  };
+
+  void              SanitizeConfig(OpenStealthConfig& config) noexcept;
+  OpenStealthConfig ParseIniConfig(std::string_view iniText);
+  OpenStealthConfig LoadConfigFromFile(const std::filesystem::path& path);
+}  // namespace SITD::Domain

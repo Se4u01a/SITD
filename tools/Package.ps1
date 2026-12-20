@@ -1,0 +1,57 @@
+param(
+    [string]$Mode = "releasedbg",
+    [string]$Tag = ""
+)
+
+$ErrorActionPreference = "Stop"
+
+$repoRoot = Split-Path -Parent $PSScriptRoot
+if ([string]::IsNullOrWhiteSpace($Tag)) {
+    $xmakeText = Get-Content -LiteralPath (Join-Path $repoRoot "xmake.lua") -Raw
+    if ($xmakeText -match 'set_version\("([^"]+)"\)') {
+        $Tag = $Matches[1]
+    } else {
+        $Tag = "0.1.0"
+    }
+}
+
+$dllSource = Join-Path $repoRoot "build\windows\x64\$Mode\ShadowsInTheDarkness.dll"
+$pdbSource = Join-Path $repoRoot "build\windows\x64\$Mode\ShadowsInTheDarkness.pdb"
+$iniSource = Join-Path $repoRoot "config\ShadowsInTheDarkness.ini"
+
+if (-not (Test-Path -LiteralPath $dllSource)) {
+    throw "ShadowsInTheDarkness.dll not found at '$dllSource'. Build with '.\tools\Dev.ps1 build' first."
+}
+
+$distRoot  = Join-Path $repoRoot "dist"
+$stageRoot = Join-Path $distRoot "ShadowsInTheDarkness-$Tag"
+$zipPath   = Join-Path $distRoot "ShadowsInTheDarkness-$Tag.zip"
+
+if (Test-Path -LiteralPath $stageRoot) {
+    Remove-Item -LiteralPath $stageRoot -Recurse -Force
+}
+if (Test-Path -LiteralPath $zipPath) {
+    Remove-Item -LiteralPath $zipPath -Force
+}
+
+$pluginsDir = Join-Path $stageRoot "SKSE\Plugins"
+$sdkDir     = Join-Path $stageRoot "SDK\include"
+$docsDir    = Join-Path $stageRoot "Docs"
+
+foreach ($dir in @($stageRoot, $pluginsDir, $sdkDir, $docsDir)) {
+    [System.IO.Directory]::CreateDirectory($dir) | Out-Null
+}
+
+Copy-Item -LiteralPath $dllSource -Destination (Join-Path $pluginsDir "ShadowsInTheDarkness.dll") -Force
+if (Test-Path -LiteralPath $pdbSource) {
+    Copy-Item -LiteralPath $pdbSource -Destination (Join-Path $pluginsDir "ShadowsInTheDarkness.pdb") -Force
+}
+Copy-Item -LiteralPath $iniSource -Destination (Join-Path $pluginsDir "ShadowsInTheDarkness.ini") -Force
+Copy-Item -LiteralPath (Join-Path $repoRoot "include\ShadowsInTheDarknessAPI.h") -Destination (Join-Path $sdkDir "ShadowsInTheDarknessAPI.h") -Force
+Copy-Item -LiteralPath (Join-Path $repoRoot "include\SOF9API.h") -Destination (Join-Path $sdkDir "SOF9API.h") -Force
+Copy-Item -LiteralPath (Join-Path $repoRoot "README.md") -Destination (Join-Path $docsDir "README.md") -Force
+Copy-Item -LiteralPath (Join-Path $repoRoot "docs\SPEC.md") -Destination (Join-Path $docsDir "SPEC.md") -Force
+Copy-Item -LiteralPath (Join-Path $repoRoot "docs\ARCHITECTURE.md") -Destination (Join-Path $docsDir "ARCHITECTURE.md") -Force
+
+Compress-Archive -LiteralPath $stageRoot -DestinationPath $zipPath -Force
+Write-Host "Packaged ShadowsInTheDarkness-$Tag -> $zipPath"
