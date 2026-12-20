@@ -50,7 +50,7 @@ namespace SITD::Domain
     {
       const auto trimmed = Trim(value);
       if (trimmed.empty()) return fallback;
-      float parsed = fallback;
+      float      parsed    = fallback;
       const auto [ptr, ec] = std::from_chars(trimmed.data(), trimmed.data() + trimmed.size(), parsed);
       if (ec != std::errc{} || ptr != trimmed.data() + trimmed.size() || !std::isfinite(parsed)) {
         return fallback;
@@ -67,8 +67,8 @@ namespace SITD::Domain
         trimmed.remove_prefix(2);
         base = 16;
       }
-      std::uint32_t parsed = fallback;
-      const auto [ptr, ec] = std::from_chars(trimmed.data(), trimmed.data() + trimmed.size(), parsed, base);
+      std::uint32_t parsed    = fallback;
+      const auto    [ptr, ec] = std::from_chars(trimmed.data(), trimmed.data() + trimmed.size(), parsed, base);
       if (ec != std::errc{} || ptr != trimmed.data() + trimmed.size()) {
         return fallback;
       }
@@ -93,11 +93,13 @@ namespace SITD::Domain
 
   void SanitizeConfig(OpenStealthConfig& config) noexcept
   {
-    config.duration               = ClampFinite(config.duration, 0.5f, 3600.0f, 10.0f);
-    config.cooldown               = ClampFinite(config.cooldown, 0.0f, 300.0f, 8.0f);
-    config.ambushWindow           = ClampFinite(config.ambushWindow, 0.05f, 2.0f, 0.45f);
-    config.projectileAmbushWindow = ClampFinite(config.projectileAmbushWindow, 0.2f, 10.0f, 3.0f);
-    config.highAlertDuration      = ClampFinite(config.highAlertDuration, 0.0f, 60.0f, 7.0f);
+    config.duration          = ClampFinite(config.duration, 0.5f, 3600.0f, 10.0f);
+    config.cooldown          = ClampFinite(config.cooldown, 0.0f, 300.0f, 8.0f);
+    config.ambushWindow      = ClampFinite(config.ambushWindow, 0.05f, 2.0f, 0.45f);
+    config.highAlertDuration = ClampFinite(config.highAlertDuration, 0.0f, 60.0f, 7.0f);
+
+    config.speedBonus         = ClampFinite(config.speedBonus, 0.0f, 200.0f, 25.0f);
+    config.playerStealthAlpha = ClampFinite(config.playerStealthAlpha, 0.05f, 1.0f, 0.55f);
 
     config.minRadius            = ClampFinite(config.minRadius, 50.0f, 2000.0f, 180.0f);
     config.maxRadius            = ClampFinite(config.maxRadius, config.minRadius, 3000.0f, 700.0f);
@@ -105,7 +107,8 @@ namespace SITD::Domain
     config.sneakWeight          = ClampFinite(config.sneakWeight, 0.0f, 50.0f, 3.0f);
     config.levelWeight          = ClampFinite(config.levelWeight, 0.0f, 50.0f, 6.0f);
     config.backRadiusMult       = ClampFinite(config.backRadiusMult, 0.25f, 1.0f, 0.72f);
-    config.bossRadiusMult       = ClampFinite(config.bossRadiusMult, 1.0f, 2.5f, 1.25f);
+    config.highLevelThreshold   = ClampFinite(config.highLevelThreshold, -50.0f, 100.0f, 0.0f);
+    config.highLevelRadiusMult  = ClampFinite(config.highLevelRadiusMult, 1.0f, 2.5f, 1.25f);
     config.highAlertRadiusMult  = ClampFinite(config.highAlertRadiusMult, 1.0f, 2.5f, 1.30f);
     config.hardMaxMultiplier    = ClampFinite(config.hardMaxMultiplier, 1.0f, 3.0f, 1.50f);
     config.closeActivationRatio = ClampFinite(config.closeActivationRatio, 0.0f, 2.0f, 1.0f);
@@ -117,6 +120,10 @@ namespace SITD::Domain
     config.highAlertSpeedMult  = ClampFinite(config.highAlertSpeedMult, 1.0f, 4.0f, 1.75f);
     config.backSpeedMult       = ClampFinite(config.backSpeedMult, 0.2f, 1.0f, 0.70f);
     config.sneakSlowdownFactor = ClampFinite(config.sneakSlowdownFactor, 0.0f, 0.75f, 0.45f);
+    config.maxProximityMult    = ClampFinite(config.maxProximityMult, 1.0f, 3.0f, 1.60f);
+
+    config.shadowDashMaxDistance = ClampFinite(config.shadowDashMaxDistance, 100.0f, 1500.0f, 450.0f);
+    config.shadowDashStopOffset  = ClampFinite(config.shadowDashStopOffset, 40.0f, 200.0f, 90.0f);
 
     config.circleSegments     = std::clamp(config.circleSegments, 16u, 96u);
     config.groundSamplePoints = std::clamp(config.groundSamplePoints, 0u, 24u);
@@ -168,8 +175,16 @@ namespace SITD::Domain
         else if (key == "cooldown") cfg.cooldown = ParseFloat(val, cfg.cooldown);
         else if (key == "pausecooldownwhileactive") cfg.pauseCooldownWhileActive = ParseBool(val, cfg.pauseCooldownWhileActive);
         else if (key == "ambushwindow") cfg.ambushWindow = ParseFloat(val, cfg.ambushWindow);
-        else if (key == "projectileambushwindow") cfg.projectileAmbushWindow = ParseFloat(val, cfg.projectileAmbushWindow);
         else if (key == "highalertduration") cfg.highAlertDuration = ParseFloat(val, cfg.highAlertDuration);
+      } else if (section == "shroud") {
+        if (key == "speedbonus") cfg.speedBonus = ParseFloat(val, cfg.speedBonus);
+        else if (key == "playerstealthalpha") cfg.playerStealthAlpha = ParseFloat(val, cfg.playerStealthAlpha);
+        else if (key == "shadoweffectshader") cfg.shadowEffectShader = ParseBool(val, cfg.shadowEffectShader);
+        else if (key == "breakonsprint") cfg.breakOnSprint = ParseBool(val, cfg.breakOnSprint);
+        else if (key == "breakonspellcast") cfg.breakOnSpellCast = ParseBool(val, cfg.breakOnSpellCast);
+        else if (key == "breakonnondaggerattack") cfg.breakOnNonDaggerAttack = ParseBool(val, cfg.breakOnNonDaggerAttack);
+        else if (key == "breakonactivate") cfg.breakOnActivate = ParseBool(val, cfg.breakOnActivate);
+        else if (key == "breakondamagetaken") cfg.breakOnDamageTaken = ParseBool(val, cfg.breakOnDamageTaken);
       } else if (section == "detectioncircle") {
         if (key == "minradius") cfg.minRadius = ParseFloat(val, cfg.minRadius);
         else if (key == "maxradius") cfg.maxRadius = ParseFloat(val, cfg.maxRadius);
@@ -177,7 +192,8 @@ namespace SITD::Domain
         else if (key == "sneakweight") cfg.sneakWeight = ParseFloat(val, cfg.sneakWeight);
         else if (key == "levelweight") cfg.levelWeight = ParseFloat(val, cfg.levelWeight);
         else if (key == "backradiusmult") cfg.backRadiusMult = ParseFloat(val, cfg.backRadiusMult);
-        else if (key == "bossradiusmult") cfg.bossRadiusMult = ParseFloat(val, cfg.bossRadiusMult);
+        else if (key == "highlevelthreshold") cfg.highLevelThreshold = ParseFloat(val, cfg.highLevelThreshold);
+        else if (key == "highlevelradiusmult") cfg.highLevelRadiusMult = ParseFloat(val, cfg.highLevelRadiusMult);
         else if (key == "highalertradiusmult") cfg.highAlertRadiusMult = ParseFloat(val, cfg.highAlertRadiusMult);
         else if (key == "hardmaxmultiplier") cfg.hardMaxMultiplier = ParseFloat(val, cfg.hardMaxMultiplier);
         else if (key == "closeactivationratio") cfg.closeActivationRatio = ParseFloat(val, cfg.closeActivationRatio);
@@ -189,10 +205,14 @@ namespace SITD::Domain
         else if (key == "highalertspeedmult") cfg.highAlertSpeedMult = ParseFloat(val, cfg.highAlertSpeedMult);
         else if (key == "backspeedmult") cfg.backSpeedMult = ParseFloat(val, cfg.backSpeedMult);
         else if (key == "sneakslowdownfactor") cfg.sneakSlowdownFactor = ParseFloat(val, cfg.sneakSlowdownFactor);
+        else if (key == "maxproximitymult") cfg.maxProximityMult = ParseFloat(val, cfg.maxProximityMult);
       } else if (section == "ambush") {
         if (key == "applysneakattack") cfg.applySneakAttack = ParseBool(val, cfg.applySneakAttack);
-        else if (key == "breakonsprint") cfg.breakOnSprint = ParseBool(val, cfg.breakOnSprint);
-        else if (key == "spawnphantomonenter") cfg.spawnPhantomOnEnter = ParseBool(val, cfg.spawnPhantomOnEnter);
+        else if (key == "requiredagger") cfg.requireDagger = ParseBool(val, cfg.requireDagger);
+        else if (key == "enableshadowdash") cfg.enableShadowDash = ParseBool(val, cfg.enableShadowDash);
+        else if (key == "shadowdashmaxdistance") cfg.shadowDashMaxDistance = ParseFloat(val, cfg.shadowDashMaxDistance);
+        else if (key == "shadowdashstopoffset") cfg.shadowDashStopOffset = ParseFloat(val, cfg.shadowDashStopOffset);
+        else if (key == "shadowdashbehindtarget") cfg.shadowDashBehindTarget = ParseBool(val, cfg.shadowDashBehindTarget);
         else if (key == "ambushspell") cfg.ambushSpell = std::string(val);
       } else if (section == "triggers") {
         if (key == "hotkeyscancode") cfg.hotkeyScanCode = ParseUInt(val, cfg.hotkeyScanCode);
@@ -200,6 +220,7 @@ namespace SITD::Domain
         if (key == "enablerenderer") cfg.enableRenderer = ParseBool(val, cfg.enableRenderer);
         else if (key == "enablevignette") cfg.enableVignette = ParseBool(val, cfg.enableVignette);
         else if (key == "enableoffscreenindicators") cfg.enableOffscreenIndicators = ParseBool(val, cfg.enableOffscreenIndicators);
+        else if (key == "enablehudtimer") cfg.enableHudTimer = ParseBool(val, cfg.enableHudTimer);
         else if (key == "circlesegments") cfg.circleSegments = ParseUInt(val, cfg.circleSegments);
         else if (key == "groundsamplepoints") cfg.groundSamplePoints = ParseUInt(val, cfg.groundSamplePoints);
         else if (key == "circlecolorrgba") cfg.circleColorRGBA = ParseRGBA(val, cfg.circleColorRGBA);

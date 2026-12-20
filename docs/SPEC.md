@@ -1,118 +1,141 @@
 # Спецификация — ShadowsInTheDarkness (`SITD`)
 
-Единый источник требований (SDD) для механики открытого сника в стиле Path of Exile 2 поверх `SOF9`.
+Единый источник требований (SDD) для автономного SKSE-мода открытого сника **«Хождение в тени» (`Shroud of Shadow`)** в стиле Path of Exile 2 для **Skyrim SE 1.5.97**.
 
 ---
 
 ## 1. Цель и границы scope
 
-Создать SKSE-плагин `ShadowsInTheDarkness.dll` для **Skyrim SE 1.5.97**, добавляющий тактический **открытый сник** поверх runtime-API `SOF9.dll` (`IVSOF9_2`):
-- **Входит в scope:**
-  - сессия открытого сника с настраиваемым таймером (и поддержкой безлимитного режима `<= 0` через API) и кулдауном;
-  - расчёт радиуса круга обнаружения каждого врага по формуле `Sneak` игрока vs `EnemyLevel` с жёсткими клампами `[MinRadius, MaxRadius]`;
-  - механика растущего красного конуса поиска при входе в круг обнаружения + проверка LOS + `High Alert`;
-  - сохранение сника во время бега и **спринта** (`BreakOnSprint = false` по умолчанию);
-  - расширяемая система **Ambush** (`kSneakAttack` по умолчанию + внешние эффекты/колбэки/события);
-  - визуализация кругов, конусов, виньетки и off-screen индикатора угроз за спиной через `IOpenStealthRenderer` (Фаза 1: `SKSE Menu Framework` ImGui; Фаза 2: опционально D3D11 Depth Decals);
+Создать **полностью независимый** SKSE-плагин `ShadowsInTheDarkness.dll` (без runtime-зависимости от `SOF9.dll` и без ESP/ESL в v0.1), реализующий тактический режим скрытности **`Shroud of Shadow`** с максимальной гибкостью через флаги в `ShadowsInTheDarkness.ini`:
+
+- **Входит в scope v0.1:**
+  - собственный встроенный слой невидимости (адаптированные наработки из `SOF9`: перехват `DoDetect`, `SetActorsDetectionEvent`, подавление `ActorKnowledge` / `CombatGroup` / bump-detection, прозрачность `SetAlpha`/`UpdateAlpha`, теневой шейдер `DA02ArmorShadow`, настраиваемый бонус скорости `SpeedMult` с cosave-защитой `'SITD'`/`'SPDB'`);
+  - сессия `Shroud of Shadow` (вход и досрочный выход по toggle-хоткею `X`, работа в бою и вне боя, конечный таймер + поддержка безлимитного режима `<= 0` через API, кулдаун с паузой во время активности);
+  - расчёт кругов обнаружения живых не-союзных NPC по формуле `PlayerSneak` vs `EnemyLevel` с клампами `[MinRadius, MaxRadius]`, множителем опасного врага (`EnemyLevel >= PlayerSneak + k`), `High Alert` и ослаблением со спины (круг рисуется ровным по переднему радиусу, `BackRadiusMult` применяется к логике);
+  - механика растущего красного конуса поиска (поворот к игроку `coneYaw`, рост от центра к границе круга при наличии LOS, откат на последнем `coneYaw`, `High Alert` на всю `CombatGroup` в бою или `detectLevel = 100` без принудительного агра вне боя);
+  - сохранение скрытности при беге и **спринте** (`BreakOnSprint = 0` по умолчанию), флаговые правила раннего срыва (`BreakOnSpellCast`, `BreakOnNonDaggerAttack`, `BreakOnActivate`, `BreakOnDamageTaken`);
+  - система **`Ambush` кинжалом** (полноценная стоячая сник-атака с расчётом перков и иммунитетов `Requiem` + `Precision`, C++ колбэки `SITDAPI`, `ModCallbackEvent("SITD_AmbushHit")`, опциональный `AmbushSpell`) + конфигурируемый рывок **`Shadow Dash`** к врагу в прицеле при атаке из `Shroud of Shadow`;
+  - визуализация через `IOpenStealthRenderer` (Фаза 1: `SKSE Menu Framework` ImGui — круги, конусы, виньетка, off-screen дуга угроз, опциональный HUD-таймер, живая панель тюнинга);
   - публичный C++ ABI (`include/ShadowsInTheDarknessAPI.h`) и Papyrus-обёртки.
-- **Не входит в scope (делегировано `SOF9.dll`):**
-  - перехват `DoDetect`, `SetActorsDetectionEvent`, `IsHostileToActor`, `CombatGroup` suppression;
-  - прозрачность игрока (`UpdateAlpha`), теневой шейдер (`DA02ArmorShadow`), бонус скорости (`SpeedMult`);
-  - визуальный/логический фантом (`GhostTrails` + `SOF9_DecoyRef`).
+- **Вынесено в последующие этапы (v0.2+, не входит в v0.1, но учитывается в границах домена):**
+  - отдельные правила для **лука** в `Shroud of Shadow` (Этап 8);
+  - ресурс **«Очки тьмы»** — генерация и траты (Этап 9);
+  - **бессмертные теневые фантомы**, отвлекающие и иногда атакующие врагов с опорой на `GhostTrails` (Этап 10);
+  - Фаза 2 рендера: нативный `D3D11DecalRenderer` с чтением Z-буфера (Этап 7).
 
 ---
 
 ## 2. Игровые правила и математика домена
 
-### 2.1. Жизненный цикл сессии и таймер
-- **Вход:** по хоткею (`HotkeyScanCode`), C++ API или Papyrus (при готовности `SOF9.dll` и отсутствии активного КД).
+### 2.1. Жизненный цикл сессии `Shroud of Shadow`, таймер и ранние срывы
+- **Вход и toggle-выход:**
+  - Хоткей по умолчанию: **`X`** (`HotkeyScanCode = 45` / `0x2D`, `0` = выкл), а также C++ API и Papyrus.
+  - Работает **как в бою, так и вне боя**.
+  - Повторное нажатие хоткея во время активного `Shroud of Shadow` досрочно завершает сессию (с запуском кулдауна).
 - **Длительность:**
   - По умолчанию конечный таймер (`Duration = 10.0` с, диапазон `[0.5..3600.0]`).
-  - При `durationSeconds <= 0.0` в API — безлимитный режим до ручной отмены / срыва / обнаружения.
+  - При `useDefaultDuration == false` и `durationSeconds <= 0.0` в API — безлимитный режим до ручной отмены / срыва / обнаружения.
 - **Кулдаун (`Cooldown`, дефолт `8.0` с):**
-  - Если `PauseCooldownWhileActive = true` (по умолчанию, как в PoE2), КД начинает убывать только после выхода из открытого сника.
+  - Если `PauseCooldownWhileActive = true` (по умолчанию, стиль PoE2), КД начинает убывать только после выхода из `Shroud of Shadow`.
   - Если `PauseCooldownWhileActive = false`, КД тикает сразу с момента активации.
-- **Опциональный фантом при входе:** `SpawnPhantomOnEnter` (`false` по умолчанию; при `true` дополнительно вызывает `SOF9::RequestSpawnPhantom`).
-- **Спринт:** `BreakOnSprint = false` по умолчанию — спринт **не** ломает открытый сник.
+- **Скорость передвижения и визуал игрока (все настраиваются в `[Shroud]`):**
+  - `SpeedBonus` (`25.0` % по умолчанию, `0` = выкл) — временная прибавка к `SpeedMult` с cosave-защитой `'SITD'`/`'SPDB'` от утечки при сохранении/загрузке.
+  - `PlayerStealthAlpha` (`0.55` по умолчанию) — полупрозрачность через `SetAlpha` + хук `UpdateAlpha` без `ActorValue::kInvisibility`.
+  - `ShadowEffectShader` (`1` по умолчанию) — ванильный теневой шейдер `DA02ArmorShadow` (`0x00081180`).
+- **Правила срыва (все управляются флагами в `[Shroud]`):**
+  - **Спринт:** `BreakOnSprint = 0` по умолчанию — спринт **не** ломает `Shroud of Shadow`.
+  - **Каст заклинаний:** `BreakOnSpellCast = 1` по умолчанию — ручной каст игрока сбрасывает режим без `Ambush`.
+  - **Атака не-кинжалом:** `BreakOnNonDaggerAttack = 1` по умолчанию — атаки любым оружием кроме кинжала (а также луком в v0.1, безоружным ударом, башем) сбрасывают режим без `Ambush`.
+  - **Активация объектов / получение урона:** `BreakOnActivate = 0`, `BreakOnDamageTaken = 0` по умолчанию (включаются флагами в INI).
 
-### 2.2. Формула радиуса круга обнаружения
-Для каждого отслеживаемого врага (живой, не напарник, не `SOF9_DecoyRef`, не спит/не парализован, в пределах `ScanRadius`):
+### 2.2. Формула круга обнаружения
+Для каждого отслеживаемого живого не-союзного NPC (не мёртв, не напарник/союзник игрока, не спит/не парализован, в пределах `ScanRadius`):
 
 $$\text{rawRadius} = \text{BaseRadius} + (\text{EnemyLevel} \cdot \text{LevelWeight}) - (\text{PlayerSneak} \cdot \text{SneakWeight})$$
 $$\text{clampedRadius} = \text{clamp}(\text{rawRadius},\ \text{MinRadius},\ \text{MaxRadius})$$
-$$\text{effectiveRadius} = \text{clamp}\big(\text{clampedRadius} \cdot M_{\text{facing}} \cdot M_{\text{boss}} \cdot M_{\text{alert}},\ \text{MinRadius},\ \text{MaxRadius} \cdot \text{HardMaxMultiplier}\big)$$
+$$\text{isHighLevel} = \big(\text{EnemyLevel} \ge \text{PlayerSneak} + \text{HighLevelThreshold}\big)$$
+$$M_{\text{highLevel}} = \text{isHighLevel}\ ?\ \text{HighLevelRadiusMult}\ :\ 1.0$$
+$$M_{\text{alert}} = \text{isHighAlert}\ ?\ \text{HighAlertRadiusMult}\ :\ 1.0$$
 
-- `MinRadius` (дефолт `180.0` ед. Skyrim ≈ `2.6 м`) — минимальный радиус даже при `Sneak = 100` против слабого врага.
-- `MaxRadius` (дефолт `700.0` ед. Skyrim ≈ `10.0 м`) — базовый верхний предел формулы `Sneak` vs `Level`.
-- `M_facing`: `1.0` в передней полусфере врага, `BackRadiusMult` (дефолт `0.72`) со спины врага (тактическая ценность обхода за спину в 1st/3rd person).
-- `M_boss`: `BossRadiusMult` (дефолт `1.25`) для крупных существ/боссов, иначе `1.0`.
-- `M_alert`: `HighAlertRadiusMult` (дефолт `1.30`) пока на враге активен `High Alert`, иначе `1.0`.
-- `HardMaxMultiplier` (дефолт `1.5`) ограничивает итоговый радиус при одновременном `Boss + HighAlert`, сохраняя предсказуемость геймплея.
+- **Визуальный (передний) радиус круга:**
+  $$\text{visualRadius} = \text{clamp}\big(\text{clampedRadius} \cdot M_{\text{highLevel}} \cdot M_{\text{alert}},\ \text{MinRadius},\ \text{MaxRadius} \cdot \text{HardMaxMultiplier}\big)$$
+- **Эффективный логический радиус обнаружения:**
+  $$\text{effectiveRadius} = \text{clamp}\big(\text{visualRadius} \cdot M_{\text{facing}},\ \text{MinRadius},\ \text{MaxRadius} \cdot \text{HardMaxMultiplier}\big)$$
+  где $M_{\text{facing}} = 1.0$ в передней полусфере врага ($|\Delta\theta| \le 90^\circ$) и $M_{\text{facing}} = \text{BackRadiusMult}$ (дефолт `0.72`) со спины ($|\Delta\theta| > 90^\circ$).
+- **Инвариант стабильного визуала:** вокруг врага всегда рисуется ровный круг радиуса `visualRadius`, не зависящий от угла положения игрока — при обходе врага за спину круг не дёргается, а реальный порог срабатывания конуса со спины уменьшается на `BackRadiusMult`.
+- `HighLevelThreshold` — знаковый сдвиг `k` (`[-50..+100]`, дефолт `0.0`), задающий порог `EnemyLevel >= PlayerSneak + k` для применения `HighLevelRadiusMult` (дефолт `1.25`).
+- `HardMaxMultiplier` (дефолт `1.50`) ограничивает итоговый радиус при одновременном `HighLevel + HighAlert`.
 
-### 2.3. Конус поиска (Alert Cone) и `High Alert`
-- У каждого врага ведётся `coneProgress ∈ [0.0, 1.0]` и текущее направление к игроку `coneYaw`:
-  - **Условие роста:** игрок находится внутри круга (`distance <= effectiveRadius`) **и** есть прямая видимость (`hasLOS == true`).
+### 2.3. Конус поиска (`AlertCone`) и `High Alert`
+- У каждого отслеживаемого NPC ведётся `coneProgress ∈ [0.0, 1.0]` и направление `coneYaw`:
+  - **Условие роста:** игрок находится внутри логического круга (`distance <= effectiveRadius`) **и** есть прямая видимость (`hasLOS == true`).
+  - **Геометрия:** пока конус растёт, `coneYaw` направлен от врага к игроку; длина красного конуса растёт радиально от центра врага к границе круга пропорционально `coneProgress`, с полууглом `ConeHalfAngleDeg`.
   - **Скорость роста (`fillRate` в долях/сек):**
     $$\text{fillRate} = \text{BaseFillSpeed} \cdot M_{\text{alertSpeed}} \cdot M_{\text{backSpeed}} \cdot \text{sneakFactor} \cdot \text{proximityFactor}$$
     - `sneakFactor = clamp(1.0 - (PlayerSneak / 100.0) * SneakSlowdownFactor, 0.35, 1.25)`
-    - `proximityFactor`: ближе к центру круга конус заполняется быстрее (например, `1.0` у границы → `1.6` вплотную).
-  - **Откат:** как только игрок выходит за пределы круга или теряет LOS (заходит за колонну/стену), `coneProgress` плавно убывает со скоростью `DecaySpeed`.
+    - `proximityFactor = 1.0 + (1.0 - clamp(distance / effectiveRadius, 0.0, 1.0)) * (MaxProximityMult - 1.0)` (линейно от `1.0` у границы до `MaxProximityMult = 1.6` вплотную).
+  - **Откат:** при выходе игрока из круга или потере LOS `coneYaw` **замирает** на последнем направлении, а `coneProgress` плавно убывает со скоростью `DecaySpeed` до `0.0`.
   - **Обнаружение (`coneProgress >= 1.0`):**
-    1. Немедленный срыв открытого сника (`BreakReason::DetectedByCone`);
-    2. Вызов `SOF9::RequestStopStealth()`;
-    3. Раскрытие актуальной позиции игрока заметившему врагу и его `CombatGroup` (`detectLevel = 100`, `kTargetKnown`, `lastKnownLoc = playerPos`);
-    4. Наложение `HighAlert` (`HighAlertDuration`, дефолт `7.0 с`) на заметившего и соседних врагов.
-- **Близкая активация (`High Alert`):** если игрок активирует открытый сник уже внутри `effectiveRadius * CloseActivationRatio` врага, на этого врага сразу вешается `High Alert`.
+    1. Немедленный срыв `Shroud of Shadow` (`BreakReason::DetectedByCone`);
+    2. Снятие встроенного слоя невидимости (`DetectionOverrides` + `PlayerVisualController`);
+    3. **Если враг враждебен / в бою:** раскрытие актуальной позиции игрока заметившему и всей его `CombatGroup` (`detectLevel = 100`, `kTargetKnown`, `lastKnownLoc = playerPos`) + наложение `HighAlert` (`HighAlertDuration`, дефолт `7.0 с`) на заметившего и **всех членов его `CombatGroup`**;
+    4. **Если NPC нейтральный вне боя:** просто раскрытие `detectLevel = 100` в `ActorKnowledge` **без принудительного перевода в бой / агра** (плюс `HighAlert` на самого NPC).
+- **Близкая активация (`High Alert`):** если игрок активирует `Shroud of Shadow` уже внутри `effectiveRadius * CloseActivationRatio` врага, на этого врага сразу вешается `High Alert`.
 
-### 2.4. Расширяемая система `Ambush` (Засада)
-- **Проблема тайминга с `SOF9`:** `SOF9` рвёт инвиз на `weaponSwing`/`attackStart` до физического попадания (`HitData`).
-- **Решение (`AmbushWindow`):**
-  - Когда открытый сник активен и игрок инициирует атаку / выстрел (`Attack` / `BowRelease`), контроллер открывает `AmbushWindow` (`AmbushWindowSeconds = 0.45` с для ближнего боя; для выпущенных стрел/снарядов — трекинг до попадания или истечения таймаута `3.0` с).
-  - Первое попадание игрока по враждебному/нейтральному актору во время активного сника или открытого `AmbushWindow` потребляет статус засады (`1 раз на сессию`) и вызывает `AmbushDispatcher`.
+### 2.4. Система `Ambush` (кинжал v0.1) и `Shadow Dash`
+- **Квалификация оружия (`RequireDagger = 1` по умолчанию):**
+  - В v0.1 только атака **кинжалом** (`WEAPON_TYPE::kOneHandDagger`) из активного `Shroud of Shadow` открывает `AmbushWindow` (`0.45 с`) и потребляет заряд `Ambush` (`1 раз на сессию`).
+  - Атаки любым другим оружием (мечи, топоры, луки в v0.1, кулаки, bash) при `BreakOnNonDaggerAttack = 1` просто завершают `Shroud of Shadow` без открытия `AmbushWindow`.
+- **Рывок к цели из теневого покрова (`Shadow Dash`):**
+  - Управляется флагами `[Ambush] EnableShadowDash`, `ShadowDashMaxDistance`, `ShadowDashStopOffset`, `ShadowDashBehindTarget`.
+  - При начале атаки кинжалом из активного `Shroud of Shadow`, если в точке прицела (перекрестия) находится враг в пределах `ShadowDashMaxDistance` и с прямой видимостью (LOS), игрок мгновенно/рывком переносится к цели (за спину при `ShadowDashBehindTarget = 1` и свободном пространстве, либо перед целью на дистанции `ShadowDashStopOffset`) с разворотом лицом к врагу, после чего удар попадает с `Ambush`.
+- **Полноценная стоячая сник-атака (`ApplySneakAttack = 1`):**
+  - При попадании во время `AmbushWindow` система обеспечивает **полный расчёт сник-атаки** (`RE::HitData::Flag::kSneakAttack` + корректная работа перков `EntryPoint::kModSneakAttackMult` и сохранение иммунитетов `Requiem`, даже если игрок стоит в полный рост).
 - **Конвейер `AmbushDispatcher`:**
-  1. Формирует `AmbushContext` (`target`, `weapon`, `baseDamage`, `applySneakAttack = config.applySneakAttack`, `isRanged`).
-  2. Вызывает зарегистрированные C++ колбэки (`SITDAPI::AmbushCallback`) — любой мод может добавить свой эффект, скорректировать урон или переопределить `applySneakAttack`.
-  3. Если `ctx.applySneakAttack == true` (дефолт) — выставляет `RE::HitData::Flag::kSneakAttack` (работает стоя и уважает перки/иммунитеты `Requiem`).
-  4. Отправляет `SKSE::ModCallbackEvent("SITD_AmbushHit")` и (если настроено в INI) кастует кастомный `AmbushSpell`.
+  1. Формирует `AmbushContext` (`targetFormId`, `weaponFormId`, `baseDamage`, `bonusDamage = 0`, `damageMultiplier = 1`, `isRanged = false`, `applySneakAttack = config.applySneakAttack`).
+  2. Вызывает зарегистрированные C++ колбэки (`SITDAPI::AmbushCallback`).
+  3. Применяет `bonusDamage` и `damageMultiplier` к урону в `HitData`, а при `ctx.applySneakAttack == true` — полный расчёт сник-атаки.
+  4. Отправляет `SKSE::ModCallbackEvent("SITD_AmbushHit")` и при заданном `AmbushSpell` кастует заклинание на цель.
 
 ---
 
 ## 3. Схема конфигурации (`config/ShadowsInTheDarkness.ini`)
 
 Все ключи проверяются авто-инвариантом `ini_sync` (`tools/VerifyInvariants.py`):
-- `[Timings]`: `Duration`, `Cooldown`, `PauseCooldownWhileActive`, `AmbushWindow`, `ProjectileAmbushWindow`, `HighAlertDuration`
-- `[DetectionCircle]`: `MinRadius`, `MaxRadius`, `BaseRadius`, `SneakWeight`, `LevelWeight`, `BackRadiusMult`, `BossRadiusMult`, `HighAlertRadiusMult`, `HardMaxMultiplier`, `CloseActivationRatio`, `ScanRadius`
-- `[AlertCone]`: `ConeHalfAngleDeg`, `BaseFillSpeed`, `DecaySpeed`, `HighAlertSpeedMult`, `BackSpeedMult`, `SneakSlowdownFactor`
-- `[Ambush]`: `ApplySneakAttack`, `BreakOnSprint`, `SpawnPhantomOnEnter`, `AmbushSpell`
-- `[Triggers]`: `HotkeyScanCode`
-- `[Visual]`: `EnableRenderer`, `EnableVignette`, `EnableOffscreenIndicators`, `CircleSegments`, `GroundSamplePoints`, `CircleColorRGBA`, `HighAlertCircleColorRGBA`, `ConeColorRGBA`
+- `[Timings]`: `Duration`, `Cooldown`, `PauseCooldownWhileActive`, `AmbushWindow`, `HighAlertDuration`
+- `[Shroud]`: `SpeedBonus`, `PlayerStealthAlpha`, `ShadowEffectShader`, `BreakOnSprint`, `BreakOnSpellCast`, `BreakOnNonDaggerAttack`, `BreakOnActivate`, `BreakOnDamageTaken`
+- `[DetectionCircle]`: `MinRadius`, `MaxRadius`, `BaseRadius`, `SneakWeight`, `LevelWeight`, `BackRadiusMult`, `HighLevelThreshold`, `HighLevelRadiusMult`, `HighAlertRadiusMult`, `HardMaxMultiplier`, `CloseActivationRatio`, `ScanRadius`
+- `[AlertCone]`: `ConeHalfAngleDeg`, `BaseFillSpeed`, `DecaySpeed`, `HighAlertSpeedMult`, `BackSpeedMult`, `SneakSlowdownFactor`, `MaxProximityMult`
+- `[Ambush]`: `ApplySneakAttack`, `RequireDagger`, `EnableShadowDash`, `ShadowDashMaxDistance`, `ShadowDashStopOffset`, `ShadowDashBehindTarget`, `AmbushSpell`
+- `[Triggers]`: `HotkeyScanCode` (`45` = `X`)
+- `[Visual]`: `EnableRenderer`, `EnableVignette`, `EnableOffscreenIndicators`, `EnableHudTimer`, `CircleSegments`, `GroundSamplePoints`, `CircleColorRGBA`, `HighAlertCircleColorRGBA`, `ConeColorRGBA`
 - `[General]`: `LogLevel`
 
 ---
 
 ## 4. Ключевые BDD-сценарии (Given / When / Then)
 
-1. **Таймер открытого сника:**
+1. **Таймер, toggle-хоткей `X` и пауза КД:**
    - *Given* `Duration = 10.0`, `Cooldown = 8.0`, `PauseCooldownWhileActive = true`.
-   - *When* игрок активирует Open Stealth и проходит `10.0 с` без обнаружения и атак.
-   - *Then* на `10.0 с` сник завершается, вызывается `SOF9::RequestStopStealth`, и только после этого запускается КД `8.0 с`.
-2. **Расчёт круга `Sneak` vs `EnemyLevel` с клампами:**
-   - *Given* `MinRadius = 180`, `MaxRadius = 700`, `BaseRadius = 420`, `SneakWeight = 3.0`, `LevelWeight = 6.0`.
-   - *When* у игрока `Sneak = 100` против врага `Level = 1` → радиус зажат ровно к `MinRadius = 180`.
-   - *When* у игрока `Sneak = 15` против врага `Level = 80` → базовый радиус зажат к `MaxRadius = 700`.
-3. **Спринт не ломает инвиз:**
-   - *Given* активен Open Stealth и `BreakOnSprint = false`.
-   - *When* игрок включает спринт снаружи кругов врагов.
-   - *Then* сессия остаётся активной, `SOF9::RequestStopStealth` не вызывается.
-4. **Рост и откат конуса поиска:**
-   - *Given* игрок в Open Stealth входит в круг врага при `hasLOS = true`.
-   - *When* проходит время, за которое `coneProgress` доходит до `0.6`, и игрок выходит из круга (или заходит за стену `hasLOS = false`).
-   - *Then* срыва нет, `coneProgress` плавно падает до `0.0`.
-   - *When* игрок остаётся в круге до `coneProgress >= 1.0`.
-   - *Then* сник немедленно рвётся (`DetectedByCone`), враг и его группа получают актуальную позицию игрока, враги в радиусе получают `HighAlert`.
-5. **Ambush стоя (`kSneakAttack` по умолчанию + кастомные эффекты):**
-   - *Given* игрок в Open Stealth стоя (не в приседе) и `ApplySneakAttack = true`.
-   - *When* игрок наносит удар мечом/кинжалом (`weaponSwing` → через `0.25 с` `HitData`).
-   - *Then* первый удар получает `kSneakAttack` и вызывает зарегистрированные Ambush-колбэки; второй удар в той же серии `Ambush` уже не получает.
-   - *When* `ApplySneakAttack = false` и зарегистрирован кастомный колбэк.
-   - *Then* `kSneakAttack` не выставляется, но кастомный колбэк и `SITD_AmbushHit` срабатывают.
+   - *When* игрок нажимает `X` и проходит `10.0 с` без обнаружения и атак.
+   - *Then* на `10.0 с` `Shroud of Shadow` завершается, снимается невидимость/визуал/`SpeedBonus`, и только после этого запускается КД `8.0 с`.
+   - *When* игрок повторно нажимает `X` на `3.0 с`.
+   - *Then* режим досрочно выключается и запускается КД `8.0 с`.
+2. **Расчёт круга `Sneak` vs `EnemyLevel`, порог `HighLevel` и стабильный визуал со спины:**
+   - *Given* `MinRadius = 180`, `MaxRadius = 700`, `BaseRadius = 420`, `SneakWeight = 3.0`, `LevelWeight = 6.0`, `HighLevelThreshold = 0.0`, `HighLevelRadiusMult = 1.25`, `BackRadiusMult = 0.72`.
+   - *When* `Sneak = 100`, `EnemyLevel = 1` → `visualRadius = 180`, `effectiveRadius = 180`.
+   - *When* `Sneak = 30`, `EnemyLevel = 35` (`35 >= 30 + 0`) → применяется `HighLevelRadiusMult = 1.25`.
+   - *When* игрок обходит врага за спину (`angle > 90°`) → `visualRadius` **не меняется**, а `effectiveRadius` уменьшается на `BackRadiusMult`.
+3. **Спринт не ломает режим, каст и не-кинжал сбрасывают:**
+   - *Given* активен `Shroud of Shadow`, `BreakOnSprint = 0`, `BreakOnSpellCast = 1`, `BreakOnNonDaggerAttack = 1`.
+   - *When* игрок спринтит вне кругов → режим остаётся активным.
+   - *When* игрок кастует заклинание или бьёт мечом/луком → режим немедленно сбрасывается без открытия `AmbushWindow`.
+4. **Рост и откат конуса, `CombatGroup` vs нейтральный NPC:**
+   - *Given* игрок входит в логический круг врага при `hasLOS = true`.
+   - *When* `coneProgress` доходит до `0.6`, затем игрок выходит за укрытие (`hasLOS = false`) → `coneYaw` замирает, `coneProgress` откатывается к `0.0` без срыва.
+   - *When* конус доходит до `1.0` у врага в бою → срыв режима, раскрытие позиции и `HighAlert` на всю `CombatGroup`.
+   - *When* конус доходит до `1.0` у нейтрального NPC вне боя → срыв режима и `detectLevel = 100` без принудительного агра.
+5. **`Ambush` кинжалом стоя и `Shadow Dash`:**
+   - *Given* игрок в `Shroud of Shadow` стоя с кинжалом, `ApplySneakAttack = 1`, `RequireDagger = 1`, `EnableShadowDash = 1`.
+   - *When* игрок атакует врага в прицеле на дистанции `<= ShadowDashMaxDistance` → выполняется рывок к цели, открывается `AmbushWindow`, первый удар получает полноценный расчёт сник-атаки (`Requiem`-совместимый) и вызывает колбэки `AmbushDispatcher`; второй удар уже не получает `Ambush`.
+   - *When* `ApplySneakAttack = 0` → `kSneakAttack` не применяется, но `bonusDamage`/`damageMultiplier`, колбэки и `SITD_AmbushHit` срабатывают.

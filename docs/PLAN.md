@@ -5,26 +5,32 @@
 
 ---
 
-## Этап 0 — Каркас репозитория, спецификация и зависимости
+## Этап 0 — Каркас репозитория, спецификация и автономная база
 
-### 0.1. Инициализация репозитория, DX-контура, ABI-моста `SOF9` и базового плагина
+### 0.1. Инициализация репозитория, DX-контура и базового плагина
 - **Статус:** `DONE`
-- **Цель:** развернуть `D:\projects\ShadowsInTheDarkness` по стандартам `SOF9`: Git + pre-commit, `xmake.lua` (`/W4 /WX`, 3 таргета), `tools/Dev.ps1` + `tools/VerifyInvariants.py`, `docs/SPEC.md` + `docs/*`, вендорированный `include/SOF9API.h`, публичный `include/ShadowsInTheDarknessAPI.h`, конфиг-парсер `OpenStealthConfig` и bootstrap `ShadowsInTheDarkness.dll`.
+- **Цель:** развернуть `D:\projects\ShadowsInTheDarkness` по инженерным стандартам: Git + pre-commit, `xmake.lua` (`/W4 /WX`, 3 таргета), `tools/Dev.ps1` + `tools/VerifyInvariants.py`, `docs/*`, публичный `include/ShadowsInTheDarknessAPI.h`, конфиг-парсер `OpenStealthConfig` и bootstrap `ShadowsInTheDarkness.dll`.
+
+### 0.2. Отвязка от `SOF9` и фиксация автономной спецификации `Shroud of Shadow`
+- **Статус:** `DONE`
+- **Зависимости:** `0.1`
+- **Цель:** полностью убрать runtime-зависимость от `SOF9.dll` / `include/SOF9API.h`, обновить конфиг флагами (`[Shroud]`, `SpeedBonus`, `HighLevelThreshold`, `RequireDagger`, `EnableShadowDash`, `HotkeyScanCode=45` (`X`)), обновить ABI и документацию под автономный `ShadowsInTheDarkness`.
 - **Критерии приёмки:**
-  - `.\tools\Dev.ps1 check` проходит: все инварианты зелёные, сборка `ShadowsInTheDarkness` / `ShadowsInTheDarkness.Tests` / `ShadowsInTheDarkness.SDKCheck` без предупреждений (`/W4 /WX`), unit-тесты `OpenStealthConfig` зелёные;
-  - настроен `.githooks/pre-commit`, создан первый чистый Git-коммит.
+  - `include/SOF9API.h` удалён, в коде и инвариантах нет зависимости от `SOF9.dll`;
+  - `.\tools\Dev.ps1 check` проходит: все 4 инварианта зелёные, сборка 3 таргетов без предупреждений (`/W4 /WX`), unit-тесты обновлённого `OpenStealthConfig` и ABI зелёные;
+  - создан чистый Git-коммит.
 
 ---
 
-## Этап 1 — Доменное ядро `OpenStealth` (Pure C++ + Unit-тесты)
+## Этап 1 — Доменное ядро `Shroud of Shadow` (Pure C++ + Unit-тесты)
 
-### 1.1. `DetectionFormula`, `OpenStealthController`, `AlertCone`, `HighAlert` и `AmbushWindow`
+### 1.1. `DetectionFormula`, `OpenStealthController`, `AlertCone`, `HighAlert`, `AmbushWindow` и `ShadowDash`
 - **Статус:** `TODO`
-- **Зависимости:** `0.1`
-- **Цель:** реализовать полностью изолированную от движка бизнес-логику открытого сника и покрыть все BDD-сценарии из `docs/SPEC.md`.
+- **Зависимости:** `0.2`
+- **Цель:** реализовать полностью изолированную от движка бизнес-логику `Shroud of Shadow` и покрыть все BDD-сценарии из `docs/SPEC.md`.
 - **Изменения:**
-  - `src/domain/DetectionFormula.h/.cpp`: формула радиуса `Sneak` vs `EnemyLevel` с клампами `[MinRadius, MaxRadius]` и модификаторами (`Back`, `Boss`, `HighAlert`, `HardMaxMultiplier`), формула скорости роста/отката конуса;
-  - `src/domain/OpenStealthController.h/.cpp`: конечный автомат сессии (таймер, пауза КД во время сника, пер-враговые треки, рост/откат конуса, обнаружение `DetectedByCone`, `HighAlert`, спринт НЕ ломает при `BreakOnSprint = false`, `AmbushWindow` на 1 удар, lifecycle-сбросы);
+  - `src/domain/DetectionFormula.h/.cpp`: формула `visualRadius` (ровный круг спереди) и `effectiveRadius` (`BackRadiusMult` со спины), порог `EnemyLevel >= PlayerSneak + HighLevelThreshold`, клампы `[MinRadius, MaxRadius]` и `HardMaxMultiplier`, скорость роста/отката конуса с линейным `proximityFactor` (`1.0..MaxProximityMult`);
+  - `src/domain/OpenStealthController.h/.cpp`: конечный автомат сессии (toggle `X`, таймер, пауза КД, треки врагов, рост/откат `coneYaw`, обнаружение в бою vs вне боя, `HighAlert` на `CombatGroup`, флаговые срывы `Sprint` / `SpellCast` / `NonDaggerAttack` / `Activate` / `DamageTaken`, `AmbushWindow` только для кинжала при `RequireDagger=1`, расчёт команды `ShadowDash`, lifecycle-сбросы);
   - `src/domain/OpenStealthRenderData.h`: чистые POD-структуры снимка кадра для `IOpenStealthRenderer`;
   - полный набор unit-тестов в `tests/MainTests.cpp`.
 - **Критерии приёмки:**
@@ -33,89 +39,107 @@
 
 ---
 
-## Этап 2 — Мост `SOF9` и сенсорика мира (`src/engine/`)
+## Этап 2 — Автономный движок скрытности, визуал игрока и сенсорика (`src/engine/`)
 
-### 2.1. `SOF9Bridge`, `EnemySensor`, `DetectionReveal`, `FrameHook` и `LifecycleGuard`
+### 2.1. Встроенный слой невидимости и визуал игрока (адаптация нужного из `SOF9`)
 - **Статус:** `TODO`
 - **Зависимости:** `1.1`
-- **Цель:** подключить доменное ядро к `SOF9.dll` (`IVSOF9_2`), игровому циклу Skyrim, сенсорике врагов и мгновенному раскрытию при обнаружении конусом.
+- **Цель:** перенести внутрь `ShadowsInTheDarkness` только проверенные механизмы невидимости и визуала игрока (без `SOF9.dll`, приманки и `RDF`).
 - **Изменения:**
-  - `src/engine/SOF9Bridge.h/.cpp`: резолв `SOF9API::RequestPluginAPI_V2()` на `kPostLoad`, запуск/остановка сника и опционального фантома, обработка внешнего срыва `SOF9`;
-  - `src/engine/EnemySensor.h/.cpp`: сбор ближайших врагов из `ProcessLists::highActorHandles`, чтение `GetLevel()`, `Sneak`, ориентации, босс-флага, троттленный LOS raycast через `bhkWorld::PickObject`;
-  - `src/engine/DetectionReveal.h/.cpp`: при `CmdDetectedByEnemy` — снятие сника + немедленная передача позиции игрока в `ActorKnowledge` и `CombatGroup` врага;
-  - `src/engine/FrameHook.h/.cpp` + `src/engine/GameEvents.h/.cpp`: тик `PlayerCharacter::Update`, хоткей входа, трекинг `weaponSwing` / `bowRelease` для `AmbushWindow`, полная очистка на загрузках / смене локации / смерти.
+  - `src/domain/DetectionSnapshot.h`: lock-free seqlock-срез для безопасного чтения из AI worker threads;
+  - `src/engine/DetectionOverrides.h/.cpp`: хуки `DoDetect`, `AIProcess::SetActorsDetectionEvent`, подавление `high->knowledgeArray`, `CombatGroup` и `bump-detection` при активном `Shroud of Shadow`;
+  - `src/engine/PlayerVisualController.h/.cpp`: `SetAlpha` + vtable-хук `PlayerCharacter::UpdateAlpha`, ванильный шейдер `DA02ArmorShadow`, временный `SpeedBonus` (`SpeedMult`) с SKSE cosave (`'SITD'` / `'SPDB'`) для гарантированного восстановления при save/load.
+- **Критерии приёмки:** сборка `/W4 /WX` и тесты зелёные; невидимость, прозрачность, шейдер и `SpeedBonus` работают автономно без `SOF9.dll`.
+
+### 2.2. `EnemySensor`, `DetectionReveal`, `FrameHook` и `GameEvents`
+- **Статус:** `TODO`
+- **Зависимости:** `2.1`
+- **Цель:** подключить доменное ядро к игровому циклу Skyrim, сканированию NPC, LOS, раскрытию и всем триггерам/срывам.
+- **Изменения:**
+  - `src/engine/EnemySensor.h/.cpp`: сбор живых не-союзных NPC из `ProcessLists::highActorHandles`, чтение `GetLevel()`, `Sneak`, `IsHostileToActor` / `IsInCombat`, `CombatGroup`, ориентации и троттленный LOS raycast через `bhkWorld::PickObject`;
+  - `src/engine/DetectionReveal.h/.cpp`: при `CmdDetectedByEnemy` — снятие `Shroud of Shadow`; в бою/для враждебных — раскрытие `ActorKnowledge` + `CombatGroup` и `HighAlert` на всю группу; для нейтральных вне боя — только `detectLevel = 100` без принудительного агра;
+  - `src/engine/FrameHook.h/.cpp` + `src/engine/GameEvents.h/.cpp`: тик `PlayerCharacter::Update`, toggle-хоткей `X`, отслеживание типа оружия (кинжал vs остальное), каста, спринта, активации, урона, полная очистка на загрузках / смене локации / смерти.
 - **Критерии приёмки:**
-  - сборка и автотесты зелёные;
-  - в игре сник запускается поверх `SOF9`, спринт его не ломает, таймер работает, а заполнение конуса срывает сник и агрит врага (подтверждено по `ShadowsInTheDarkness.log`).
+  - в игре при отключённом `SOF9.dll` клавиша `X` включает/выключает `Shroud of Shadow`, работает `SpeedBonus`, спринт не срывает, каст и меч срывают, конус раскрывает врага (и не агрит мирного вне боя).
 
 ---
 
 ## Этап 3 — Визуализация Фаза 1 (`SKSE Menu Framework` ImGui)
 
-### 3.1. Интерфейс `IOpenStealthRenderer` и `ImGuiOpenStealthRenderer`
+### 3.1. Интерфейс `IOpenStealthRenderer`, `ImGuiOpenStealthRenderer` и `DebugMenu`
 - **Статус:** `TODO`
-- **Зависимости:** `2.1`
-- **Цель:** визуализировать круги обнаружения, растущие красные конусы, виньетку, индикатор угроз за спиной и панель живой настройки через уже установленный в MO2 `SKSE Menu Framework`.
+- **Зависимости:** `2.2`
+- **Цель:** визуализировать ровные круги обнаружения, растущие красные конусы, виньетку, off-screen дугу угроз, опциональный HUD-таймер и панель живой настройки через локальный `SKSE Menu Framework` из MO2.
 - **Изменения:**
-  - `src/engine/IOpenStealthRenderer.h`: чистая граница рендерера (позволит в Этапе 7 подменить рендер на D3D11 Depth Decals);
-  - `src/engine/ImGuiOpenStealthRenderer.h/.cpp`:
-    - интеграция с `SKSEMenuFramework::AddHudElement` (без собственных D3D11-хуков, совместимо с `Community Shaders`);
-    - 3D → 2D проекция (`NiCamera::WorldPtToScreenPt3`) с **3D near-plane clipping** отрезков;
-    - круги обнаружения с кэшированным вертикальным raycast по земле (8–12 точек с интерполяцией высоты на склонах);
-    - заполняемый красный конус поиска + визуал `HighAlert` + затенение вне LOS;
-    - виньетка по краям экрана + **off-screen красная дуга угрозы** для врагов за спиной;
-  - `src/engine/DebugMenu.h/.cpp`: вкладка `SKSEMenuFramework::AddSectionItem` с живыми ползунками параметров формулы и визуала.
+  - подключение заголовка `SKSEMenuFramework` (из локального MO2);
+  - `src/engine/IOpenStealthRenderer.h` + `src/engine/ImGuiOpenStealthRenderer.h/.cpp`:
+    - `SKSEMenuFramework::AddHudElement` (совместимо с `Community Shaders`);
+    - 3D → 2D проекция (`NiCamera::WorldPtToScreenPt3`) с **3D near-plane clipping**;
+    - ровные круги `visualRadius` с кэшированным вертикальным raycast по земле (интерполяция на склонах);
+    - заполняемый красный конус по `coneYaw`, визуал `HighAlert`, затенение вне LOS;
+    - виньетка, off-screen красная дуга угрозы за спиной, опциональный HUD-индикатор таймера/КД (`EnableHudTimer`);
+  - `src/engine/DebugMenu.h/.cpp`: вкладка `SKSEMenuFramework::AddSectionItem` с живыми ползунками и флагами конфига.
 - **Критерии приёмки:**
-  - круги и конусы читаемы и плавно работают на склонах и при вращении камеры, не конфликтуют с `Community Shaders`, враги за спиной отображаются дугой угрозы.
+  - круги не дёргаются при обходе за спину, плавно ложатся на склоны, не конфликтуют с `Community Shaders`.
 
 ---
 
-## Этап 4 — Расширяемая система `Ambush` (`kSneakAttack` по умолчанию + кастомные эффекты)
+## Этап 4 — `Ambush` кинжалом (`Requiem` стоя) и `Shadow Dash`
 
-### 4.1. Хук `HitData`, трекинг снарядов и `AmbushDispatcher`
+### 4.1. Полноценная стоячая сник-атака кинжалом, `AmbushDispatcher` и рывок `Shadow Dash`
 - **Статус:** `TODO`
-- **Зависимости:** `2.1`
-- **Цель:** сделать первый удар из открытого сника полноценной засадой стоя (по умолчанию `kSneakAttack`, совместимо с `Requiem` и `Precision`) с расширяемым механизмом кастомных эффектов.
+- **Зависимости:** `2.2`
+- **Цель:** обеспечить полноценный стоячий `Ambush` кинжалом (с расчётом перков и иммунитетов `Requiem` + совместимостью с `Precision`) и рывок к врагу в прицеле при атаке из `Shroud of Shadow`.
 - **Изменения:**
-  - верификация адреса `HitData::Populate` / `CalculateSneakAttack` для `Skyrim SE 1.5.97` через `CommonLibSSE-NG` и `SkyrimTools`;
+  - верификация адресов `HitData::Populate` / `CalculateSneakAttack` и расчёта `kModSneakAttackMult` для `Skyrim SE 1.5.97` через `CommonLibSSE-NG` и `SkyrimTools`;
   - `src/engine/AmbushSystem.h/.cpp`:
-    - перехват ближних ударов (включая `Precision`) и выпущенных из сника снарядов/стрел;
-    - дефолтный эффект `RE::HitData::Flag::kSneakAttack` (переключается `ApplySneakAttack=0/1`);
-    - `AmbushDispatcher`: вызов C++ колбэков (`SITDAPI::AmbushCallback`), отправка `SKSE::ModCallbackEvent("SITD_AmbushHit")` и каст опционального `AmbushSpell` из INI.
+    - проверка кинжала (`RequireDagger`), перехват ударов (включая `Precision`);
+    - полноценный стоячий расчёт сник-атаки (включая перки `Requiem`, при `ApplySneakAttack=1`, с сохранением иммунитетов);
+    - `AmbushDispatcher`: применение `bonusDamage` / `damageMultiplier`, вызов `SITDAPI::AmbushCallback`, `SKSE::ModCallbackEvent("SITD_AmbushHit")` и каст опционального `AmbushSpell`;
+  - `src/engine/ShadowDash.h/.cpp`: при атаке кинжалом из `Shroud of Shadow` (если `EnableShadowDash=1`) — поиск цели в перекрестии в пределах `ShadowDashMaxDistance` с LOS, безопасный рывок за спину/к цели с проверкой геометрии (без застревания в стенах) и доворотом к врагу.
 - **Критерии приёмки:**
-  - первый удар стоя (мели и лук) в `Requiem` триггерит `kSneakAttack` (с сохранением иммунитетов Requiem), второй удар не триггерит;
-  - при `ApplySneakAttack=0` работает только кастомный эффект/событие.
+  - 1-й удар кинжалом стоя в `Requiem` получает полный множитель сник-атаки (и уважает иммунитеты), 2-й не получает;
+  - при наличии врага в прицеле выполняется чистый рывок `Shadow Dash`; при `EnableShadowDash=0` рывок отключён.
 
 ---
 
-## Этап 5 — Публичный C++ ABI, Papyrus API и опциональный ESL
+## Этап 5 — Публичный C++ ABI и Papyrus API
 
-### 5.1. Заморозка `IVSITD_1`, Papyrus (`ShadowsInTheDarkness.psc/.pex`) и инварианты
+### 5.1. Заморозка `IVSITD_1` и Papyrus (`ShadowsInTheDarkness.psc/.pex`)
 - **Статус:** `TODO`
 - **Зависимости:** `3.1`, `4.1`
-- **Цель:** открыть стабильный API для перков и сторонних модов.
+- **Цель:** открыть стабильный API для перков и сторонних модов (без ESP/ESL в v0.1).
 - **Изменения:**
-  - финализация `include/ShadowsInTheDarknessAPI.h` (`IVSITD_1`: управление Open Stealth, запросы статуса/угрозы, регистрация Ambush-колбэков);
-  - `scripts/Source/ShadowsInTheDarkness.psc` + компиляция `scripts/ShadowsInTheDarkness.pex` + проверка `papyrus_sync` в `VerifyInvariants.py`;
-  - при необходимости — минимальный ESL через `tools/GenerateEsp.py` + `espscan.py`.
+  - финализация `include/ShadowsInTheDarknessAPI.h` (`IVSITD_1`);
+  - `scripts/Source/ShadowsInTheDarkness.psc` + компиляция `scripts/ShadowsInTheDarkness.pex` + проверка `papyrus_sync` в `VerifyInvariants.py`.
 - **Критерии приёмки:** `ShadowsInTheDarkness.SDKCheck` собирается без CommonLibSSE, `VerifyInvariants.py` подтверждает синхронность Papyrus и чистоту ABI.
 
 ---
 
 ## Этап 6 — Полевая верификация в MO2 (`SBORKA`) и фиксация `v0.1.0-proto1`
 
-### 6.1. Прогон ручной матрицы `OS-01..OS-08`
+### 6.1. Прогон ручной матрицы `OS-01..OS-09`
 - **Статус:** `TODO`
 - **Зависимости:** `5.1`
-- **Цель:** подтвердить работу всей механики в реальной игре (`Skyrim SE 1.5.97`, MO2 `SBORKA`, `SOF9`, `Requiem`, `Community Shaders`, `Precision`, `SKSE Menu Framework`) и зафиксировать первый прототип тегом.
-- **Критерии приёмки:** пройдены все кейсы `OS-01..OS-08` из `docs/TESTING.md`, 0 крашей и 0 ошибок в `ShadowsInTheDarkness.log`.
+- **Цель:** подтвердить работу всей механики в реальной игре (`Skyrim SE 1.5.97`, MO2 `SBORKA`, **`SOF9` отключён**, `Requiem`, `Community Shaders`, `Precision`, `SKSE Menu Framework`) и зафиксировать первый прототип тегом.
+- **Критерии приёмки:** пройдены все кейсы `OS-01..OS-09` из `docs/TESTING.md`, 0 крашей и 0 ошибок в `ShadowsInTheDarkness.log`.
 
 ---
 
-## Этап 7 (Опциональная Фаза 2) — Нативный `D3D11DecalRenderer` (Z-буфер и рельеф)
+## Дорожная карта v0.2+ (Будущие этапы)
 
-### 7.1. Screen-Space Depth Decal с чтением Z-буфера Skyrim
-- **Статус:** `TODO`
-- **Зависимости:** `6.1`
-- **Цель:** заменить только реализацию `IOpenStealthRenderer` на нативный D3D11-рендер с Z-тестом и идеальной проекцией на лестницы/камни/стены при полной совместимости с `Community Shaders`.
-- **Критерии приёмки:** круги и конусы физически перекрываются стенами и NPC, 0 правок в `src/domain/` и публичном ABI, fallback на ImGui через `Renderer=Auto|D3D11|ImGui`.
+### Этап 7 (Опциональная Фаза 2 рендера) — Нативный `D3D11DecalRenderer`
+- **Статус:** `TODO` (зависимость: `6.1`)
+- **Цель:** заменить только реализацию `IOpenStealthRenderer` на Screen-Space Depth Decals с Z-буфером при совместимости с `Community Shaders` и fallback на ImGui (`Renderer=Auto|D3D11|ImGui`).
+
+### Этап 8 — Отдельные правила для лука в `Shroud of Shadow`
+- **Статус:** `TODO` (зависимость: `6.1`)
+- **Цель:** спроектировать и реализовать отдельную механику скрытных выстрелов из лука/арбалета (трекинг снарядов, отдельные тайминги/правила срыва и `Ambush`).
+
+### Этап 9 — Ресурс «Очки тьмы» (`Shadow Points`)
+- **Статус:** `TODO` (зависимость: `6.1`)
+- **Цель:** спроектировать и внедрить ресурс Очков тьмы в доменное ядро (источники генерации, траты на `Shroud of Shadow` / `Shadow Dash` / фантомов, HUD-отображение и API).
+
+### Этап 10 — Бессмертные теневые фантомы (`GhostTrails` + AI)
+- **Статус:** `TODO` (зависимость: `6.1`)
+- **Цель:** реализовать механику бессмертных теней/фантомов игрока, которые могут отвлекать и периодически атаковать врагов (с использованием `GhostTrails` и, при необходимости, минимального ESL-плагина `ShadowsInTheDarkness.esp`).

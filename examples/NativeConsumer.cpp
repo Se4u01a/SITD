@@ -2,8 +2,6 @@
 // Compiled by target `ShadowsInTheDarkness.SDKCheck` with zero CommonLibSSE or internal src dependencies.
 
 #define SITD_NO_WINDOWS_HELPER
-#define SOF9_NO_WINDOWS_HELPER
-#include "SOF9API.h"
 #include "ShadowsInTheDarknessAPI.h"
 
 namespace
@@ -11,12 +9,12 @@ namespace
   void SampleAmbushHandler(SITDAPI::AmbushContext* ctx, void*)
   {
     if (!ctx) return;
-    // Example: keep default kSneakAttack active while adding +15 flat bonus damage.
+    // Example: keep default sneak attack active while adding +15 flat bonus damage.
     ctx->bonusDamage += 15.0f;
   }
 }  // namespace
 
-extern "C" void SITD_SDKCheck_Verify(SITDAPI::IVSITD_1* api, SOF9API::IVSOF9_2* sof9)
+extern "C" void SITD_SDKCheck_Verify(SITDAPI::IVSITD_1* api)
 {
   if (api) {
     SITDAPI::OpenStealthOptions opts{};
@@ -31,8 +29,5 @@ extern "C" void SITD_SDKCheck_Verify(SITDAPI::IVSITD_1* api, SOF9API::IVSOF9_2* 
     const auto handle = api->RegisterAmbushCallback(&SampleAmbushHandler, nullptr);
     api->UnregisterAmbushCallback(handle);
     api->RequestStopOpenStealth();
-  }
-  if (sof9) {
-    (void)sof9->IsStealthActive();
   }
 }

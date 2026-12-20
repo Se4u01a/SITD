@@ -4,9 +4,8 @@
 Checks:
   1. domain_purity   : src/domain/ has zero Skyrim/SKSE/WinAPI/ImGui/D3D11 dependencies.
   2. abi_purity      : include/ShadowsInTheDarknessAPI.h has zero CommonLibSSE/internal/STL ABI container types.
-  3. sof9_abi_sync   : include/SOF9API.h exists and matches sibling SOF9 repo when present.
-  4. ini_sync        : every key in config/ShadowsInTheDarkness.ini is handled in OpenStealthConfig.cpp.
-  5. encoding_hygiene: no UTF-8 BOMs, no mixed CRLF+LF, and ASCII-safe .ps1 for Windows PS 5.1.
+  3. ini_sync        : every key in config/ShadowsInTheDarkness.ini is handled in OpenStealthConfig.cpp.
+  4. encoding_hygiene: no UTF-8 BOMs, no mixed CRLF+LF, and ASCII-safe .ps1 for Windows PS 5.1.
 """
 
 from __future__ import annotations
@@ -52,23 +51,6 @@ def check_abi_purity(errors: list[str]) -> None:
         for pattern, reason in forbidden_tokens:
             if re.search(pattern, stripped):
                 fail(errors, "abi_purity", f"include/ShadowsInTheDarknessAPI.h:{idx}: {reason}: '{line.strip()}'")
-
-
-def check_sof9_abi_sync(errors: list[str]) -> None:
-    local_abi = ROOT / "include" / "SOF9API.h"
-    if not local_abi.exists():
-        fail(errors, "sof9_abi_sync", "include/SOF9API.h is missing")
-        return
-    sibling_abi = ROOT.parent / "Shadows fo F9" / "include" / "SOF9API.h"
-    if sibling_abi.exists():
-        local_norm = local_abi.read_text(encoding="utf-8").replace("\r\n", "\n")
-        sibling_norm = sibling_abi.read_text(encoding="utf-8").replace("\r\n", "\n")
-        if local_norm != sibling_norm:
-            fail(
-                errors,
-                "sof9_abi_sync",
-                "include/SOF9API.h drifted from sibling '../Shadows fo F9/include/SOF9API.h'",
-            )
 
 
 def check_ini_sync(errors: list[str]) -> None:
@@ -122,7 +104,6 @@ def main() -> int:
     checks = [
         check_domain_purity,
         check_abi_purity,
-        check_sof9_abi_sync,
         check_ini_sync,
         check_encoding_hygiene,
     ]

@@ -25,7 +25,7 @@ target("ShadowsInTheDarkness")
     add_rules("commonlibsse-ng.plugin", {
         name = "ShadowsInTheDarkness",
         author = "Sequoia",
-        description = "PoE2-style open stealth with enemy detection circles, alert cones, and extensible ambush system built on SOF9"
+        description = "Standalone PoE2-style Shroud of Shadow open stealth with enemy detection circles, alert cones, and dagger ambush"
     })
     add_includedirs("src", "include")
     set_pcxxheader("src/PCH.h")
@@ -57,5 +57,5 @@ target("ShadowsInTheDarkness.SDKCheck")
     set_default(false)
     add_includedirs("include")
     add_files("examples/NativeConsumer.cpp")
-    add_headerfiles("include/ShadowsInTheDarknessAPI.h", "include/SOF9API.h")
+    add_headerfiles("include/ShadowsInTheDarknessAPI.h")
     add_cxxflags("/utf-8", "/Zc:preprocessor", "/W4", "/WX", {tools = "cl"})

@@ -15,8 +15,17 @@ namespace SITD::Domain
     float cooldown{8.0f};
     bool  pauseCooldownWhileActive{true};
     float ambushWindow{0.45f};
-    float projectileAmbushWindow{3.0f};
     float highAlertDuration{7.0f};
+
+    // [Shroud]
+    float speedBonus{25.0f};
+    float playerStealthAlpha{0.55f};
+    bool  shadowEffectShader{true};
+    bool  breakOnSprint{false};
+    bool  breakOnSpellCast{true};
+    bool  breakOnNonDaggerAttack{true};
+    bool  breakOnActivate{false};
+    bool  breakOnDamageTaken{false};
 
     // [DetectionCircle]
     float minRadius{180.0f};
@@ -25,7 +34,8 @@ namespace SITD::Domain
     float sneakWeight{3.0f};
     float levelWeight{6.0f};
     float backRadiusMult{0.72f};
-    float bossRadiusMult{1.25f};
+    float highLevelThreshold{0.0f};
+    float highLevelRadiusMult{1.25f};
     float highAlertRadiusMult{1.30f};
     float hardMaxMultiplier{1.50f};
     float closeActivationRatio{1.0f};
@@ -38,20 +48,25 @@ namespace SITD::Domain
     float highAlertSpeedMult{1.75f};
     float backSpeedMult{0.70f};
     float sneakSlowdownFactor{0.45f};
+    float maxProximityMult{1.60f};
 
     // [Ambush]
     bool        applySneakAttack{true};
-    bool        breakOnSprint{false};
-    bool        spawnPhantomOnEnter{false};
+    bool        requireDagger{true};
+    bool        enableShadowDash{true};
+    float       shadowDashMaxDistance{450.0f};
+    float       shadowDashStopOffset{90.0f};
+    bool        shadowDashBehindTarget{true};
     std::string ambushSpell{};
 
     // [Triggers]
-    std::uint32_t hotkeyScanCode{46};  // 0x2E = 'C'
+    std::uint32_t hotkeyScanCode{45};  // 0x2D = 'X'
 
     // [Visual]
     bool                 enableRenderer{true};
     bool                 enableVignette{true};
     bool                 enableOffscreenIndicators{true};
+    bool                 enableHudTimer{true};
     std::uint32_t        circleSegments{40};
     std::uint32_t        groundSamplePoints{12};
     std::array<float, 4> circleColorRGBA{0.85f, 0.92f, 1.0f, 0.45f};

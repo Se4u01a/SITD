@@ -34,10 +34,23 @@ namespace
 
     const OpenStealthConfig defaults{};
     EXPECT(NearlyEqual(defaults.duration, 10.0f));
+    EXPECT(NearlyEqual(defaults.speedBonus, 25.0f));
+    EXPECT(NearlyEqual(defaults.playerStealthAlpha, 0.55f));
+    EXPECT(defaults.shadowEffectShader);
+    EXPECT(!defaults.breakOnSprint);
+    EXPECT(defaults.breakOnSpellCast);
+    EXPECT(defaults.breakOnNonDaggerAttack);
+    EXPECT(!defaults.breakOnActivate);
+    EXPECT(!defaults.breakOnDamageTaken);
     EXPECT(NearlyEqual(defaults.minRadius, 180.0f));
     EXPECT(NearlyEqual(defaults.maxRadius, 700.0f));
-    EXPECT(!defaults.breakOnSprint);
+    EXPECT(NearlyEqual(defaults.highLevelThreshold, 0.0f));
+    EXPECT(NearlyEqual(defaults.maxProximityMult, 1.60f));
     EXPECT(defaults.applySneakAttack);
+    EXPECT(defaults.requireDagger);
+    EXPECT(defaults.enableShadowDash);
+    EXPECT(defaults.hotkeyScanCode == 45u);  // 'X'
+    EXPECT(defaults.enableHudTimer);
 
     const std::string_view ini = R"(
 [Timings]
@@ -45,8 +58,17 @@ Duration=12.5
 Cooldown=6.0
 PauseCooldownWhileActive=0
 AmbushWindow=0.55
-ProjectileAmbushWindow=4.0
 HighAlertDuration=9.0
+
+[Shroud]
+SpeedBonus=35.0
+PlayerStealthAlpha=0.40
+ShadowEffectShader=0
+BreakOnSprint=1
+BreakOnSpellCast=0
+BreakOnNonDaggerAttack=0
+BreakOnActivate=1
+BreakOnDamageTaken=1
 
 [DetectionCircle]
 MinRadius=200.0
@@ -55,7 +77,8 @@ BaseRadius=450.0
 SneakWeight=3.5
 LevelWeight=7.0
 BackRadiusMult=0.65
-BossRadiusMult=1.40
+HighLevelThreshold=-5.0
+HighLevelRadiusMult=1.40
 HighAlertRadiusMult=1.35
 HardMaxMultiplier=1.60
 CloseActivationRatio=0.9
@@ -68,20 +91,25 @@ DecaySpeed=1.50
 HighAlertSpeedMult=2.0
 BackSpeedMult=0.60
 SneakSlowdownFactor=0.50
+MaxProximityMult=1.80
 
 [Ambush]
 ApplySneakAttack=0
-BreakOnSprint=1
-SpawnPhantomOnEnter=1
+RequireDagger=0
+EnableShadowDash=0
+ShadowDashMaxDistance=600.0
+ShadowDashStopOffset=110.0
+ShadowDashBehindTarget=0
 AmbushSpell=MyMod.esp|0x800
 
 [Triggers]
-HotkeyScanCode=0x2F
+HotkeyScanCode=0x2E
 
 [Visual]
 EnableRenderer=0
 EnableVignette=0
 EnableOffscreenIndicators=0
+EnableHudTimer=0
 CircleSegments=48
 GroundSamplePoints=8
 CircleColorRGBA=0.1,0.2,0.3,0.4
@@ -97,8 +125,16 @@ LogLevel=debug
     EXPECT(NearlyEqual(cfg.cooldown, 6.0f));
     EXPECT(!cfg.pauseCooldownWhileActive);
     EXPECT(NearlyEqual(cfg.ambushWindow, 0.55f));
-    EXPECT(NearlyEqual(cfg.projectileAmbushWindow, 4.0f));
     EXPECT(NearlyEqual(cfg.highAlertDuration, 9.0f));
+
+    EXPECT(NearlyEqual(cfg.speedBonus, 35.0f));
+    EXPECT(NearlyEqual(cfg.playerStealthAlpha, 0.40f));
+    EXPECT(!cfg.shadowEffectShader);
+    EXPECT(cfg.breakOnSprint);
+    EXPECT(!cfg.breakOnSpellCast);
+    EXPECT(!cfg.breakOnNonDaggerAttack);
+    EXPECT(cfg.breakOnActivate);
+    EXPECT(cfg.breakOnDamageTaken);
 
     EXPECT(NearlyEqual(cfg.minRadius, 200.0f));
     EXPECT(NearlyEqual(cfg.maxRadius, 850.0f));
@@ -106,7 +142,8 @@ LogLevel=debug
     EXPECT(NearlyEqual(cfg.sneakWeight, 3.5f));
     EXPECT(NearlyEqual(cfg.levelWeight, 7.0f));
     EXPECT(NearlyEqual(cfg.backRadiusMult, 0.65f));
-    EXPECT(NearlyEqual(cfg.bossRadiusMult, 1.40f));
+    EXPECT(NearlyEqual(cfg.highLevelThreshold, -5.0f));
+    EXPECT(NearlyEqual(cfg.highLevelRadiusMult, 1.40f));
     EXPECT(NearlyEqual(cfg.highAlertRadiusMult, 1.35f));
     EXPECT(NearlyEqual(cfg.hardMaxMultiplier, 1.60f));
     EXPECT(NearlyEqual(cfg.closeActivationRatio, 0.9f));
@@ -118,16 +155,21 @@ LogLevel=debug
     EXPECT(NearlyEqual(cfg.highAlertSpeedMult, 2.0f));
     EXPECT(NearlyEqual(cfg.backSpeedMult, 0.60f));
     EXPECT(NearlyEqual(cfg.sneakSlowdownFactor, 0.50f));
+    EXPECT(NearlyEqual(cfg.maxProximityMult, 1.80f));
 
     EXPECT(!cfg.applySneakAttack);
-    EXPECT(cfg.breakOnSprint);
-    EXPECT(cfg.spawnPhantomOnEnter);
+    EXPECT(!cfg.requireDagger);
+    EXPECT(!cfg.enableShadowDash);
+    EXPECT(NearlyEqual(cfg.shadowDashMaxDistance, 600.0f));
+    EXPECT(NearlyEqual(cfg.shadowDashStopOffset, 110.0f));
+    EXPECT(!cfg.shadowDashBehindTarget);
     EXPECT(cfg.ambushSpell == "MyMod.esp|0x800");
-    EXPECT(cfg.hotkeyScanCode == 0x2Fu);
+    EXPECT(cfg.hotkeyScanCode == 0x2Eu);
 
     EXPECT(!cfg.enableRenderer);
     EXPECT(!cfg.enableVignette);
     EXPECT(!cfg.enableOffscreenIndicators);
+    EXPECT(!cfg.enableHudTimer);
     EXPECT(cfg.circleSegments == 48u);
     EXPECT(cfg.groundSamplePoints == 8u);
     EXPECT(NearlyEqual(cfg.circleColorRGBA[0], 0.1f));
@@ -144,9 +186,18 @@ LogLevel=debug
 [Timings]
 Duration=-99
 Cooldown=9999
+[Shroud]
+SpeedBonus=999
+PlayerStealthAlpha=-5
 [DetectionCircle]
 MinRadius=500
 MaxRadius=200
+HighLevelThreshold=-999
+[AlertCone]
+MaxProximityMult=0.2
+[Ambush]
+ShadowDashMaxDistance=5
+ShadowDashStopOffset=999
 [Visual]
 CircleSegments=2
 GroundSamplePoints=999
@@ -157,8 +208,14 @@ LogLevel=nonsense
     const auto cfg = ParseIniConfig(badIni);
     EXPECT(NearlyEqual(cfg.duration, 0.5f));
     EXPECT(NearlyEqual(cfg.cooldown, 300.0f));
+    EXPECT(NearlyEqual(cfg.speedBonus, 200.0f));
+    EXPECT(NearlyEqual(cfg.playerStealthAlpha, 0.05f));
     EXPECT(NearlyEqual(cfg.minRadius, 500.0f));
     EXPECT(NearlyEqual(cfg.maxRadius, 500.0f));  // maxRadius clamped >= minRadius
+    EXPECT(NearlyEqual(cfg.highLevelThreshold, -50.0f));
+    EXPECT(NearlyEqual(cfg.maxProximityMult, 1.0f));
+    EXPECT(NearlyEqual(cfg.shadowDashMaxDistance, 100.0f));
+    EXPECT(NearlyEqual(cfg.shadowDashStopOffset, 200.0f));
     EXPECT(cfg.circleSegments == 16u);
     EXPECT(cfg.groundSamplePoints == 24u);
     EXPECT(cfg.logLevel == "info");
@@ -169,7 +226,6 @@ LogLevel=nonsense
     SITDAPI::OpenStealthOptions opts{};
     EXPECT(opts.useDefaultDuration);
     EXPECT(!opts.ignoreCooldown);
-    EXPECT(!opts.spawnPhantom);
 
     SITDAPI::AmbushContext ctx{};
     EXPECT(ctx.applySneakAttack);

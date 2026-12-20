@@ -48,7 +48,6 @@ if (Test-Path -LiteralPath $pdbSource) {
 }
 Copy-Item -LiteralPath $iniSource -Destination (Join-Path $pluginsDir "ShadowsInTheDarkness.ini") -Force
 Copy-Item -LiteralPath (Join-Path $repoRoot "include\ShadowsInTheDarknessAPI.h") -Destination (Join-Path $sdkDir "ShadowsInTheDarknessAPI.h") -Force
-Copy-Item -LiteralPath (Join-Path $repoRoot "include\SOF9API.h") -Destination (Join-Path $sdkDir "SOF9API.h") -Force
 Copy-Item -LiteralPath (Join-Path $repoRoot "README.md") -Destination (Join-Path $docsDir "README.md") -Force
 Copy-Item -LiteralPath (Join-Path $repoRoot "docs\SPEC.md") -Destination (Join-Path $docsDir "SPEC.md") -Force
 Copy-Item -LiteralPath (Join-Path $repoRoot "docs\ARCHITECTURE.md") -Destination (Join-Path $docsDir "ARCHITECTURE.md") -Force

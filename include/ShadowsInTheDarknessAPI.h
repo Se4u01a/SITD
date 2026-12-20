@@ -3,7 +3,7 @@
 // Public DLL ABI boundary for ShadowsInTheDarkness.dll (SITD).
 // Requires no CommonLibSSE headers, no import library, and no shared STL/CRT.
 // Obtain at SKSE kPostLoad or later via:
-//   - SITDAPI::RequestPluginAPI() (V1: Open Stealth control, queries, and extensible Ambush callbacks)
+//   - SITDAPI::RequestPluginAPI() (V1: Shroud of Shadow control, queries, and extensible Ambush callbacks)
 
 #include <cstdint>
 
@@ -24,23 +24,19 @@ namespace SITDAPI
 
   enum class ActivateResult : std::uint32_t
   {
-    Accepted       = 0,
-    NotReady       = 1,
-    MissingSOF9    = 2,
-    OnCooldown     = 3,
-    PlayerInvalid  = 4
+    Accepted      = 0,
+    NotReady      = 1,
+    OnCooldown    = 2,
+    PlayerInvalid = 3
   };
 
   struct OpenStealthOptions
   {
-    // > 0.0f = timed open stealth in seconds; <= 0.0f = unlimited until Stop / EarlyBreak / DetectedByCone.
-    // NaN or -1.0f sentinel? Use durationOverride >= 0.0f:
-    //   useDefaultDuration == true  -> use INI Duration
-    //   useDefaultDuration == false -> durationSeconds (> 0 = timed, <= 0 = unlimited)
+    // useDefaultDuration == true  -> use INI Duration
+    // useDefaultDuration == false -> durationSeconds (> 0 = timed, <= 0 = unlimited until Stop / Break / DetectedByCone)
     bool          useDefaultDuration{true};
     float         durationSeconds{0.0f};
     bool          ignoreCooldown{false};
-    bool          spawnPhantom{false};
     TriggerSource source{TriggerSource::NativeAPI};
   };
 
@@ -54,7 +50,7 @@ namespace SITDAPI
     float         damageMultiplier{1.0f};
     bool          isRanged{false};
     // Initialized from INI [Ambush] ApplySneakAttack (default true).
-    // Handlers may set this to false to replace vanilla/Requiem kSneakAttack with a custom effect.
+    // Handlers may set this to false to replace vanilla/Requiem sneak attack calculation with a custom effect.
     bool          applySneakAttack{true};
   };
 

@@ -1,26 +1,26 @@
 # Status — ShadowsInTheDarkness (`SITD`)
 
 ## Быстрое восстановление контекста (Handover)
-- **Текущая веха:** `Этап 0.1` (`DONE`) — развёрнут каркас репозитория, спецификация `docs/SPEC.md`, конфиг `OpenStealthConfig`, публичный ABI `SITDAPI::IVSITD_1` и bootstrap-мост к `SOF9API::IVSOF9_2`.
-- **Связанный базовый проект:** `SOF9` (`D:\projects\Shadows fo F9`, runtime-зависимость через `include/SOF9API.h`).
+- **Текущая веха:** `Этап 0.2` (`DONE`) — полная отвязка от `SOF9.dll`, фиксация автономной спецификации `Shroud of Shadow` (`docs/SPEC.md`), обновлённого плана (`docs/PLAN.md`), флагового `OpenStealthConfig` и чистого ABI `SITDAPI::IVSITD_1`.
+- **Автономность:** `ShadowsInTheDarkness.dll` не зависит от `SOF9.dll` / `SOF9.esp` (`SOF9` отключён в MO2; его репозиторий — только read-only справочник для переноса нужных хуков).
 - **Единая команда проверки:** `.\tools\Dev.ps1 check`
 - **Блокеры:** нет.
 
 ## Реализовано и покрыто автотестами
-- **Этап `0.1` (`DONE`):**
-  - Гигиена и DX-инфраструктура: `.gitignore`, `.gitattributes`, `.editorconfig`, `.clang-format`, `.githooks/pre-commit`, `xmake.lua` (`/W4 /WX`, 3 таргета + `.vscode/compile_commands.json`), `tools/Dev.ps1`, `tools/VerifyInvariants.py` (5 инвариантов), `tools/DeployToMO2.ps1`, `tools/Package.ps1`.
-  - Документация SDD/DDD/BDD: `AGENTS.md`, `README.md`, `docs/SPEC.md`, `docs/PLAN.md`, `docs/ARCHITECTURE.md`, `docs/TESTING.md`, `docs/STATUS.md`, `docs/JOURNAL.md`.
-  - Публичные контракты и bootstrap: `include/SOF9API.h` (синхронизирован с `SOF9`), `include/ShadowsInTheDarknessAPI.h` (`IVSITD_1`), `examples/NativeConsumer.cpp`, `config/ShadowsInTheDarkness.ini`, чистый домен `src/domain/OpenStealthConfig.h/.cpp`, bootstrap `src/Plugin.cpp` (`SKSEPluginLoad` + резолв `SOF9API::IVSOF9_2` + экспорт `RequestPluginAPI`).
+- **Этап `0.1` (`DONE`):** первичная инициализация репозитория, DX-контура (`xmake.lua` `/W4 /WX`, `Dev.ps1`, `VerifyInvariants.py`, pre-commit) и документации.
+- **Этап `0.2` (`DONE`):**
+  - Полностью удалена зависимость от `SOF9` (`include/SOF9API.h`, `sof9_abi_sync`, `MissingSOF9`, ссылки в `Plugin.cpp`, `xmake.lua`, `NativeConsumer.cpp`, `Package.ps1`, `Dev.ps1`).
+  - Обновлены `docs/SPEC.md`, `docs/PLAN.md`, `docs/ARCHITECTURE.md`, `docs/TESTING.md`, `AGENTS.md`, `README.md` под автономный режим `Shroud of Shadow` (хоткей `X` toggle, работа в бою и вне боя, `SpeedBonus` + визуал, флаговые правила срыва, ровный визуальный круг + логический `BackRadiusMult`, порог `EnemyLevel >= PlayerSneak + k`, `HighAlert` на `CombatGroup`, `Ambush` кинжалом стоя для `Requiem` + рывок `Shadow Dash`, дорожная карта лука / Очков тьмы / бессмертных фантомов).
+  - Обновлены `config/ShadowsInTheDarkness.ini`, `src/domain/OpenStealthConfig.h/.cpp`, `include/ShadowsInTheDarknessAPI.h`, `tests/MainTests.cpp`.
 - **Фактически запущенные автоматические проверки:**
-  - `.\tools\Dev.ps1 check` — **5/5 инвариантов пройдено**, сборка `ShadowsInTheDarkness.dll` + `ShadowsInTheDarkness.Tests` + `ShadowsInTheDarkness.SDKCheck` под `/W4 /WX` (0 ошибок, 0 предупреждений), `ShadowsInTheDarkness.Tests` (**54 assertions passed, 0 failed**).
+  - `.\tools\Dev.ps1 check` — **4/4 инварианта пройдено**, сборка `ShadowsInTheDarkness.dll` + `ShadowsInTheDarkness.Tests` + `ShadowsInTheDarkness.SDKCheck` под `/W4 /WX` (0 ошибок, 0 предупреждений), `ShadowsInTheDarkness.Tests` (**85 assertions passed, 0 failed**).
 
 ## Подтверждено в реальной / ручной проверке (Skyrim SE `1.5.97`, MO2 `SBORKA`)
-- Пока нет (запланировано начиная с `Этапа 2–3`).
+- Пока нет (запланировано начиная с `Этапа 2–3`, при отключённом `SOF9`).
 
 ## Ожидает реальной / ручной проверки в игре
-- Загрузка `ShadowsInTheDarkness.dll` в MO2 `SBORKA` рядом с `SOF9.dll` и подтверждение резолва `SOF9API::IVSOF9_2` в `ShadowsInTheDarkness.log`.
-- Полевые тест-кейсы `OS-01..OS-08` из `docs/TESTING.md` (по мере реализации этапов `2–4`).
+- Полевые тест-кейсы `OS-01..OS-09` из `docs/TESTING.md` (по мере реализации этапов `2–4`).
 
 ## Следующие шаги
-1. Завершить верификацию `Этапа 0.1` (`.\tools\Dev.ps1 check`) и создать начальный Git-коммит.
-2. Перейти к `Этапу 1.1` — доменное ядро (`DetectionFormula`, `OpenStealthController`, `AlertCone`, `HighAlert`, `AmbushWindow`) и unit-тесты.
+1. Перейти к `Этапу 1.1` — доменное ядро (`DetectionFormula`, `OpenStealthController`, `AlertCone`, `HighAlert`, `AmbushWindow`, `ShadowDash`) и полный набор unit-тестов.
+2. Перейти к `Этапу 2.1` — перенос и адаптация автономного stealth-слоя (`DetectionOverrides`, `PlayerVisualController`, cosave `'SITD'`).

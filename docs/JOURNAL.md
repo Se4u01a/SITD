@@ -19,3 +19,23 @@
 3. **Двухфазный рендер за интерфейсом `IOpenStealthRenderer`:**
    - Фаза 1: ImGui 3D-проекция через `SKSE Menu Framework` (`AddHudElement`, уже установлен в MO2 `SBORKA`, совместим с `Community Shaders`) + живая панель тюнинга параметров.
    - Фаза 2 (опционально): нативный `D3D11DecalRenderer` с чтением Z-буфера без правок домена и API.
+
+---
+
+## 2026-12-20 — Этап 0.2: Переход к полностью автономному моду `Shroud of Shadow` (отвязка от `SOF9`)
+
+### Согласованные с пользователем изменения архитектуры и механики
+1. **Полная независимость от `SOF9.dll`:**
+   - `SOF9` в MO2 будет отключён; вместо runtime-зависимости через `SOF9API.h` нужные наработки (`DetectionOverrides`, `PlayerVisualController` с `SpeedBonus`/cosave, `FrameHook`) переносятся непосредственно в `src/engine/` `ShadowsInTheDarkness`, а всё лишнее (`SOF9` decoy/RDF/globals/API) отбрасывается.
+   - Хоткей режима `Shroud of Shadow` переведён на **`X`** (`DXScanCode = 45`, toggle-режим).
+2. **Уточнённая математика и поведение кругов/конусов:**
+   - Визуальный круг всегда ровный (`visualRadius`, без скачков при обходе за спину); `BackRadiusMult` применяется к логическому порогу обнаружения со спины.
+   - Красный конус поворачивается к игроку (`coneYaw`), растёт от центра врага к границе круга, при выходе/потере LOS замирает на последнем `coneYaw` и откатывается к `0`; `proximityFactor` линейный (`1.0..MaxProximityMult`).
+   - Множитель опасного врага (`HighLevelRadiusMult`) включается по порогу `EnemyLevel >= PlayerSneak + HighLevelThreshold` (знаковый `±k` в INI).
+   - Режим работает и вне боя: при срыве по конусу враги в бою получают раскрытие позиции и `HighAlert` на всю `CombatGroup`, а нейтральные NPC вне боя — только `detectLevel = 100` без принудительного агра.
+3. **Флаговый конфиг, `Ambush` кинжалом и `Shadow Dash`:**
+   - Все механики и ранние срывы (`SpeedBonus`, `BreakOnSprint`, `BreakOnSpellCast`, `BreakOnNonDaggerAttack`, `BreakOnActivate`, `BreakOnDamageTaken`, `EnableShadowDash`, `RequireDagger`, `ApplySneakAttack`) управляются флагами в `config/ShadowsInTheDarkness.ini`.
+   - В v0.1 `Ambush` работает только для **кинжала** (полноценная стоячая сник-атака с расчётом перков и иммунитетов `Requiem`) + опциональный рывок `Shadow Dash` к врагу в прицеле. Каст и атаки другим оружием сбрасывают `Shroud of Shadow`.
+4. **Дорожная карта v0.2+:**
+   - Вынесены в отдельные этапы: отдельные правила для **лука** (Этап 8), ресурс **«Очки тьмы»** (Этап 9), **бессмертные теневые фантомы** с опорой на `GhostTrails` (Этап 10).
+   - Подтверждено наличие локального `SKSE Menu Framework` в MO2 для Этапа 3; v0.1 остаётся без ESP/ESL.

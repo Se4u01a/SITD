@@ -41,7 +41,7 @@ $CommonLib   = if ($env:SITD_COMMONLIB)    { $env:SITD_COMMONLIB }    elseif ($e
 $MO2ModsDir  = if ($env:SITD_MO2_MODS)     { $env:SITD_MO2_MODS }     else { "D:\Games\stb\[F9] Mod Organizer\mods" }
 $SkyrimTools = if ($env:SITD_SKYRIM_TOOLS) { $env:SITD_SKYRIM_TOOLS } else { "D:\projects\SkyrimTools" }
 $DocsDir     = [Environment]::GetFolderPath("MyDocuments")
-$LogDir      = if ($env:SITD_SKYRIM_LOG_DIR) { $env:SITD_SKYRIM_LOG_DIR } else { Join-Path $DocsDir "My Games\Skyrim Special Edition\SKSE" }
+$LogDir      = if ($env:SITD_SKYRIM_LOG_DIR) { $env:SITD_SKYRIM_LOG_DIR } elseif (-not [string]::IsNullOrWhiteSpace($DocsDir)) { Join-Path $DocsDir "My Games\Skyrim Special Edition\SKSE" } else { "" }
 
 function Resolve-Python {
     if ($env:SITD_PYTHON -and (Test-Path -LiteralPath $env:SITD_PYTHON)) { return $env:SITD_PYTHON }
@@ -137,7 +137,6 @@ function Invoke-Doctor {
         @{ Name = "CommonLibSSE-NG"; Ok = (Test-Path -LiteralPath $CommonLib); Detail = $CommonLib },
         @{ Name = "SkyrimTools";     Ok = (Test-Path -LiteralPath $SkyrimTools); Detail = $SkyrimTools },
         @{ Name = "MO2 mods dir";    Ok = (Test-Path -LiteralPath $MO2ModsDir); Detail = $MO2ModsDir },
-        @{ Name = "MO2 SOF9 mod";    Ok = (Test-Path -LiteralPath (Join-Path $MO2ModsDir "SOF9\SKSE\Plugins\SOF9.dll")); Detail = (Join-Path $MO2ModsDir "SOF9") },
         @{ Name = "MO2 SMF mod";     Ok = (Test-Path -LiteralPath (Join-Path $MO2ModsDir "SKSE Menu Framework\SKSE\Plugins\SKSEMenuFramework.dll")); Detail = (Join-Path $MO2ModsDir "SKSE Menu Framework") }
     )
     foreach ($c in $checks) {
@@ -203,12 +202,12 @@ try {
             Write-Host "  check       Full pre-commit gate: invariants + build (all 3 targets) + unit tests"
             Write-Host "  test        Fast inner loop: build & run ShadowsInTheDarkness.Tests"
             Write-Host "  build       Build ShadowsInTheDarkness, ShadowsInTheDarkness.Tests, ShadowsInTheDarkness.SDKCheck"
-            Write-Host "  invariants  Run fast (<0.2s) domain/ABI/SOF9/INI/encoding checks"
+            Write-Host "  invariants  Run fast (<0.2s) domain/ABI/INI/encoding checks"
             Write-Host "  deploy      Build and deploy into MO2 (use -NoBuild to skip compilation)"
             Write-Host "  package     Run checks and build dist\ShadowsInTheDarkness-<version>.zip"
             Write-Host "  compdb      Generate .vscode\compile_commands.json for IDE/clangd"
             Write-Host "  log         Summarize latest Skyrim SKSE\ShadowsInTheDarkness.log"
-            Write-Host "  doctor      Verify local toolchain, MO2, SOF9, SMF, and git hooks"
+            Write-Host "  doctor      Verify local toolchain, MO2, SMF, and git hooks"
         }
     }
 } finally {

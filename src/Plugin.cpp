@@ -1,6 +1,5 @@
 #include "PCH.h"
 
-#include "SOF9API.h"
 #include "ShadowsInTheDarknessAPI.h"
 #include "domain/OpenStealthConfig.h"
 
@@ -20,7 +19,6 @@ namespace
   struct RuntimeState
   {
     Domain::OpenStealthConfig config{};
-    SOF9API::IVSOF9_2*        sof9{nullptr};
     bool                      dataLoaded{false};
 
     std::atomic<bool>  isActive{false};
@@ -67,7 +65,7 @@ namespace
     }
   }
 
-  // Stage 0 bootstrap API implementation (wired to OpenStealthController in Stages 1-2).
+  // Stage 0 standalone bootstrap API implementation (wired to OpenStealthController in Stages 1-2).
   class SITDPluginAPI final : public SITDAPI::IVSITD_1
   {
   public:
@@ -82,20 +80,17 @@ namespace
       if (!g_runtime || !g_runtime->dataLoaded) {
         return SITDAPI::ActivateResult::NotReady;
       }
-      if (!g_runtime->sof9) {
-        return SITDAPI::ActivateResult::MissingSOF9;
-      }
-      // Full controller & sensor wiring lands in Stage 1-2.
+      // Full controller & engine stealth wiring lands in Stages 1-2.
       return SITDAPI::ActivateResult::NotReady;
     }
 
     void RequestStopOpenStealth() override
     {
-      if (!g_runtime || !g_runtime->sof9) return;
+      if (!g_runtime) return;
       if (auto* tasks = SKSE::GetTaskInterface()) {
         tasks->AddTask([]() {
-          if (g_runtime && g_runtime->sof9 && g_runtime->isActive.exchange(false, std::memory_order_acq_rel)) {
-            g_runtime->sof9->RequestStopStealth();
+          if (g_runtime) {
+            g_runtime->isActive.store(false, std::memory_order_release);
           }
         });
       }
@@ -146,24 +141,18 @@ namespace
     if (!message || !g_runtime) return;
 
     switch (message->type) {
-      case SKSE::MessagingInterface::kPostLoad: {
-        g_runtime->sof9 = SOF9API::RequestPluginAPI_V2();
-        if (g_runtime->sof9) {
-          logger::info("Connected to SOF9.dll via SOF9API::IVSOF9_2");
-        } else {
-          logger::error("SOF9.dll (IVSOF9_2) not found! ShadowsInTheDarkness requires SOF9 >= 0.1.0.");
-        }
-        break;
-      }
       case SKSE::MessagingInterface::kDataLoaded: {
         g_runtime->dataLoaded = true;
         logger::info(
-          "ShadowsInTheDarkness data loaded (Duration={:.1f}s, MinRadius={:.0f}, MaxRadius={:.0f}, BreakOnSprint={}, ApplySneakAttack={})",
+          "ShadowsInTheDarkness data loaded (standalone, Hotkey={}, Duration={:.1f}s, SpeedBonus={:.0f}%, MinRadius={:.0f}, MaxRadius={:.0f}, "
+          "RequireDagger={}, ShadowDash={})",
+          g_runtime->config.hotkeyScanCode,
           g_runtime->config.duration,
+          g_runtime->config.speedBonus,
           g_runtime->config.minRadius,
           g_runtime->config.maxRadius,
-          g_runtime->config.breakOnSprint,
-          g_runtime->config.applySneakAttack);
+          g_runtime->config.requireDagger,
+          g_runtime->config.enableShadowDash);
         break;
       }
       default:
@@ -193,7 +182,7 @@ SKSEPluginLoad(const SKSE::LoadInterface* skse)
     log->set_level(ParseLogLevel(g_runtime->config.logLevel));
   }
 
-  logger::info("ShadowsInTheDarkness v0.1.0 initializing (Stage 0 bootstrap)");
+  logger::info("ShadowsInTheDarkness v0.1.0 initializing (standalone Stage 0.2 bootstrap)");
 
   if (auto* messaging = SKSE::GetMessagingInterface()) {
     messaging->RegisterListener(OnSKSEMessage);
