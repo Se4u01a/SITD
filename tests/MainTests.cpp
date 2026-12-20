@@ -66,6 +66,7 @@ namespace
     EXPECT(defaults.applySneakAttack);
     EXPECT(defaults.requireDagger);
     EXPECT(defaults.enableShadowDash);
+    EXPECT(NearlyEqual(defaults.shadowDashCircleRatio, 1.20f));
     EXPECT(NearlyEqual(defaults.shadowDashSpeed, 1900.0f));
     EXPECT(defaults.enableShadowWorld);
     EXPECT(NearlyEqual(defaults.shadowWorldDesaturation, 0.72f));
@@ -121,6 +122,7 @@ ApplySneakAttack=0
 RequireDagger=0
 EnableShadowDash=0
 ShadowDashMaxDistance=600.0
+ShadowDashCircleRatio=1.35
 ShadowDashStopOffset=110.0
 ShadowDashSpeed=2400.0
 ShadowDashBehindTarget=0
@@ -191,6 +193,7 @@ LogLevel=debug
     EXPECT(!cfg.requireDagger);
     EXPECT(!cfg.enableShadowDash);
     EXPECT(NearlyEqual(cfg.shadowDashMaxDistance, 600.0f));
+    EXPECT(NearlyEqual(cfg.shadowDashCircleRatio, 1.35f));
     EXPECT(NearlyEqual(cfg.shadowDashStopOffset, 110.0f));
     EXPECT(NearlyEqual(cfg.shadowDashSpeed, 2400.0f));
     EXPECT(!cfg.shadowDashBehindTarget);
@@ -737,7 +740,13 @@ LogLevel=nonsense
       EXPECT(!ctrl.TryConsumeAmbushHit(cmds));
     }
 
-    // 4. ShadowDash skipped when disabled / out of range / no LOS / already in melee range.
+    // 4. ShadowDash scales dynamically to 120% of target's detection circle radius (allows attacking from just outside the circle!).
+    const auto bigCircleDash = ComputeShadowDashPlan({0.0f, 0.0f, 0.0f}, {0.0f, 660.0f, 0.0f}, 0.0f, true, cfg, 600.0f);
+    EXPECT(bigCircleDash.shouldDash);  // 660 <= 600 * 1.20 = 720
+    EXPECT(NearlyEqual(bigCircleDash.effectiveMaxDistance, 720.0f));
+    EXPECT(!ComputeShadowDashPlan({0.0f, 0.0f, 0.0f}, {0.0f, 750.0f, 0.0f}, 0.0f, true, cfg, 600.0f).shouldDash);
+
+    // 5. ShadowDash skipped when disabled / out of range / no LOS / already in melee range.
     EXPECT(!ComputeShadowDashPlan({0.0f, 0.0f, 0.0f}, {0.0f, 600.0f, 0.0f}, 0.0f, true, cfg).shouldDash);
     EXPECT(!ComputeShadowDashPlan({0.0f, 0.0f, 0.0f}, {0.0f, 300.0f, 0.0f}, 0.0f, false, cfg).shouldDash);
     EXPECT(!ComputeShadowDashPlan({0.0f, 0.0f, 0.0f}, {0.0f, 60.0f, 0.0f}, 0.0f, true, cfg).shouldDash);

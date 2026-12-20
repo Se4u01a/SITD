@@ -132,6 +132,7 @@ namespace SITD::Domain
     config.maxProximityMult    = ClampFinite(config.maxProximityMult, 1.0f, 3.0f, 1.60f);
 
     config.shadowDashMaxDistance = ClampFinite(config.shadowDashMaxDistance, 100.0f, 1500.0f, 450.0f);
+    config.shadowDashCircleRatio = ClampFinite(config.shadowDashCircleRatio, 0.0f, 3.0f, 1.20f);
     config.shadowDashStopOffset  = ClampFinite(config.shadowDashStopOffset, 40.0f, 200.0f, 90.0f);
     config.shadowDashSpeed       = ClampFinite(config.shadowDashSpeed, 400.0f, 5000.0f, 1900.0f);
 
@@ -244,6 +245,7 @@ namespace SITD::Domain
         else if (key == "requiredagger") cfg.requireDagger = ParseBool(val, cfg.requireDagger);
         else if (key == "enableshadowdash") cfg.enableShadowDash = ParseBool(val, cfg.enableShadowDash);
         else if (key == "shadowdashmaxdistance") cfg.shadowDashMaxDistance = ParseFloat(val, cfg.shadowDashMaxDistance);
+        else if (key == "shadowdashcircleratio") cfg.shadowDashCircleRatio = ParseFloat(val, cfg.shadowDashCircleRatio);
         else if (key == "shadowdashstopoffset") cfg.shadowDashStopOffset = ParseFloat(val, cfg.shadowDashStopOffset);
         else if (key == "shadowdashspeed") cfg.shadowDashSpeed = ParseFloat(val, cfg.shadowDashSpeed);
         else if (key == "shadowdashbehindtarget") cfg.shadowDashBehindTarget = ParseBool(val, cfg.shadowDashBehindTarget);

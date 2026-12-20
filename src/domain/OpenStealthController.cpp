@@ -333,16 +333,34 @@ namespace SITD::Domain
       float extraDashWindow = 0.0f;
       if (config_.enableShadowDash && intent.hasCrosshairTarget && intent.crosshairTarget.isValidTarget &&
           intent.crosshairTarget.actorFormId != 0) {
+        float targetVisualRadius = 0.0f;
+        for (const auto& tracked : renderFrame_.enemies) {
+          if (tracked.actorFormId == intent.crosshairTarget.actorFormId) {
+            targetVisualRadius = tracked.visualRadius;
+            break;
+          }
+        }
+        if (targetVisualRadius <= 0.0f) {
+          targetVisualRadius = ComputeDetectionRadius(
+                                 intent.playerSneak,
+                                 intent.crosshairTarget.level,
+                                 false,
+                                 IsEnemyHighAlert(intent.crosshairTarget.actorFormId),
+                                 config_)
+                                 .visualRadius;
+        }
+
         const auto plan = ComputeShadowDashPlan(
           intent.playerPosition,
           intent.crosshairTarget.position,
           intent.crosshairTarget.facingYawRad,
           intent.crosshairTarget.hasLOS,
-          config_);
+          config_,
+          targetVisualRadius);
         if (plan.shouldDash) {
           const float dashDist = Distance3D(intent.playerPosition, plan.primaryDestination);
           const float safeSpd  = std::max(400.0f, config_.shadowDashSpeed);
-          extraDashWindow      = std::clamp(dashDist / safeSpd, 0.09f, 0.26f);
+          extraDashWindow      = std::clamp(dashDist / safeSpd, 0.09f, 0.34f);
 
           Command dash{};
           dash.type               = CommandType::ExecuteShadowDash;

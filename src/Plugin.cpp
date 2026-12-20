@@ -630,13 +630,20 @@ SKSEPluginLoad(const SKSE::LoadInterface* skse)
         auto* player = RE::PlayerCharacter::GetSingleton();
         if (!player) return;
 
-        const auto pos = player->GetPosition();
+        const auto  pos      = player->GetPosition();
+        const auto* avOwner  = player->AsActorValueOwner();
+        const float sneakVal = avOwner ? avOwner->GetActorValue(RE::ActorValue::kSneak) : 15.0f;
 
         Domain::AttackIntent intent{};
         intent.weapon         = weapon;
         intent.playerPosition = Domain::Vec3{pos.x, pos.y, pos.z};
+        intent.playerSneak    = sneakVal;
         if (g_runtime->config.enableShadowDash) {
-          intent.crosshairTarget    = Engine::EnemySensor::QueryCrosshairTarget(player, g_runtime->config.shadowDashMaxDistance);
+          const float maxCircleDash =
+            g_runtime->config.maxRadius * g_runtime->config.hardMaxMultiplier *
+            std::max(1.0f, g_runtime->config.shadowDashCircleRatio);
+          const float queryMaxDist  = std::max(g_runtime->config.shadowDashMaxDistance, maxCircleDash);
+          intent.crosshairTarget    = Engine::EnemySensor::QueryCrosshairTarget(player, queryMaxDist);
           intent.hasCrosshairTarget = intent.crosshairTarget.isValidTarget;
         }
 

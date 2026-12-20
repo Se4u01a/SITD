@@ -202,6 +202,7 @@ namespace SITD::Engine
       result.actorFormId   = candidate->GetFormID();
       result.position      = ToVec3(candidate->GetPosition());
       result.facingYawRad  = candidate->GetAngleZ();
+      result.level         = static_cast<float>(candidate->GetLevel());
       result.hasLOS        = world ? HasGeometricLOS(world, player, candidate) : true;
       result.isValidTarget = (result.actorFormId != 0u);
       return result.isValidTarget;

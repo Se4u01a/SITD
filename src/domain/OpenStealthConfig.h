@@ -67,6 +67,7 @@ namespace SITD::Domain
     bool        requireDagger{true};
     bool        enableShadowDash{true};
     float       shadowDashMaxDistance{450.0f};
+    float       shadowDashCircleRatio{1.20f};
     float       shadowDashStopOffset{90.0f};
     float       shadowDashSpeed{1900.0f};
     bool        shadowDashBehindTarget{true};

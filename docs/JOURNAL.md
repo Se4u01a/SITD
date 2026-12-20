@@ -174,3 +174,9 @@
 - Создан [ShadowsInTheDarkness.psc](file:///D:/projects/ShadowsInTheDarkness/scripts/Source/ShadowsInTheDarkness.psc) и скомпилирован `scripts/ShadowsInTheDarkness.pex` через `.\tools\Dev.ps1 papyrus` (`papyrusc.py` / `papyrus.exe`, 8 глобальных нативных функций).
 - Все 8 функций привязаны в [Plugin.cpp](file:///D:/projects/ShadowsInTheDarkness/src/Plugin.cpp) (`RegisterPapyrusFunctions` + lock-free `ambushWindowOpen`).
 - В [VerifyInvariants.py](file:///D:/projects/ShadowsInTheDarkness/tools/VerifyInvariants.py) добавлена 5-я проверка `papyrus_sync`; [DeployToMO2.ps1](file:///D:/projects/ShadowsInTheDarkness/tools/DeployToMO2.ps1) и [Package.ps1](file:///D:/projects/ShadowsInTheDarkness/tools/Package.ps1) обновлены для доставки `.pex` и `.psc`.
+
+
+---
+
+## 2026-12-20 — Динамическая дальность `Shadow Dash` (`120%` радиуса обнаружения врага)
+- Добавлен параметр `[Ambush] ShadowDashCircleRatio=1.20` ([OpenStealthConfig.h](file:///D:/projects/ShadowsInTheDarkness/src/domain/OpenStealthConfig.h), [DetectionFormula.cpp](file:///D:/projects/ShadowsInTheDarkness/src/domain/DetectionFormula.cpp), [OpenStealthController.cpp](file:///D:/projects/ShadowsInTheDarkness/src/domain/OpenStealthController.cpp), [ShadowDash.cpp](file:///D:/projects/ShadowsInTheDarkness/src/engine/ShadowDash.cpp), [DebugMenu.cpp](file:///D:/projects/ShadowsInTheDarkness/src/engine/DebugMenu.cpp)): эффективная дистанция рывка теперь равна `max(ShadowDashMaxDistance, targetVisualRadius * ShadowDashCircleRatio)`, позволяя начинать атаку из тени с `~120%` радиуса круга (не заходя в зону срабатывания конуса).

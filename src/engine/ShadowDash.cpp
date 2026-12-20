@@ -205,8 +205,8 @@ namespace SITD::Engine
     const RE::NiPoint3 playerPos = player->GetPosition();
     const RE::NiPoint3 targetPos = target->GetPosition();
     const float        liveDist  = playerPos.GetDistance(targetPos);
-    if (!std::isfinite(liveDist) || liveDist > config.shadowDashMaxDistance * 1.15f ||
-        liveDist <= config.shadowDashStopOffset * 0.85f) {
+    const float        maxDist   = std::max(config.shadowDashMaxDistance, cmd.dashPlan.effectiveMaxDistance);
+    if (!std::isfinite(liveDist) || liveDist > maxDist * 1.15f || liveDist <= config.shadowDashStopOffset * 0.85f) {
       return false;
     }
 
@@ -286,7 +286,7 @@ namespace SITD::Engine
     offsetFromTarget_ = RE::NiPoint3{dest.x - targetPos.x, dest.y - targetPos.y, dest.z - targetPos.z};
     flankVec_         = flank;
     elapsed_          = 0.0f;
-    duration_         = std::clamp(dashDist / safeSpd, 0.09f, 0.26f);
+    duration_         = std::clamp(dashDist / safeSpd, 0.09f, 0.34f);
     trailTimer_       = 0.0f;
 
     if (phantom) {

@@ -92,8 +92,8 @@ $$M_{\text{alert}} = \text{isHighAlert}\ ?\ \text{HighAlertRadiusMult}\ :\ 1.0$$
   - В v0.1 только атака **кинжалом** (`WEAPON_TYPE::kOneHandDagger`) из активного `Shroud of Shadow` открывает `AmbushWindow` (`0.45 с`) и потребляет заряд `Ambush` (`1 раз на сессию`).
   - Атаки любым другим оружием (мечи, топоры, луки в v0.1, кулаки, bash) при `BreakOnNonDaggerAttack = 1` просто завершают `Shroud of Shadow` без открытия `AmbushWindow`.
 - **Рывок к цели из теневого покрова (`Shadow Dash`):**
-  - Управляется флагами `[Ambush] EnableShadowDash`, `ShadowDashMaxDistance`, `ShadowDashStopOffset`, `ShadowDashSpeed`, `ShadowDashBehindTarget`.
-  - При начале атаки кинжалом из активного `Shroud of Shadow`, если в точке прицела (перекрестия) находится враг в пределах `ShadowDashMaxDistance` и с прямой видимостью (LOS), игрок выполняет стремительный рывок в стиле «Стремительного рывка» (`ShadowDashSpeed = 1900 u/s`, cubic ease-out, обход сбоку при заходе за спину, теневые шлейфы `GhostTrails` по траектории, покадровая проверка препятствий/земли и доворот к цели), с автоматическим продлением `AmbushWindow` на длительность рывка и ударом кинжала с `Ambush` по прибытии.
+  - Управляется флагами `[Ambush] EnableShadowDash`, `ShadowDashMaxDistance`, `ShadowDashCircleRatio` (дефолт `1.20` — 120% от радиуса круга обнаружения врага, чтобы бить из-за границы круга), `ShadowDashStopOffset`, `ShadowDashSpeed`, `ShadowDashBehindTarget`.
+  - При начале атаки кинжалом из активного `Shroud of Shadow`, если в точке прицела (перекрестия) находится враг в пределах `max(ShadowDashMaxDistance, visualRadius * ShadowDashCircleRatio)` и с прямой видимостью (LOS), игрок выполняет стремительный рывок в стиле «Стремительного рывка» (`ShadowDashSpeed = 1900 u/s`, cubic ease-out, обход сбоку при заходе за спину, теневые шлейфы `GhostTrails` по траектории, покадровая проверка препятствий/земли и доворот к цели), с автоматическим продлением `AmbushWindow` на длительность рывка и ударом кинжала с `Ambush` по прибытии.
 - **Полноценная стоячая сник-атака (`ApplySneakAttack = 1`):**
   - При попадании во время `AmbushWindow` система обеспечивает **полный расчёт сник-атаки** (`RE::HitData::Flag::kSneakAttack` + корректная работа перков `EntryPoint::kModSneakAttackMult` и сохранение иммунитетов `Requiem`, даже если игрок стоит в полный рост).
 - **Конвейер `AmbushDispatcher`:**
@@ -112,7 +112,7 @@ $$M_{\text{alert}} = \text{isHighAlert}\ ?\ \text{HighAlertRadiusMult}\ :\ 1.0$$
 - `[Phantom]`: `EnableEntryPhantom`, `EntryPhantomDuration`, `UseGhostTrailsDefault`, `PhantomColorRGBA`, `PhantomIntensity`, `PhantomRimPower`
 - `[DetectionCircle]`: `MinRadius`, `MaxRadius`, `BaseRadius`, `SneakWeight`, `LevelWeight`, `BackRadiusMult`, `HighLevelThreshold`, `HighLevelRadiusMult`, `HighAlertRadiusMult`, `HardMaxMultiplier`, `CloseActivationRatio`, `ScanRadius`
 - `[AlertCone]`: `ConeHalfAngleDeg`, `BaseFillSpeed`, `DecaySpeed`, `HighAlertSpeedMult`, `BackSpeedMult`, `SneakSlowdownFactor`, `MaxProximityMult`
-- `[Ambush]`: `ApplySneakAttack`, `RequireDagger`, `EnableShadowDash`, `ShadowDashMaxDistance`, `ShadowDashStopOffset`, `ShadowDashSpeed`, `ShadowDashBehindTarget`, `AmbushSpell`
+- `[Ambush]`: `ApplySneakAttack`, `RequireDagger`, `EnableShadowDash`, `ShadowDashMaxDistance`, `ShadowDashCircleRatio`, `ShadowDashStopOffset`, `ShadowDashSpeed`, `ShadowDashBehindTarget`, `AmbushSpell`
 - `[Triggers]`: `HotkeyScanCode` (`45` = `X`)
 - `[Visual]`: `EnableRenderer`, `RendererMode` (`auto|d3d11|imgui`), `EnableShadowWorld`, `ShadowWorldDesaturation`, `ShadowWorldDarken`, `ShadowWorldTintRGBA`, `CircleLightIntensity`, `EnableVignette`, `VignetteStrength`, `EnableOffscreenIndicators`, `EnableHudTimer`, `CircleSegments`, `GroundSamplePoints`, `CircleColorRGBA`, `HighAlertCircleColorRGBA`, `ConeColorRGBA`
 - `[General]`: `LogLevel`

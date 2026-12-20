@@ -125,17 +125,24 @@ namespace SITD::Domain
     Vec3                     targetPos,
     float                    targetYawRad,
     bool                     hasLOS,
-    const OpenStealthConfig& cfg) noexcept
+    const OpenStealthConfig& cfg,
+    float                    targetVisualRadius) noexcept
   {
     ShadowDashPlan plan{};
     plan.preferBehind = cfg.shadowDashBehindTarget;
+
+    const float circleRange = (std::isfinite(targetVisualRadius) && targetVisualRadius > 0.0f)
+                                ? (targetVisualRadius * cfg.shadowDashCircleRatio)
+                                : 0.0f;
+    const float maxDashDist   = std::max(cfg.shadowDashMaxDistance, circleRange);
+    plan.effectiveMaxDistance = maxDashDist;
 
     if (!cfg.enableShadowDash || !hasLOS) {
       return plan;
     }
 
     const float dist = Distance3D(playerPos, targetPos);
-    if (!std::isfinite(dist) || dist > cfg.shadowDashMaxDistance || dist <= cfg.shadowDashStopOffset) {
+    if (!std::isfinite(dist) || dist > maxDashDist || dist <= cfg.shadowDashStopOffset) {
       return plan;
     }
 

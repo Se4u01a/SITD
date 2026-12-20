@@ -19,6 +19,7 @@ namespace SITD::Domain
     Vec3  primaryDestination{};
     Vec3  fallbackDestination{};
     float facingYawToTargetRad{0.0f};
+    float effectiveMaxDistance{0.0f};
   };
 
   // Skyrim heading convention: yaw = 0 points North (+Y), yaw = +pi/2 points East (+X).
@@ -51,5 +52,6 @@ namespace SITD::Domain
     Vec3                     targetPos,
     float                    targetYawRad,
     bool                     hasLOS,
-    const OpenStealthConfig& cfg) noexcept;
+    const OpenStealthConfig& cfg,
+    float                    targetVisualRadius = 0.0f) noexcept;
 }  // namespace SITD::Domain

@@ -120,6 +120,7 @@ namespace SITD::Domain
     std::uint32_t actorFormId{0};
     Vec3          position{};
     float         facingYawRad{0.0f};
+    float         level{1.0f};
     bool          hasLOS{false};
     bool          isValidTarget{false};
   };
@@ -128,6 +129,7 @@ namespace SITD::Domain
   {
     WeaponKind            weapon{WeaponKind::Dagger};
     Vec3                  playerPosition{};
+    float                 playerSneak{15.0f};
     bool                  hasCrosshairTarget{false};
     CrosshairTargetSample crosshairTarget{};
   };
