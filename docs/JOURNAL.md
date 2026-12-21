@@ -275,3 +275,18 @@
 ### Реализация
 - Добавлен флаг `ShadowBlinkDelay=0.22` (`[0.0..0.8]`, доступен на лету в [DebugMenu.cpp](file:///D:/projects/ShadowsInTheDarkness/src/engine/DebugMenu.cpp)) в [OpenStealthConfig.h](file:///D:/projects/ShadowsInTheDarkness/src/domain/OpenStealthConfig.h), [OpenStealthConfig.cpp](file:///D:/projects/ShadowsInTheDarkness/src/domain/OpenStealthConfig.cpp) и [ShadowsInTheDarkness.ini](file:///D:/projects/ShadowsInTheDarkness/config/ShadowsInTheDarkness.ini).
 - В [ShadowDash.cpp](file:///D:/projects/ShadowsInTheDarkness/src/engine/ShadowDash.cpp) реализована фаза пред-исчезновения (`blinkDelayActive_`): на старте на игроке проигрываются `ApparitionArtSummonFX.nif` + `ApplyArtObject(0x822, 0x823)` + `ImageSpaceModifierInstanceForm::Trigger(0x81D)` + звук `0x824`, через `~30%` задержки модель растворяется в дым (`SetFade(0)`), идёт плавный FOV-импульс, после чего по актуальным координатам цели выполняется блинк за спину с `ApparitionArtSummonFXB.nif` + `ApplyArtObject` + `IMAD 0x81E` + звук `0x825` и немедленный `2.0x` парный бэкстаб.
+
+
+---
+
+## 2026-12-21 — Очистка пост-атаковых артефактов Flash Apparation и диагностика «зловещего» звука (`[SoundTrace]`)
+
+### Расследование по полному логу `[SoundTrace]` (598 строк, хук `BGSSoundDescriptorForm::DoResolve`)
+1. **Зависающие вихри в воздухе:** `ApparitionArtSummonFX*.nif` из `WizardingTraversal.esl` используют граф `Magic\IdleOnLoad.hkx` и ждут события `EndAnim`; при спавне через `BSTempEffectParticle::Spawn` (неуправляемый эффект) они зависали в мире. Убраны (`910f267`), оставлен только управляемый `player->ApplyArtObject(0x822, 0.35f)` + экранные варпы `IMAD 0x81D / 0x81E` (без дымки `_PU_ApparitionMistAttachArtFX` и без звуков `_PU_Apparate*`).
+2. **Причина «зловещего» звука (`MAGPerkShadowWarriorFire2D`, `0x0010F720`):**
+   - По полному разбору 598 строк лога `WizardingTraversal.esl` и `STB.esp` не проигрывали ни одного звука; во время самой парной анимации звучали только стандартные ванильные звуки удара кинжалом (`NPCKillStruggle`, `NPCKillStabIn`, `WPNImpactBladeVsFleshSD`, `NPCKillGore`, `NPCKillStabOut`).
+   - Единственный зловещий 4.6-секундный звук шёпота/эха — **`0x0010F720` (`MAGPerkShadowWarriorFire2D`, `MAG_Perk_ShadowWarrior_Fire_2D_01..03.wav`, ~400 КБ)** — запускался **синхронно внутри `player->ApplyEffectShader(DA02ArmorShadow 0x00081180)`** на каждой активации `Shroud of Shadow` (т.к. в `DATA+0x134` у `DA02ArmorShadow` прописан `ambientSound = 0x0010F720`), а `StopTrackedShadowShader()` не останавливал `effect->soundHandle`, из-за чего хвост звука продолжал звучать поверх и сразу после атаки (и перезапускался при повторном входе в `Shroud`).
+
+### Реализация
+- В [PlayerVisualController.cpp](file:///D:/projects/ShadowsInTheDarkness/src/engine/PlayerVisualController.cpp) добавлен RAII-гард `ScopedSilenceEffectShaderSound` (временно обнуляет `shader->data.ambientSound` только на время нашего вызова `ApplyEffectShader` и сразу восстанавливает, не ломая ванильную Эбонитовую кольчугу) + явный `effect->soundHandle.Stop()` в `StopTrackedShadowShader`.
+- Временный диагностический хук `[SoundTrace]` удалён из [ShadowDash.cpp](file:///D:/projects/ShadowsInTheDarkness/src/engine/ShadowDash.cpp).

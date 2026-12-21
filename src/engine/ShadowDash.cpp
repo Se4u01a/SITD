@@ -1128,7 +1128,7 @@ namespace SITD::Engine
       (void)player->NotifyAnimationGraph("attackStop");
     }
 
-    // 2. Expose OAR-ready graph variable.
+    // 2. Expose OAR-ready graph variable for custom ambush animations.
     (void)player->SetGraphVariableBool(kShadowAmbushGraphVar, true);
     graphVarActive_ = true;
 

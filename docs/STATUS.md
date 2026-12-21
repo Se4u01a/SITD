@@ -1,7 +1,7 @@
 # Status — ShadowsInTheDarkness (`SITD`)
 
 ## Быстрое восстановление контекста (Handover)
-- **Текущая веха:** `Этап 5.1` (`DONE`) + **Shadow Blink (`WizardingTraversal.esl` Flash Apparation с микро-задержкой `ShadowBlinkDelay=0.22s`) + Нелетальный парный бэкстаб 2.0x (`pa_1HMKillMoveBackStab`) + Реальный урон `STB`** — на старте блинка проигрывается полный эффект исчезновения *Flash Apparation* (`ApparitionArtSummonFX.nif`, `ApplyArtObject 0x822/0x823`, `IMAD 0x81D`, звук `0x824`), модель растворяется в дым, через `0.22с` выполняется блинк за спину (с пересчётом живой позиции цели, `ApparitionArtSummonFXB.nif`, `IMAD 0x81E`, звук `0x825`) и быстрая `2.0x` парная анимация с реальным списанием HP (`158–228` HP в `STB`).
+- **Текущая веха:** `Этап 5.1` (`DONE`) + **Shadow Blink (`WizardingTraversal.esl` Flash Apparation с микро-задержкой `ShadowBlinkDelay=0.22s`) + Нелетальный парный бэкстаб 2.0x (`pa_1HMKillMoveBackStab`) + Реальный урон `STB`** — на старте блинка проигрывается управляемый эффект исчезновения *Flash Apparation* (`ApplyArtObject 0x822`, `IMAD 0x81D`) без зависающих вихрей и дымки, модель растворяется в дым, через `0.22с` выполняется блинк за спину (`IMAD 0x81E`) и быстрая `2.0x` парная анимация с реальным списанием HP (`107–228` HP в `STB`), а встроенный `ambientSound` (`MAGPerkShadowWarriorFire2D`) шейдера `DA02ArmorShadow` заглушён на время нашего применения.
 - **Автономность:** `ShadowsInTheDarkness.dll` полностью независим от `SOF9.dll` / `SOF9.esp` (без ESP/ESL в v0.1).
 - **Единая команда проверки:** `.\tools\Dev.ps1 check`
 - **Блокеры:** нет.
