@@ -30,15 +30,12 @@ namespace SITD::Engine
     constexpr auto         kApparitionOriginNif    = "Poofer\\ApparitionArtSummonFX.nif";
     constexpr auto         kApparitionArrivalNif   = "Poofer\\ApparitionArtSummonFXB.nif";
     constexpr RE::FormID   kApparitionSummonArtId  = 0x00000822u;  // _PU_ApparitionArtSummonFX
-    constexpr RE::FormID   kApparitionMistArtId    = 0x00000823u;  // _PU_ApparitionMistAttachArtFX
     constexpr RE::FormID   kApparitionSoundInId    = 0x00000824u;  // _PU_ApparateFXSD
-    constexpr RE::FormID   kApparitionSoundOutId   = 0x00000825u;  // _PU_ApparateOutFXSD
     constexpr RE::FormID   kApparitionImadInId     = 0x0000081Du;  // _PU_ApparateAImod
     constexpr RE::FormID   kApparitionImadOutId    = 0x0000081Eu;  // _PU_ApparateBImod
     constexpr RE::FormID   kVanillaTeleportArtId   = 0x000EC353u;  // Skyrim.esm TimeTeleportTargetFX
     constexpr RE::FormID   kVanillaFadeInShaderId  = 0x000EC354u;  // Skyrim.esm TimeFadeIn01FXS
     constexpr RE::FormID   kVanillaFadeOutShaderId = 0x000EC355u;  // Skyrim.esm TimeFadeOut01FXS
-    constexpr RE::FormID   kVanillaShadowBurstId   = 0x000F4575u;  // Skyrim.esm ShadowmereTransFXS
     constexpr RE::FormID   kStbStealthPointsGlobal = 0x00017AA9u;  // STB.esp aaMZgv_StealthPoints
 
     // --- SE 1.5.97 KillActorHandler hook (suppresses instant-kill during our paired backstab, triggers real MeleeHit instead) ---
@@ -268,27 +265,21 @@ namespace SITD::Engine
       if (hasWizarding) {
         if (cell) {
           const RE::NiMatrix3 rot = SwingRotation(player->GetAngleZ(), 0.0f, 0.0f);
-          (void)RE::BSTempEffectParticle::Spawn(cell, 1.6f, kApparitionOriginNif, rot, originPos, 1.0f, 7, nullptr);
+          (void)RE::BSTempEffectParticle::Spawn(cell, 0.90f, kApparitionOriginNif, rot, originPos, 1.0f, 7, nullptr);
         }
         if (auto* summonArt = data->LookupForm<RE::BGSArtObject>(kApparitionSummonArtId, kWizardingPlugin)) {
-          player->ApplyArtObject(summonArt, 1.3f);
-        }
-        if (auto* mistArt = data->LookupForm<RE::BGSArtObject>(kApparitionMistArtId, kWizardingPlugin)) {
-          player->ApplyArtObject(mistArt, 1.0f);
+          player->ApplyArtObject(summonArt, 0.45f);
         }
         if (auto* imadIn = data->LookupForm<RE::TESImageSpaceModifier>(kApparitionImadInId, kWizardingPlugin)) {
           (void)RE::ImageSpaceModifierInstanceForm::Trigger(imadIn, 1.0f, nullptr);
         }
       } else {
         // Built-in vanilla Skyrim.esm shadow/teleport vanish fallback when WizardingTraversal.esl is disabled in MO2.
-        if (auto* shadowBurst = RE::TESForm::LookupByID<RE::TESEffectShader>(kVanillaShadowBurstId)) {
-          player->ApplyEffectShader(shadowBurst, 0.65f);
-        }
         if (auto* fadeOut = RE::TESForm::LookupByID<RE::TESEffectShader>(kVanillaFadeOutShaderId)) {
-          player->ApplyEffectShader(fadeOut, 0.45f);
+          player->ApplyEffectShader(fadeOut, 0.35f);
         }
         if (auto* tpArt = RE::TESForm::LookupByID<RE::BGSArtObject>(kVanillaTeleportArtId)) {
-          player->ApplyArtObject(tpArt, 0.85f);
+          player->ApplyArtObject(tpArt, 0.45f);
         }
       }
 
@@ -303,7 +294,7 @@ namespace SITD::Engine
       }
     }
 
-    void PlayBlinkArrivalEffects(RE::PlayerCharacter* player, const RE::NiPoint3& arrivalPos, bool playSound)
+    void PlayBlinkArrivalEffects(RE::PlayerCharacter* player, const RE::NiPoint3& arrivalPos, bool /*playSound*/)
     {
       if (!player) return;
       auto* data = RE::TESDataHandler::GetSingleton();
@@ -311,34 +302,17 @@ namespace SITD::Engine
 
       const bool hasWizarding = data && data->LookupModByName(kWizardingPlugin) != nullptr;
       if (hasWizarding) {
+        // Short world-space burst only (no lingering attached mist on player after the backstab).
         if (cell) {
           const RE::NiMatrix3 rot = SwingRotation(player->GetAngleZ(), 0.0f, 0.0f);
-          (void)RE::BSTempEffectParticle::Spawn(cell, 1.5f, kApparitionArrivalNif, rot, arrivalPos, 1.0f, 7, nullptr);
-        }
-        if (auto* summonArt = data->LookupForm<RE::BGSArtObject>(kApparitionSummonArtId, kWizardingPlugin)) {
-          player->ApplyArtObject(summonArt, 1.1f);
-        }
-        if (auto* mistArt = data->LookupForm<RE::BGSArtObject>(kApparitionMistArtId, kWizardingPlugin)) {
-          player->ApplyArtObject(mistArt, 0.85f);
+          (void)RE::BSTempEffectParticle::Spawn(cell, 0.65f, kApparitionArrivalNif, rot, arrivalPos, 0.90f, 7, nullptr);
         }
         if (auto* imadOut = data->LookupForm<RE::TESImageSpaceModifier>(kApparitionImadOutId, kWizardingPlugin)) {
           (void)RE::ImageSpaceModifierInstanceForm::Trigger(imadOut, 1.0f, nullptr);
         }
-        if (playSound) {
-          if (auto* snd = data->LookupForm<RE::BGSSoundDescriptorForm>(kApparitionSoundOutId, kWizardingPlugin)) {
-            PlaySoundDescriptorAt(snd, player);
-          }
-        }
       } else {
-        // Built-in vanilla Skyrim.esm shadow/teleport arrival fallback when WizardingTraversal.esl is disabled in MO2.
-        if (auto* shadowBurst = RE::TESForm::LookupByID<RE::TESEffectShader>(kVanillaShadowBurstId)) {
-          player->ApplyEffectShader(shadowBurst, 0.65f);
-        }
         if (auto* fadeIn = RE::TESForm::LookupByID<RE::TESEffectShader>(kVanillaFadeInShaderId)) {
-          player->ApplyEffectShader(fadeIn, 0.45f);
-        }
-        if (auto* tpArt = RE::TESForm::LookupByID<RE::BGSArtObject>(kVanillaTeleportArtId)) {
-          player->ApplyArtObject(tpArt, 0.85f);
+          player->ApplyEffectShader(fadeIn, 0.30f);
         }
       }
     }
@@ -1249,14 +1223,12 @@ namespace SITD::Engine
     pendingBackstab_    = false;
     faceTrackTimer_     = 0.0f;
 
-    // 1. Separated Slash Effects X multi-layer slash burst (no-op if mod is absent).
+    // 1. Optional separated Slash Effects X burst & slash sound (both disabled when AmbushSlashVfx=0).
     if (config.ambushSlashVfx) {
       SpawnSlashVfx(player, target);
-    }
-
-    // 2. Crisp slash impact sound.
-    if (config.shadowDashSound) {
-      PlaySlashSoundAt(target);
+      if (config.shadowDashSound) {
+        PlaySlashSoundAt(target);
+      }
     }
 
     // 3. Visceral impact camera shake.
