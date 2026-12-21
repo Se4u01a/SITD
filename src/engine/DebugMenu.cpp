@@ -101,28 +101,31 @@ namespace SITD::Engine
         changed |= api.sliderFloat("Max Proximity Mult", &g_uiConfig.maxProximityMult, 1.0f, 3.0f, "%.2f", 0);
       }
 
-      if (api.collapsingHeader("Ambush & Shadow Dash", 0)) {
-        changed |= api.checkbox("Apply Sneak Attack (Requiem)", &g_uiConfig.applySneakAttack);
+      if (api.collapsingHeader("Ambush & Shadow Blink / Backstab", 0)) {
+        changed |= api.checkbox("Apply Sneak Attack (Requiem/STB)", &g_uiConfig.applySneakAttack);
         changed |= api.checkbox("Require Dagger (v0.1)", &g_uiConfig.requireDagger);
-        changed |= api.checkbox("Enable Shadow Dash", &g_uiConfig.enableShadowDash);
-        changed |= api.sliderFloat("Shadow Dash Max Distance", &g_uiConfig.shadowDashMaxDistance, 100.0f, 1200.0f, "%.0f", 0);
-        changed |= api.sliderFloat("Shadow Dash Circle Ratio", &g_uiConfig.shadowDashCircleRatio, 0.0f, 2.5f, "%.2fx", 0);
-        changed |= api.sliderFloat("Shadow Dash Stop Offset", &g_uiConfig.shadowDashStopOffset, 40.0f, 200.0f, "%.0f", 0);
-        changed |= api.sliderFloat("Shadow Dash Speed (u/s)", &g_uiConfig.shadowDashSpeed, 400.0f, 5000.0f, "%.0f", 0);
+        changed |= api.checkbox("Enable Shadow Blink/Dash", &g_uiConfig.enableShadowDash);
+        changed |= api.checkbox("Instant Shadow Blink (Flash Apparation)", &g_uiConfig.shadowBlink);
+        changed |= api.checkbox("Non-Lethal Paired Backstab Killmove", &g_uiConfig.ambushPairedBackstab);
+        changed |= api.sliderFloat("Paired Backstab Speed", &g_uiConfig.ambushPairedSpeed, 0.5f, 4.0f, "%.2fx", 0);
+        changed |= api.sliderFloat("Shadow Blink Max Distance", &g_uiConfig.shadowDashMaxDistance, 100.0f, 1200.0f, "%.0f", 0);
+        changed |= api.sliderFloat("Shadow Blink Circle Ratio", &g_uiConfig.shadowDashCircleRatio, 0.0f, 2.5f, "%.2fx", 0);
+        changed |= api.sliderFloat("Stop Offset Behind Target", &g_uiConfig.shadowDashStopOffset, 40.0f, 200.0f, "%.0f", 0);
+        changed |= api.sliderFloat("Dash Speed (when Blink=0)", &g_uiConfig.shadowDashSpeed, 400.0f, 5000.0f, "%.0f", 0);
         changed |= api.sliderFloat("Dash Dissolve Alpha", &g_uiConfig.shadowDashDissolveAlpha, 0.02f, 1.0f, "%.2f", 0);
-        changed |= api.sliderFloat("Dash FOV Kick (deg)", &g_uiConfig.shadowDashFovBoost, 0.0f, 25.0f, "%.1f", 0);
-        changed |= api.checkbox("Dash & Slash Sounds", &g_uiConfig.shadowDashSound);
+        changed |= api.sliderFloat("Blink FOV Kick (deg)", &g_uiConfig.shadowDashFovBoost, 0.0f, 25.0f, "%.1f", 0);
+        changed |= api.checkbox("Blink & Slash Sounds", &g_uiConfig.shadowDashSound);
         changed |= api.checkbox("Cinematic Slow-Mo on Backstab", &g_uiConfig.ambushSlowMo);
         changed |= api.sliderFloat("Slow-Mo World Speed", &g_uiConfig.ambushSlowWorld, 0.05f, 1.0f, "%.2fx", 0);
         changed |= api.sliderFloat("Slow-Mo Player Speed", &g_uiConfig.ambushSlowPlayer, 0.25f, 2.0f, "%.2fx", 0);
         changed |= api.sliderFloat("Slow-Mo Hold (s)", &g_uiConfig.ambushSlowHold, 0.0f, 1.5f, "%.2f", 0);
         changed |= api.sliderFloat("Slow-Mo Ease-Out (s)", &g_uiConfig.ambushSlowEaseOut, 0.0f, 1.5f, "%.2f", 0);
-        changed |= api.checkbox("Fast Backstab Anim Behind Enemy", &g_uiConfig.ambushBackstabAnim);
-        changed |= api.sliderFloat("Backstab Anim Speed", &g_uiConfig.ambushAnimSpeed, 0.5f, 3.5f, "%.2fx", 0);
+        changed |= api.checkbox("Fallback Strike Anim (creatures)", &g_uiConfig.ambushBackstabAnim);
+        changed |= api.sliderFloat("Fallback Anim Speed", &g_uiConfig.ambushAnimSpeed, 0.5f, 3.5f, "%.2fx", 0);
         changed |= api.sliderFloat("Ambush Extra Damage Mult", &g_uiConfig.ambushDamageMult, 0.25f, 5.0f, "%.2fx", 0);
         changed |= api.sliderFloat("Ambush Hitstop (s)", &g_uiConfig.ambushHitstop, 0.0f, 0.25f, "%.3f", 0);
         changed |= api.checkbox("Ambush Slash VFX (ssex)", &g_uiConfig.ambushSlashVfx);
-        changed |= api.checkbox("Shadow Dash Behind Target", &g_uiConfig.shadowDashBehindTarget);
+        changed |= api.checkbox("Blink Behind Target", &g_uiConfig.shadowDashBehindTarget);
       }
 
       if (api.collapsingHeader("Visual Overlay", 0)) {

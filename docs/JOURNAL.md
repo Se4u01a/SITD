@@ -297,3 +297,11 @@
 
 - По запросу пользователя выполнен чистый откат кода, конфига, тестов и спецификации (`config/`, `src/`, `tests/`, `docs/SPEC.md`) к коммиту `55503fa` (последнее состояние до добавления `WizardingTraversal.esl` Flash Apparation blink и парной анимации `pa_1HMKillMoveBackStab`), с сохранением всей истории расследований и RE-находок (`e9cd642..1b0ccca`) в Git.
 - Прогнана полная проверка `.\tools\Dev.ps1 check` (инварианты, `/W4 /WX`, unit-тесты) и выполнен деплой в MO2 (`.\tools\Dev.ps1 deploy`).
+
+---
+
+## 2026-12-21 — Бинарная проверка звука на базе `5f1f51f` (`ShadowDashSound=0`)
+
+- Пользователь подтвердил, что на `55503fa` (`8cf22b2`) странный звук полностью отсутствует.
+- Статическая проверка `49d831b` показала: `ShadowmereTransFXS`, `TimeFadeIn01FXS`, `TimeFadeOut01FXS` имеют `ambientSound=0`, а `meshes\magic\timeteleporttargetfx.nif` не содержит звуковых нод.
+- Для изоляции виновного слоя между `55503fa` и `1b0ccca` выложено состояние `5f1f51f` (уже есть `pa_1HMKillMoveBackStab` на `2.0x` скорости и реальный урон `STB`, но ещё нет `ShadowBlinkDelay` и ванильной заглушки `TimeTeleport`/`TimeFade`) с `ShadowDashSound=0`.

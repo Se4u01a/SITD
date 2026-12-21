@@ -11,16 +11,20 @@ namespace SITD::Engine
 {
   class PhantomVisualAdapter;
 
-  // Cinematic Issen-inspired Shadow Through-Rush, Slow-Motion Backstab & Ambush Impact controller:
-  //   1. Cancels premature far-away swing (when AmbushBackstabAnim=1), disables actor collisions, spawns a visible
-  //      GhostTrails silhouette streak along the flight path, vanishes via BSFadeNode::currentFade = 0.0f.
-  //   2. On arrival behind the target: snaps facing onto their back, rematerializes, engages real-time VATS slow-motion
-  //      (world slow / player full speed), and triggers a sped-up backstab strike animation (no instant killmove!).
-  //   3. On Ambush impact: crisp real-time hitstop, separated Slash Effects X multi-layer slash VFX, slash sound,
-  //      smooth slow-mo hold & ease-out, WeaponSpeedMult restore, and clean attackStop recovery exit.
+  // Shadow Blink / Through-Rush & Non-Lethal Paired Backstab controller:
+  //   1. Instant Shadow Blink behind target (WizardingTraversal.esl Flash Apparation VFX + sounds if installed,
+  //      graceful vanilla fallback) OR classic rapid through-rush when ShadowBlink=0.
+  //   2. On humanoid targets (ActorTypeNPC) when AmbushPairedBackstab=1: plays vanilla dagger-in-the-back paired
+  //      killmove (0x000F465A pa_1HMKillMoveBackStab) with KillActorHandler intercepted so it NEVER instant-kills;
+  //      instead delivers a real non-power MeleeHit (REL::ID(37673) -> STB.dll Stealth Strike + AmbushSystem) at the
+  //      exact stab frame! If lethal -> natural death; if target survives -> exits paired idle cleanly + staggers.
+  //   3. Automatic rock-solid fallback for non-NPC creatures (wolves/spiders/dragons) or busy targets: crisp
+  //      non-power attackStart + guaranteed MeleeHit fallback so Ambush damage never whiffs.
   class ShadowDash
   {
   public:
+    static bool InstallHooks();
+
     bool Start(
       RE::PlayerCharacter*             player,
       const Domain::Command&           cmd,
@@ -43,10 +47,15 @@ namespace SITD::Engine
     void Reset(RE::PlayerCharacter* player = nullptr) noexcept;
 
     [[nodiscard]] bool IsActive() const noexcept { return active_; }
-    [[nodiscard]] bool IsSuppressingMidDashHit() const noexcept { return active_ && suppressMidDashHit_; }
+    [[nodiscard]] bool IsSuppressingMidDashHit() const noexcept { return (active_ || pendingArrivalStrike_) && suppressMidDashHit_; }
 
   private:
     using Clock = std::chrono::steady_clock;
+
+    void ExecuteArrival(RE::PlayerCharacter* player, RE::Actor* target, const RE::NiPoint3& arrivalPos, const Domain::OpenStealthConfig& config);
+    bool TryStartPairedBackstab(RE::PlayerCharacter* player, RE::Actor* target, const Domain::OpenStealthConfig& config);
+    void StartFallbackMeleeStrike(RE::PlayerCharacter* player, RE::Actor* target, const Domain::OpenStealthConfig& config);
+    void ResolvePairedBackstabStab(RE::ActorHandle victimHandle, const Domain::OpenStealthConfig& config);
 
     void SetCollisions(RE::PlayerCharacter* player, bool off) noexcept;
     void SetFade(RE::PlayerCharacter* player, float fade) noexcept;
@@ -60,6 +69,7 @@ namespace SITD::Engine
 
     bool          active_{false};
     bool          suppressMidDashHit_{false};
+    bool          pendingArrivalStrike_{false};
     std::uint32_t targetFormId_{0};
     RE::NiPoint3  startPos_{};
     RE::NiPoint3  prevPos_{};
@@ -80,10 +90,19 @@ namespace SITD::Engine
     float         fovDecayElapsed_{0.0f};
     bool          graphVarActive_{false};
 
-    // Cinematic arrival backstab strike & delta-tracked temporary WeaponSpeedMult.
+    // Paired backstab tracking & guaranteed-hit fallback.
+    bool              pairedActive_{false};
+    bool              pairedDamageDealt_{false};
+    float             pairedBeforeHP_{0.0f};
+    float             pairedBeforeStbPts_{-1.0f};
+    Clock::time_point pairedStartedAt_{};
+    Clock::time_point pairedDeadline_{};
+
     bool              pendingBackstab_{false};
     Clock::time_point backstabDeadline_{};
     std::string       deferredBackstabEvent_{};
+    float             guaranteedHitTimer_{-1.0f};
+    bool              impactLanded_{false};
     float             faceTrackTimer_{0.0f};
     float             weaponSpeedDelta_{0.0f};
     float             weaponSpeedGraphVal_{1.0f};
@@ -94,10 +113,10 @@ namespace SITD::Engine
     bool              slowActive_{false};
     Clock::time_point slowReleaseStart_{};
     float             slowLastWorld_{0.0f};
-    float             slowWorldTarget_{0.22f};
+    float             slowWorldTarget_{0.35f};
     float             slowPlayerTarget_{1.0f};
-    float             slowHoldSec_{0.26f};
-    float             slowEaseOutSec_{0.24f};
+    float             slowHoldSec_{0.22f};
+    float             slowEaseOutSec_{0.22f};
     bool              hitstopActive_{false};
     Clock::time_point hitstopUntil_{};
   };
