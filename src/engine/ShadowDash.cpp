@@ -27,10 +27,14 @@ namespace SITD::Engine
     constexpr auto         kShadowAmbushGraphVar   = "bSITD_ShadowAmbush";
     constexpr auto         kShadowDashSoundEdid    = "MAGPerkShadowWarriorFire2D";
     constexpr auto         kWizardingPlugin        = "WizardingTraversal.esl";
-    constexpr auto         kApparitionPoofNif      = "Poofer\\ApparitionArtSummonFXB.nif";
+    constexpr auto         kApparitionOriginNif    = "Poofer\\ApparitionArtSummonFX.nif";
+    constexpr auto         kApparitionArrivalNif   = "Poofer\\ApparitionArtSummonFXB.nif";
+    constexpr RE::FormID   kApparitionSummonArtId  = 0x00000822u;  // _PU_ApparitionArtSummonFX
     constexpr RE::FormID   kApparitionMistArtId    = 0x00000823u;  // _PU_ApparitionMistAttachArtFX
     constexpr RE::FormID   kApparitionSoundInId    = 0x00000824u;  // _PU_ApparateFXSD
     constexpr RE::FormID   kApparitionSoundOutId   = 0x00000825u;  // _PU_ApparateOutFXSD
+    constexpr RE::FormID   kApparitionImadInId     = 0x0000081Du;  // _PU_ApparateAImod
+    constexpr RE::FormID   kApparitionImadOutId    = 0x0000081Eu;  // _PU_ApparateBImod
     constexpr RE::FormID   kStbStealthPointsGlobal = 0x00017AA9u;  // STB.esp aaMZgv_StealthPoints
 
     // --- SE 1.5.97 KillActorHandler hook (suppresses instant-kill during our paired backstab, triggers real MeleeHit instead) ---
@@ -257,11 +261,20 @@ namespace SITD::Engine
       auto* cell = player->GetParentCell();
 
       const bool hasWizarding = data && data->LookupModByName(kWizardingPlugin) != nullptr;
-      if (hasWizarding && cell) {
-        RE::NiPoint3 fxPos = originPos;
-        fxPos.z += 50.0f;
-        const RE::NiMatrix3 rot = SwingRotation(player->GetAngleZ(), 0.0f, 0.0f);
-        (void)RE::BSTempEffectParticle::Spawn(cell, 1.5f, kApparitionPoofNif, rot, fxPos, 1.0f, 7, nullptr);
+      if (hasWizarding) {
+        if (cell) {
+          const RE::NiMatrix3 rot = SwingRotation(player->GetAngleZ(), 0.0f, 0.0f);
+          (void)RE::BSTempEffectParticle::Spawn(cell, 1.6f, kApparitionOriginNif, rot, originPos, 1.0f, 7, nullptr);
+        }
+        if (auto* summonArt = data->LookupForm<RE::BGSArtObject>(kApparitionSummonArtId, kWizardingPlugin)) {
+          player->ApplyArtObject(summonArt, 1.3f);
+        }
+        if (auto* mistArt = data->LookupForm<RE::BGSArtObject>(kApparitionMistArtId, kWizardingPlugin)) {
+          player->ApplyArtObject(mistArt, 1.0f);
+        }
+        if (auto* imadIn = data->LookupForm<RE::TESImageSpaceModifier>(kApparitionImadInId, kWizardingPlugin)) {
+          (void)RE::ImageSpaceModifierInstanceForm::Trigger(imadIn, 1.0f, nullptr);
+        }
       }
 
       if (playSound) {
@@ -284,13 +297,17 @@ namespace SITD::Engine
       const bool hasWizarding = data && data->LookupModByName(kWizardingPlugin) != nullptr;
       if (hasWizarding) {
         if (cell) {
-          RE::NiPoint3 fxPos = arrivalPos;
-          fxPos.z += 50.0f;
           const RE::NiMatrix3 rot = SwingRotation(player->GetAngleZ(), 0.0f, 0.0f);
-          (void)RE::BSTempEffectParticle::Spawn(cell, 1.5f, kApparitionPoofNif, rot, fxPos, 1.0f, 7, nullptr);
+          (void)RE::BSTempEffectParticle::Spawn(cell, 1.5f, kApparitionArrivalNif, rot, arrivalPos, 1.0f, 7, nullptr);
+        }
+        if (auto* summonArt = data->LookupForm<RE::BGSArtObject>(kApparitionSummonArtId, kWizardingPlugin)) {
+          player->ApplyArtObject(summonArt, 1.1f);
         }
         if (auto* mistArt = data->LookupForm<RE::BGSArtObject>(kApparitionMistArtId, kWizardingPlugin)) {
-          player->ApplyArtObject(mistArt, 0.75f);
+          player->ApplyArtObject(mistArt, 0.85f);
+        }
+        if (auto* imadOut = data->LookupForm<RE::TESImageSpaceModifier>(kApparitionImadOutId, kWizardingPlugin)) {
+          (void)RE::ImageSpaceModifierInstanceForm::Trigger(imadOut, 1.0f, nullptr);
         }
         if (playSound) {
           if (auto* snd = data->LookupForm<RE::BGSSoundDescriptorForm>(kApparitionSoundOutId, kWizardingPlugin)) {
@@ -777,6 +794,9 @@ namespace SITD::Engine
     g_onPairedStabFrame = {};
 
     active_               = false;
+    blinkDelayActive_     = false;
+    blinkDelayElapsed_    = 0.0f;
+    blinkDelayDuration_   = 0.22f;
     suppressMidDashHit_   = false;
     pendingArrivalStrike_ = false;
     targetFormId_         = 0u;
@@ -1126,8 +1146,28 @@ namespace SITD::Engine
     PlayBlinkOriginEffects(player, playerPos, config.shadowDashSound);
 
     if (config.shadowBlink) {
-      // Instant Shadow Blink directly behind the target's back!
       active_ = false;
+      if (config.shadowBlinkDelay > 0.01f) {
+        // Pre-blink vanish anticipation beat: player stays visible for a split second as Flash Apparation smoke
+        // wraps around them, vanishes into shadow, and then blinks behind the enemy's live position!
+        blinkDelayActive_   = true;
+        blinkDelayElapsed_  = 0.0f;
+        blinkDelayDuration_ = std::clamp(config.shadowBlinkDelay, 0.02f, 0.80f);
+        SetCollisions(player, true);
+        RE::ShakeCamera(0.10f, playerPos, 0.12f);
+
+        logger::info(
+          "ShadowBlink vanish started toward '{}' (0x{:08X}): dist={:.0f}, delay={:.2f}s, usedPrimary={}, pairedBackstab={}",
+          target->GetName(),
+          target->GetFormID(),
+          dashDist,
+          blinkDelayDuration_,
+          usedPrimary,
+          config.ambushPairedBackstab);
+        return true;
+      }
+
+      // Zero-delay instant Shadow Blink behind target's back.
       player->SetPosition(dest, true);
       prevPos_ = dest;
       ExecuteArrival(player, target, dest, config);
@@ -1260,6 +1300,75 @@ namespace SITD::Engine
     UpdateSlowMo(/*holding=*/pendingBackstab_ || pairedActive_);
 
     if (!std::isfinite(dt) || dt <= 0.0f) {
+      return;
+    }
+
+    // Pre-blink Flash Apparation vanish anticipation beat (smoke wraps player -> vanishes -> teleports behind target).
+    if (blinkDelayActive_) {
+      if (!player || player->IsDead()) {
+        Reset(player);
+        return;
+      }
+      auto* target = RE::TESForm::LookupByID<RE::Actor>(targetFormId_);
+      if (!target || target->IsDead() || target->IsDisabled() || !target->Is3DLoaded()) {
+        Reset(player);
+        return;
+      }
+      auto* playerCell = player->GetParentCell();
+      auto* targetCell = target->GetParentCell();
+      if (!playerCell || !targetCell || (playerCell->IsInteriorCell() && playerCell != targetCell)) {
+        Reset(player);
+        return;
+      }
+
+      blinkDelayElapsed_ += dt;
+      const float u = std::clamp(blinkDelayElapsed_ / std::max(0.02f, blinkDelayDuration_), 0.0f, 1.0f);
+
+      if (fovPeak_ > 0.01f) {
+        SetFovOffset(fovPeak_ * std::sin(std::numbers::pi_v<float> * 0.5f * u));
+      }
+
+      // Let the Apparation smoke wrap the player for the first ~30% (~0.06s), then vanish body into shadow!
+      if (u >= 0.30f && config.shadowDashDissolveAlpha < 0.99f) {
+        vanished_ = true;
+        SetFade(player, config.shadowDashDissolveAlpha <= 0.05f ? 0.0f : config.shadowDashDissolveAlpha);
+      }
+
+      if (u >= 1.0f) {
+        blinkDelayActive_ = false;
+
+        // Re-probe target's LIVE behind-the-back spot in case they walked during the vanish beat.
+        const RE::NiPoint3 livePlayerPos = player->GetPosition();
+        const RE::NiPoint3 liveTargetPos = target->GetPosition();
+        const float        targetYaw     = target->GetAngleZ();
+        const float        fwdX          = std::sin(targetYaw);
+        const float        fwdY          = std::cos(targetYaw);
+
+        const Domain::Vec3 liveBehind{
+          liveTargetPos.x - fwdX * config.shadowDashStopOffset,
+          liveTargetPos.y - fwdY * config.shadowDashStopOffset,
+          liveTargetPos.z,
+        };
+        const Domain::Vec3 liveFallback{
+          liveTargetPos.x + offsetFromTarget_.x,
+          liveTargetPos.y + offsetFromTarget_.y,
+          liveTargetPos.z + offsetFromTarget_.z,
+        };
+
+        RE::bhkWorld* world = playerCell->GetbhkWorld();
+        RE::NiPoint3  dest  = RE::NiPoint3{liveFallback.x, liveFallback.y, liveFallback.z};
+        if (config.shadowDashBehindTarget) {
+          if (!ProbeSafeDestination(world, livePlayerPos, liveTargetPos, liveBehind, player, target, dest)) {
+            (void)ProbeSafeDestination(world, livePlayerPos, liveTargetPos, liveFallback, player, target, dest);
+          }
+        } else {
+          (void)ProbeSafeDestination(world, livePlayerPos, liveTargetPos, liveFallback, player, target, dest);
+        }
+
+        player->SetPosition(dest, true);
+        prevPos_ = dest;
+        ExecuteArrival(player, target, dest, config);
+      }
       return;
     }
 

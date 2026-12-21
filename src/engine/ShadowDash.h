@@ -46,8 +46,11 @@ namespace SITD::Engine
     void RestoreWeaponSpeed(RE::PlayerCharacter* player) noexcept;
     void Reset(RE::PlayerCharacter* player = nullptr) noexcept;
 
-    [[nodiscard]] bool IsActive() const noexcept { return active_; }
-    [[nodiscard]] bool IsSuppressingMidDashHit() const noexcept { return (active_ || pendingArrivalStrike_) && suppressMidDashHit_; }
+    [[nodiscard]] bool IsActive() const noexcept { return active_ || blinkDelayActive_; }
+    [[nodiscard]] bool IsSuppressingMidDashHit() const noexcept
+    {
+      return (active_ || blinkDelayActive_ || pendingArrivalStrike_) && suppressMidDashHit_;
+    }
 
   private:
     using Clock = std::chrono::steady_clock;
@@ -68,6 +71,9 @@ namespace SITD::Engine
     void EndSlowMoAndHitstop() noexcept;
 
     bool          active_{false};
+    bool          blinkDelayActive_{false};
+    float         blinkDelayElapsed_{0.0f};
+    float         blinkDelayDuration_{0.22f};
     bool          suppressMidDashHit_{false};
     bool          pendingArrivalStrike_{false};
     std::uint32_t targetFormId_{0};

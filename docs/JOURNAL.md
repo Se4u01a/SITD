@@ -263,3 +263,15 @@
 - Отключён слэш-эффект по умолчанию (`AmbushSlashVfx=0` в [OpenStealthConfig.h](file:///D:/projects/ShadowsInTheDarkness/src/domain/OpenStealthConfig.h) и [ShadowsInTheDarkness.ini](file:///D:/projects/ShadowsInTheDarkness/config/ShadowsInTheDarkness.ini)).
 - Добавлено синхронное ускорение парного бэкстаба `AmbushPairedSpeed=2.0` (слайдер `[0.5..4.0]` в [DebugMenu.cpp](file:///D:/projects/ShadowsInTheDarkness/src/engine/DebugMenu.cpp)) через lock-free vtable-хуки `ModifyAnimationUpdateData` (`0x79`) в [ShadowDash.cpp](file:///D:/projects/ShadowsInTheDarkness/src/engine/ShadowDash.cpp).
 - Исправлено реальное списание HP во время `pa_1HMKillMoveBackStab`: снятие `kIsInKillMove` с жертвы сразу после `PlayIdle` (с сохранением на игроке), отслеживание `pairedBeforeHP_` / `stbStealthPts` и fallback `MeleeHit` при необходимости.
+
+
+---
+
+## 2026-12-21 — Визуал исчезновения *Flash Apparation* (`WizardingTraversal.esl`) с микро-задержкой перед блинком (`ShadowBlinkDelay=0.22`)
+
+### Причина невидимости эффекта блинка в прогоне #9
+- При телепорте на кадре `0` камера мгновенно уходила из точки старта до отрисовки стартового эффекта, а в `WizardingTraversal.esl` для исчезновения используются отдельный вихрь `HAZD 0x816` (`Poofer\ApparitionArtSummonFX.nif`), прикрепляемые `ARTO 0x822` / `0x823` (`ApplyArtObject`) и экранные варпы `IMAD 0x81D` (`_PU_ApparateAImod`) / `0x81E` (`_PU_ApparateBImod`).
+
+### Реализация
+- Добавлен флаг `ShadowBlinkDelay=0.22` (`[0.0..0.8]`, доступен на лету в [DebugMenu.cpp](file:///D:/projects/ShadowsInTheDarkness/src/engine/DebugMenu.cpp)) в [OpenStealthConfig.h](file:///D:/projects/ShadowsInTheDarkness/src/domain/OpenStealthConfig.h), [OpenStealthConfig.cpp](file:///D:/projects/ShadowsInTheDarkness/src/domain/OpenStealthConfig.cpp) и [ShadowsInTheDarkness.ini](file:///D:/projects/ShadowsInTheDarkness/config/ShadowsInTheDarkness.ini).
+- В [ShadowDash.cpp](file:///D:/projects/ShadowsInTheDarkness/src/engine/ShadowDash.cpp) реализована фаза пред-исчезновения (`blinkDelayActive_`): на старте на игроке проигрываются `ApparitionArtSummonFX.nif` + `ApplyArtObject(0x822, 0x823)` + `ImageSpaceModifierInstanceForm::Trigger(0x81D)` + звук `0x824`, через `~30%` задержки модель растворяется в дым (`SetFade(0)`), идёт плавный FOV-импульс, после чего по актуальным координатам цели выполняется блинк за спину с `ApparitionArtSummonFXB.nif` + `ApplyArtObject` + `IMAD 0x81E` + звук `0x825` и немедленный `2.0x` парный бэкстаб.
