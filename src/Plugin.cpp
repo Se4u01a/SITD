@@ -215,7 +215,8 @@ namespace
       return;
     }
 
-    g_runtime->phantom.Tick(dt, player);
+    const bool allowGhostWarmup = g_runtime->config.enableEntryPhantom || g_runtime->config.enableDashGhosts;
+    g_runtime->phantom.Tick(dt, player, allowGhostWarmup);
     g_runtime->dash.Tick(player, dt, g_runtime->config, &g_runtime->phantom, g_runtime->controller.IsAmbushWindowOpen());
 
     Domain::CrosshairTargetSample liveCrosshair{};
@@ -480,10 +481,11 @@ namespace
       case SKSE::MessagingInterface::kDataLoaded: {
         g_runtime->phantom.AcquireAPI();
         if (!g_runtime->hooksInstalled) {
-          const bool detOk   = Engine::DetectionOverrides::Install(&g_runtime->snapshot);
-          const bool visOk   = Engine::PlayerVisualController::InstallHooks();
-          const bool frameOk = Engine::InstallFrameHook(OnFrameTick);
-          const bool ambOk   = Engine::AmbushSystem::Install(Engine::AmbushSystemHooks{
+          const bool detOk    = Engine::DetectionOverrides::Install(&g_runtime->snapshot);
+          const bool visOk    = Engine::PlayerVisualController::InstallHooks();
+          const bool frameOk  = Engine::InstallFrameHook(OnFrameTick);
+          (void)Engine::ShadowDash::InstallHooks();
+          const bool ambOk    = Engine::AmbushSystem::Install(Engine::AmbushSystemHooks{
               .config            = &g_runtime->config,
               .detectionSnapshot = &g_runtime->snapshot,
               .isAmbushWindowOpen = []() -> bool {

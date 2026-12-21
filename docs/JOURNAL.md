@@ -225,3 +225,24 @@
   - В момент материализации за спиной цели (`ShadowDashStopOffset=82`) включается реалтайм-слоу-мо (`VATS::SetMagicTimeSlowdown`, `AmbushSlowWorld=0.22`, `AmbushSlowPlayer=1.0`, `VOCShoutFXSlowTimeIn`), зависший шлейф силуэтов остаётся в кадре за спиной врага, и проигрывается ускоренная анимация удара со спины (`AmbushAnimEvent=attackPowerStartInPlace`, `AmbushAnimSpeed=1.65` с безопасным откатом `WeaponSpeedMult` на завершении/ресете/`OnSave`).
   - На попадании: реальный урон без инста-ваншотов + 6-слойный слэш `separated Slash Effects X` + звук разреза + hitstop (`0.06s`) + `AmbushSlowHold` (`0.26s`) + плавный `AmbushSlowEaseOut` (`0.24s`) + быстрый `attackStop`.
 - **Верификация:** `.\tools\Dev.ps1 check` — **5/5** инвариантов, `/W4 /WX` 0 предупреждений, `ShadowsInTheDarkness.Tests` **414 assertions passed, 0 failed**.
+
+
+---
+
+## 2026-12-21 — Shadow Blink (`WizardingTraversal.esl` Flash Apparation), нелетальный парный бэкстаб (`pa_1HMKillMoveBackStab`) и фикс сник-урона в `STB`
+
+### Расследование «почему не наносился урон из сник-атаки» (RE `STB.dll` + `STB.esp` + `ShadowsInTheDarkness.log`)
+1. **Промахи в `Precision`:** в 5 из 7 рывков короткий кинжал после `attackStop` + `attackPowerStartInPlace` с дистанции `82` ед. физически не доставал движущегося Изгоя.
+2. **Настоящий конвейер скрытых ударов `STB` (`STB.dll+0x042050` `Crit::ProcessPhysCrit` на хуке `REL::ID(37673)+0x3C0`):**
+   - `STB.esp` не использует ванильные `fCombatSneak*Mult` (все равны `1.0`) и вырезал `REQ_Sneak_AnatomicalLore` из дерева навыков.
+   - Вместо этого `STB.dll` проверяет `aaMZgv_StealthPoints >= 70.0` и **`!aggressor->IsPowerAttacking()`**, умножая урон кинжала на **`2.0 × (1 + kSneakingModifier/100) × 1.6 = 3.2×+`** плюс **`250` пробивания брони** (`aaMZp_Sneak_Base`).
+   - Отправляя `attackPowerStartInPlace`, мы сами блокировали `STB.dll` проверкой `!IsPowerAttacking()`!
+
+### Реализация
+- **`GhostTrails` отключены по умолчанию:** `EnableEntryPhantom=0`, `EnableDashGhosts=0`, фоновый `Prepare()` в [PhantomVisualAdapter.cpp](file:///D:/projects/ShadowsInTheDarkness/src/engine/PhantomVisualAdapter.cpp) полностью пропускается при отключённых флагах.
+- **Shadow Blink в стиле Flash Apparation (`ShadowBlink=1`):** в [ShadowDash.cpp](file:///D:/projects/ShadowsInTheDarkness/src/engine/ShadowDash.cpp) добавлены эффекты и звуки `WizardingTraversal.esl` (`Poofer\ApparitionArtSummonFXB.nif`, `_PU_ApparitionMistAttachArtFX`, `_PU_ApparateFXSD`, `_PU_ApparateOutFXSD`) с мягким ванильным fallback (`MAGPerkShadowWarriorFire2D`), мгновенным телепортом за спину (`ShadowDashStopOffset=72`) и разворотом камеры на цель.
+- **Нелетальный парный бэкстаб (`AmbushPairedBackstab=1`, `0x000F465A pa_1HMKillMoveBackStab`):**
+  - Установлен vtable-хук на `KillActorHandler` (`SE ID 263323 / 41757`, с бинарной проверкой адреса слота 1 перед записью).
+  - В кадре удара кинжалом в спину принудительная смерть отменяется (`myKiller`, `unk2F8`, `deferredKillTimer`, `inDeferredKill` очищаются, чтобы и `KillMoveEnd` `SE ID 37660` не убил цель), а на главном потоке вызывается реальный не-силовой `MeleeHit` (`REL::ID(37673)` -> `AmbushSystem` + `STB.dll` `3.2×+` Stealth Strike + `Actor::ProcessHit`).
+  - Если реальный урон добил врага (`HP <= 0`) — естественная смерть; если враг выжил (`HP > 0`) — `StopCurrentIdle` + сброс `kIsInKillMove` + `IdleStop` + `staggerStart` `0.80` до срабатывания `Ragdoll`.
+  - На не-гуманоидах (волки/монстры) или при отказе графа — автоматический не-силовой `attackStart` + гарантированный `MeleeHit` в апексе замаха + подробное логирование `HP before -> after (dealt X, stbStealthPts=Y)`.
