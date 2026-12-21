@@ -30,7 +30,6 @@ namespace SITD::Engine
     constexpr auto         kApparitionOriginNif    = "Poofer\\ApparitionArtSummonFX.nif";
     constexpr auto         kApparitionArrivalNif   = "Poofer\\ApparitionArtSummonFXB.nif";
     constexpr RE::FormID   kApparitionSummonArtId  = 0x00000822u;  // _PU_ApparitionArtSummonFX
-    constexpr RE::FormID   kApparitionSoundInId    = 0x00000824u;  // _PU_ApparateFXSD
     constexpr RE::FormID   kApparitionImadInId     = 0x0000081Du;  // _PU_ApparateAImod
     constexpr RE::FormID   kApparitionImadOutId    = 0x0000081Eu;  // _PU_ApparateBImod
     constexpr RE::FormID   kVanillaTeleportArtId   = 0x000EC353u;  // Skyrim.esm TimeTeleportTargetFX
@@ -284,12 +283,6 @@ namespace SITD::Engine
       }
 
       if (playSound) {
-        if (hasWizarding) {
-          if (auto* snd = data->LookupForm<RE::BGSSoundDescriptorForm>(kApparitionSoundInId, kWizardingPlugin)) {
-            PlaySoundDescriptorAt(snd, player);
-            return;
-          }
-        }
         RE::PlaySound(kShadowDashSoundEdid);
       }
     }

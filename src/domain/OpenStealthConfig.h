@@ -83,7 +83,7 @@ namespace SITD::Domain
     float       shadowDashSpeed{2400.0f};
     float       shadowDashDissolveAlpha{0.04f};
     float       shadowDashFovBoost{9.0f};
-    bool        shadowDashSound{true};
+    bool        shadowDashSound{false};
     bool        ambushSlowMo{false};
     float       ambushSlowWorld{0.35f};
     float       ambushSlowPlayer{1.0f};
