@@ -93,6 +93,8 @@ namespace SITD::Engine
     // Paired backstab tracking & guaranteed-hit fallback.
     bool              pairedActive_{false};
     bool              pairedDamageDealt_{false};
+    float             pairedBeforeHP_{0.0f};
+    float             pairedBeforeStbPts_{-1.0f};
     Clock::time_point pairedStartedAt_{};
     Clock::time_point pairedDeadline_{};
 

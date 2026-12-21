@@ -246,3 +246,20 @@
   - В кадре удара кинжалом в спину принудительная смерть отменяется (`myKiller`, `unk2F8`, `deferredKillTimer`, `inDeferredKill` очищаются, чтобы и `KillMoveEnd` `SE ID 37660` не убил цель), а на главном потоке вызывается реальный не-силовой `MeleeHit` (`REL::ID(37673)` -> `AmbushSystem` + `STB.dll` `3.2×+` Stealth Strike + `Actor::ProcessHit`).
   - Если реальный урон добил врага (`HP <= 0`) — естественная смерть; если враг выжил (`HP > 0`) — `StopCurrentIdle` + сброс `kIsInKillMove` + `IdleStop` + `staggerStart` `0.80` до срабатывания `Ragdoll`.
   - На не-гуманоидах (волки/монстры) или при отказе графа — автоматический не-силовой `attackStart` + гарантированный `MeleeHit` в апексе замаха + подробное логирование `HP before -> after (dealt X, stbStealthPts=Y)`.
+
+
+---
+
+## 2026-12-21 — Фикс реального урона при парном бэкстабе (`Actor::DoDamage` `kIsInKillMove`), синхронное ускорение 2.0x (`ModifyAnimationUpdateData`) и отключение слэш-эффекта
+
+### RE-диагностика по логу прогона #8 (`HP 400 -> 400`, `totalDamage = 443.3`)
+- В `SkyrimSE.exe` 1.5.97 подтверждено по дизассемблированию:
+  1. `HitData::Populate` (`+0x7446D8`) при `target->IsInKillMove() == true` умножает урон на `10.0x` (`fCombatKillMoveDamageMult`, откуда `44.3 -> 443.3`).
+  2. `Actor::DoDamage` (`SE ID 36345`, `+0x5D6336`) проверяет `target->boolFlags & kIsInKillMove (0x4000)` и при `true` сразу возвращает `false` (**0 HP урона**).
+  3. Снятие `BOOL_FLAGS::kIsInKillMove` с **жертвы** сразу после старта `PlayIdle` (при сохранении `kIsInKillMove` на **игроке**) убирает ложный 10x-множитель, открывает реальное списание HP (включая `STB.dll` `3.2×+` Stealth Strike + 250 armor pen прямо на кадре `HitFrame`), и при этом блокирует вложенный VATS-киллкам и срыв анимации от stagger.
+- Для синхронного ускорения парной анимации (`BSSynchronizedClipGenerator` + `BGSSynchronizedAnimationInstance`) подтверждён слот `0x79` (`ModifyAnimationUpdateData(BSAnimationUpdateData&)`) на `VTABLE_PlayerCharacter[0]` и `VTABLE_Character[0]` (перехватывает все пути обновления, включая VATS `SE ID 40436`, без двойного масштабирования).
+
+### Реализация
+- Отключён слэш-эффект по умолчанию (`AmbushSlashVfx=0` в [OpenStealthConfig.h](file:///D:/projects/ShadowsInTheDarkness/src/domain/OpenStealthConfig.h) и [ShadowsInTheDarkness.ini](file:///D:/projects/ShadowsInTheDarkness/config/ShadowsInTheDarkness.ini)).
+- Добавлено синхронное ускорение парного бэкстаба `AmbushPairedSpeed=2.0` (слайдер `[0.5..4.0]` в [DebugMenu.cpp](file:///D:/projects/ShadowsInTheDarkness/src/engine/DebugMenu.cpp)) через lock-free vtable-хуки `ModifyAnimationUpdateData` (`0x79`) в [ShadowDash.cpp](file:///D:/projects/ShadowsInTheDarkness/src/engine/ShadowDash.cpp).
+- Исправлено реальное списание HP во время `pa_1HMKillMoveBackStab`: снятие `kIsInKillMove` с жертвы сразу после `PlayIdle` (с сохранением на игроке), отслеживание `pairedBeforeHP_` / `stbStealthPts` и fallback `MeleeHit` при необходимости.

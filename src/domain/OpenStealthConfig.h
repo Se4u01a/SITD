@@ -75,6 +75,7 @@ namespace SITD::Domain
     bool        enableShadowDash{true};
     bool        shadowBlink{true};
     bool        ambushPairedBackstab{true};
+    float       ambushPairedSpeed{2.0f};
     float       shadowDashMaxDistance{550.0f};
     float       shadowDashCircleRatio{0.0f};
     float       shadowDashStopOffset{72.0f};
@@ -92,7 +93,7 @@ namespace SITD::Domain
     std::string ambushAnimEvent{"attackStart"};
     float       ambushDamageMult{1.0f};
     float       ambushHitstop{0.06f};
-    bool        ambushSlashVfx{true};
+    bool        ambushSlashVfx{false};
     bool        shadowDashBehindTarget{true};
     std::string ambushSpell{};
 

@@ -74,6 +74,7 @@ namespace
     EXPECT(defaults.enableShadowDash);
     EXPECT(defaults.shadowBlink);
     EXPECT(defaults.ambushPairedBackstab);
+    EXPECT(NearlyEqual(defaults.ambushPairedSpeed, 2.0f));
     EXPECT(NearlyEqual(defaults.shadowDashMaxDistance, 550.0f));
     EXPECT(NearlyEqual(defaults.shadowDashCircleRatio, 0.0f));
     EXPECT(NearlyEqual(defaults.shadowDashStopOffset, 72.0f));
@@ -91,7 +92,7 @@ namespace
     EXPECT(defaults.ambushAnimEvent == "attackStart");
     EXPECT(NearlyEqual(defaults.ambushDamageMult, 1.0f));
     EXPECT(NearlyEqual(defaults.ambushHitstop, 0.06f));
-    EXPECT(defaults.ambushSlashVfx);
+    EXPECT(!defaults.ambushSlashVfx);
     EXPECT(defaults.enableShadowWorld);
     EXPECT(NearlyEqual(defaults.shadowWorldDesaturation, 0.72f));
     EXPECT(NearlyEqual(defaults.shadowWorldDarken, 0.12f));
@@ -158,6 +159,7 @@ RequireDagger=0
 EnableShadowDash=0
 ShadowBlink=0
 AmbushPairedBackstab=0
+AmbushPairedSpeed=2.5
 ShadowDashMaxDistance=600.0
 ShadowDashCircleRatio=1.35
 ShadowDashStopOffset=110.0
@@ -175,7 +177,7 @@ AmbushAnimSpeed=2.10
 AmbushAnimEvent=attackPowerStartRight
 AmbushDamageMult=1.75
 AmbushHitstop=0.09
-AmbushSlashVfx=0
+AmbushSlashVfx=1
 ShadowDashBehindTarget=0
 AmbushSpell=MyMod.esp|0x800
 
@@ -255,6 +257,7 @@ LogLevel=debug
     EXPECT(!cfg.enableShadowDash);
     EXPECT(!cfg.shadowBlink);
     EXPECT(!cfg.ambushPairedBackstab);
+    EXPECT(NearlyEqual(cfg.ambushPairedSpeed, 2.5f));
     EXPECT(NearlyEqual(cfg.shadowDashMaxDistance, 600.0f));
     EXPECT(NearlyEqual(cfg.shadowDashCircleRatio, 1.35f));
     EXPECT(NearlyEqual(cfg.shadowDashStopOffset, 110.0f));
@@ -272,7 +275,7 @@ LogLevel=debug
     EXPECT(cfg.ambushAnimEvent == "attackPowerStartRight");
     EXPECT(NearlyEqual(cfg.ambushDamageMult, 1.75f));
     EXPECT(NearlyEqual(cfg.ambushHitstop, 0.09f));
-    EXPECT(!cfg.ambushSlashVfx);
+    EXPECT(cfg.ambushSlashVfx);
     EXPECT(!cfg.shadowDashBehindTarget);
     EXPECT(cfg.ambushSpell == "MyMod.esp|0x800");
     EXPECT(cfg.hotkeyScanCode == 0x2Eu);

@@ -137,6 +137,7 @@ namespace SITD::Domain
     config.sneakSlowdownFactor = ClampFinite(config.sneakSlowdownFactor, 0.0f, 0.75f, 0.45f);
     config.maxProximityMult    = ClampFinite(config.maxProximityMult, 1.0f, 3.0f, 1.60f);
 
+    config.ambushPairedSpeed       = ClampFinite(config.ambushPairedSpeed, 0.5f, 4.0f, 2.0f);
     config.shadowDashMaxDistance   = ClampFinite(config.shadowDashMaxDistance, 100.0f, 1500.0f, 550.0f);
     config.shadowDashCircleRatio   = ClampFinite(config.shadowDashCircleRatio, 0.0f, 3.0f, 0.0f);
     config.shadowDashStopOffset    = ClampFinite(config.shadowDashStopOffset, 40.0f, 200.0f, 72.0f);
@@ -271,6 +272,7 @@ namespace SITD::Domain
         else if (key == "enableshadowdash") cfg.enableShadowDash = ParseBool(val, cfg.enableShadowDash);
         else if (key == "shadowblink") cfg.shadowBlink = ParseBool(val, cfg.shadowBlink);
         else if (key == "ambushpairedbackstab") cfg.ambushPairedBackstab = ParseBool(val, cfg.ambushPairedBackstab);
+        else if (key == "ambushpairedspeed") cfg.ambushPairedSpeed = ParseFloat(val, cfg.ambushPairedSpeed);
         else if (key == "shadowdashmaxdistance") cfg.shadowDashMaxDistance = ParseFloat(val, cfg.shadowDashMaxDistance);
         else if (key == "shadowdashcircleratio") cfg.shadowDashCircleRatio = ParseFloat(val, cfg.shadowDashCircleRatio);
         else if (key == "shadowdashstopoffset") cfg.shadowDashStopOffset = ParseFloat(val, cfg.shadowDashStopOffset);

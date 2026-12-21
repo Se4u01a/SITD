@@ -35,10 +35,43 @@ namespace SITD::Engine
 
     // --- SE 1.5.97 KillActorHandler hook (suppresses instant-kill during our paired backstab, triggers real MeleeHit instead) ---
     using KillActorExecuteFn = bool (*)(void* self, RE::Actor* victim, const RE::BSFixedString& event);
-    REL::Relocation<KillActorExecuteFn>            g_origKillActorExecute;
-    bool                                           g_killActorHookInstalled{false};
-    std::atomic<RE::FormID>                        g_pairedVictimFormId{0u};
-    std::function<void(RE::ActorHandle)>           g_onPairedStabFrame{};
+    REL::Relocation<KillActorExecuteFn>  g_origKillActorExecute;
+    bool                                 g_killActorHookInstalled{false};
+    std::atomic<RE::FormID>              g_pairedVictimFormId{0u};
+    std::function<void(RE::ActorHandle)> g_onPairedStabFrame{};
+
+    // --- SE 1.5.97 ModifyAnimationUpdateData (vtable slot 0x79) hooks for synchronized 2x paired animation speed ---
+    // Verified: PlayerCharacter::ModifyAnimationUpdateData calls Actor::ModifyAnimationUpdateData directly (not via Character vtable),
+    // so hooking VTABLE_PlayerCharacter[0] slot 0x79 and VTABLE_Character[0] slot 0x79 scales both participants in lockstep without double-scaling.
+    using ModifyAnimUpdateFn = void (*)(RE::Actor* self, RE::BSAnimationUpdateData& data);
+    REL::Relocation<ModifyAnimUpdateFn> g_origPlayerModifyAnimUpdate;
+    REL::Relocation<ModifyAnimUpdateFn> g_origCharModifyAnimUpdate;
+    bool                                g_animSpeedHooksInstalled{false};
+    std::atomic<RE::FormID>             g_speedBoostVictimFormId{0u};
+    std::atomic<float>                  g_speedBoostMult{1.0f};
+
+    void PlayerModifyAnimUpdateThunk(RE::Actor* self, RE::BSAnimationUpdateData& data)
+    {
+      g_origPlayerModifyAnimUpdate(self, data);
+      if (g_speedBoostVictimFormId.load(std::memory_order_acquire) != 0u) {
+        const float mult = g_speedBoostMult.load(std::memory_order_relaxed);
+        if (std::isfinite(mult) && std::fabs(mult - 1.0f) > 1e-2f) {
+          data.deltaTime *= mult;
+        }
+      }
+    }
+
+    void CharModifyAnimUpdateThunk(RE::Actor* self, RE::BSAnimationUpdateData& data)
+    {
+      g_origCharModifyAnimUpdate(self, data);
+      const RE::FormID targetId = g_speedBoostVictimFormId.load(std::memory_order_acquire);
+      if (targetId != 0u && self && self->GetFormID() == targetId) {
+        const float mult = g_speedBoostMult.load(std::memory_order_relaxed);
+        if (std::isfinite(mult) && std::fabs(mult - 1.0f) > 1e-2f) {
+          data.deltaTime *= mult;
+        }
+      }
+    }
 
     void NeutralizeKillMoveDeathState(RE::Actor* victim) noexcept
     {
@@ -487,6 +520,15 @@ namespace SITD::Engine
     g_origKillActorExecute   = vtbl.write_vfunc(1, KillActorExecuteThunk);
     g_killActorHookInstalled = true;
     logger::info("Installed non-lethal paired backstab hook on KillActorHandler (SE ID 263323/41757)");
+
+    if (!g_animSpeedHooksInstalled) {
+      REL::Relocation<std::uintptr_t> playerVtbl{RE::VTABLE_PlayerCharacter[0]};
+      REL::Relocation<std::uintptr_t> charVtbl{RE::VTABLE_Character[0]};
+      g_origPlayerModifyAnimUpdate = playerVtbl.write_vfunc(0x79, PlayerModifyAnimUpdateThunk);
+      g_origCharModifyAnimUpdate   = charVtbl.write_vfunc(0x79, CharModifyAnimUpdateThunk);
+      g_animSpeedHooksInstalled    = true;
+      logger::info("Installed synchronized paired animation speed hooks on ModifyAnimationUpdateData (slot 0x79)");
+    }
     return true;
   }
 
@@ -724,6 +766,8 @@ namespace SITD::Engine
 
   void ShadowDash::Reset(RE::PlayerCharacter* player) noexcept
   {
+    g_speedBoostVictimFormId.store(0u, std::memory_order_release);
+    g_speedBoostMult.store(1.0f, std::memory_order_relaxed);
     const RE::FormID prevPaired = g_pairedVictimFormId.exchange(0u, std::memory_order_acq_rel);
     if (prevPaired != 0u) {
       if (auto* prevTarget = RE::TESForm::LookupByID<RE::Actor>(prevPaired)) {
@@ -743,6 +787,8 @@ namespace SITD::Engine
     duration_             = 0.14f;
     pairedActive_         = false;
     pairedDamageDealt_    = false;
+    pairedBeforeHP_       = 0.0f;
+    pairedBeforeStbPts_   = -1.0f;
     pendingBackstab_      = false;
     deferredBackstabEvent_.clear();
     guaranteedHitTimer_ = -1.0f;
@@ -771,6 +817,7 @@ namespace SITD::Engine
     auto  victimPtr = victimHandle.get();
     auto* victim    = victimPtr.get();
 
+    g_speedBoostVictimFormId.store(0u, std::memory_order_release);
     pairedActive_      = false;
     pairedDamageDealt_ = true;
     pendingBackstab_   = false;
@@ -780,46 +827,52 @@ namespace SITD::Engine
     }
 
     NeutralizeKillMoveDeathState(victim);
+    // Critical (SkyrimSE.exe+0x5D6336): Actor::DoDamage returns false (0 HP damage) whenever target has kIsInKillMove!
+    // Clearing kIsInKillMove on victim while keeping it on player prevents 10x killmove mult AND allows full real HP damage.
+    victim->GetActorRuntimeData().boolFlags.reset(RE::Actor::BOOL_FLAGS::kIsInKillMove);
 
     auto*       av         = victim->AsActorValueOwner();
-    const float beforeHP   = av ? av->GetActorValue(RE::ActorValue::kHealth) : 0.0f;
-    const float stbStealth = ReadStbStealthPoints();
+    const float currentHP  = av ? av->GetActorValue(RE::ActorValue::kHealth) : 0.0f;
+    const float beforeHP   = (pairedBeforeHP_ > 0.0f) ? pairedBeforeHP_ : currentHP;
+    const float stbBefore  = (pairedBeforeStbPts_ >= 0.0f) ? pairedBeforeStbPts_ : ReadStbStealthPoints();
 
-    // Deliver 100% real Skyrim non-power melee sneak attack hit!
-    // In a paired idle, !player->IsPowerAttacking() is true, so STB.dll applies full 3.2x+ Stealth Strike & armor pen,
-    // and HitData::Populate runs our AmbushSystem (kModSneakAttackMult, AmbushDamageMult, Slash VFX, hitstop, callbacks).
-    TriggerRealMeleeHit(player, victim);
+    // If pa_1HMKillMoveBackStab's own HitFrame didn't already land real damage on the stab, deliver real MeleeHit now!
+    if (!impactLanded_ || (currentHP >= beforeHP - 0.5f && !victim->IsDead())) {
+      TriggerRealMeleeHit(player, victim);
+    }
 
-    const float afterHP = av ? av->GetActorValue(RE::ActorValue::kHealth) : 0.0f;
-    const float dealt   = std::max(0.0f, beforeHP - afterHP);
-    const bool  lethal  = victim->IsDead() || afterHP <= 0.0f;
+    const float afterHP  = av ? av->GetActorValue(RE::ActorValue::kHealth) : 0.0f;
+    const float dealt    = std::max(0.0f, beforeHP - afterHP);
+    const float stbAfter = ReadStbStealthPoints();
+    const bool  lethal   = victim->IsDead() || afterHP <= 0.0f;
 
     if (lethal) {
       if (!victim->IsDead() && !victim->IsEssential()) {
         victim->KillImpl(player, std::max(1.0f, dealt), true, false);
       }
       logger::info(
-        "Paired backstab LETHAL on '{}' (0x{:08X}): HP {:.0f} -> {:.0f} (dealt {:.1f}, stbStealthPts={:.1f})",
+        "Paired backstab LETHAL on '{}' (0x{:08X}): HP {:.0f} -> {:.0f} (dealt {:.1f}, stbStealthPts={:.1f}->{:.1f})",
         victim->GetName(),
         victim->GetFormID(),
         beforeHP,
         afterHP,
         dealt,
-        stbStealth);
+        stbBefore,
+        stbAfter);
     } else {
       // Survived! Cleanly release both actors from the paired killmove BEFORE Ragdoll fires, and stagger the victim!
       ForceExitPairedIdle(player, victim, /*staggerVictim=*/true);
       logger::info(
-        "Paired backstab NON-LETHAL on '{}' (0x{:08X}): HP {:.0f} -> {:.0f} (dealt {:.1f}, stbStealthPts={:.1f})",
+        "Paired backstab NON-LETHAL on '{}' (0x{:08X}): HP {:.0f} -> {:.0f} (dealt {:.1f}, stbStealthPts={:.1f}->{:.1f})",
         victim->GetName(),
         victim->GetFormID(),
         beforeHP,
         afterHP,
         dealt,
-        stbStealth);
+        stbBefore,
+        stbAfter);
     }
 
-    // Ensure Ambush impact visuals/hitstop still ran even if AmbushWindow closed slightly early.
     if (!impactLanded_) {
       OnAmbushImpact(player, victim, config);
     }
@@ -870,22 +923,37 @@ namespace SITD::Engine
       return false;
     }
 
-    pairedActive_      = true;
-    pairedDamageDealt_ = false;
-    pairedStartedAt_   = Clock::now();
-    pairedDeadline_    = pairedStartedAt_ + std::chrono::duration_cast<Clock::duration>(
-                                              std::chrono::duration<float>(kPairedTimeoutSec));
-    pendingBackstab_   = true;
-    backstabDeadline_  = pairedDeadline_;
+    pairedActive_       = true;
+    pairedDamageDealt_  = false;
+    pairedBeforeHP_     = target->AsActorValueOwner() ? target->AsActorValueOwner()->GetActorValue(RE::ActorValue::kHealth) : 0.0f;
+    pairedBeforeStbPts_ = ReadStbStealthPoints();
+    pairedStartedAt_    = Clock::now();
+    pairedDeadline_     = pairedStartedAt_ + std::chrono::duration_cast<Clock::duration>(
+                                               std::chrono::duration<float>(kPairedTimeoutSec));
+    pendingBackstab_    = true;
+    backstabDeadline_   = pairedDeadline_;
+
+    // Unlock real HP damage on victim right away (clear kIsInKillMove & failsafe kill state on victim while
+    // keeping kIsInKillMove SET on player so nested killcams & hit-stagger stay suppressed during the stab!).
+    // This makes the animation's own HitFrame deal real non-10x damage + STB.dll 3.2x+ Stealth Strike on contact!
+    NeutralizeKillMoveDeathState(target);
+    target->GetActorRuntimeData().boolFlags.reset(RE::Actor::BOOL_FLAGS::kIsInKillMove);
+
+    // Engage synchronized animation speed boost (default 2.0x) for BOTH player and target via ModifyAnimationUpdateData.
+    g_speedBoostMult.store(std::clamp(config.ambushPairedSpeed, 0.5f, 4.0f), std::memory_order_relaxed);
+    g_speedBoostVictimFormId.store(target->GetFormID(), std::memory_order_release);
 
     if (config.ambushSlowMo) {
       StartSlowMo(player, config);
     }
 
     logger::info(
-      "Paired dagger backstab (pa_1HMKillMoveBackStab) started on '{}' (0x{:08X})",
+      "Paired dagger backstab (pa_1HMKillMoveBackStab) started on '{}' (0x{:08X}) at {:.2f}x speed (HP={:.0f}, stbStealthPts={:.1f})",
       target->GetName(),
-      target->GetFormID());
+      target->GetFormID(),
+      config.ambushPairedSpeed,
+      pairedBeforeHP_,
+      pairedBeforeStbPts_);
     return true;
   }
 
@@ -1160,7 +1228,8 @@ namespace SITD::Engine
       const bool  exitedEarly =
         (elapsedP > 0.45f) && player && !player->IsInKillMove() && (!target || !target->IsInKillMove());
 
-      if (timedOut || exitedEarly || !target || target->IsDead()) {
+      if (timedOut || exitedEarly || !target) {
+        g_speedBoostVictimFormId.store(0u, std::memory_order_release);
         const RE::FormID prev = g_pairedVictimFormId.exchange(0u, std::memory_order_acq_rel);
         g_onPairedStabFrame   = {};
         pairedActive_         = false;
@@ -1168,13 +1237,14 @@ namespace SITD::Engine
 
         if (target) {
           NeutralizeKillMoveDeathState(target);
+          target->GetActorRuntimeData().boolFlags.reset(RE::Actor::BOOL_FLAGS::kIsInKillMove);
         }
         if (timedOut && player && target) {
           ForceExitPairedIdle(player, target, /*staggerVictim=*/false);
         }
-        // If paired animation ended without KillActor firing our stab damage, deliver fallback hit now!
-        if (!pairedDamageDealt_ && prev != 0u && player && target && !target->IsDead()) {
-          logger::debug("Paired backstab ended before KillActor; applying fallback MeleeHit on '{}' (0x{:08X})",
+        // If paired animation ended without landing stab damage, deliver fallback hit now!
+        if (!pairedDamageDealt_ && !impactLanded_ && prev != 0u && player && target && !target->IsDead()) {
+          logger::debug("Paired backstab ended before HitFrame/KillActor; applying fallback MeleeHit on '{}' (0x{:08X})",
             target->GetName(), target->GetFormID());
           TriggerRealMeleeHit(player, target);
           pairedDamageDealt_ = true;

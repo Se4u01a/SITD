@@ -107,6 +107,7 @@ namespace SITD::Engine
         changed |= api.checkbox("Enable Shadow Blink/Dash", &g_uiConfig.enableShadowDash);
         changed |= api.checkbox("Instant Shadow Blink (Flash Apparation)", &g_uiConfig.shadowBlink);
         changed |= api.checkbox("Non-Lethal Paired Backstab Killmove", &g_uiConfig.ambushPairedBackstab);
+        changed |= api.sliderFloat("Paired Backstab Speed", &g_uiConfig.ambushPairedSpeed, 0.5f, 4.0f, "%.2fx", 0);
         changed |= api.sliderFloat("Shadow Blink Max Distance", &g_uiConfig.shadowDashMaxDistance, 100.0f, 1200.0f, "%.0f", 0);
         changed |= api.sliderFloat("Shadow Blink Circle Ratio", &g_uiConfig.shadowDashCircleRatio, 0.0f, 2.5f, "%.2fx", 0);
         changed |= api.sliderFloat("Stop Offset Behind Target", &g_uiConfig.shadowDashStopOffset, 40.0f, 200.0f, "%.0f", 0);
