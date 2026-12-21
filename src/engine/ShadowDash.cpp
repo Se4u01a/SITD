@@ -35,6 +35,10 @@ namespace SITD::Engine
     constexpr RE::FormID   kApparitionSoundOutId   = 0x00000825u;  // _PU_ApparateOutFXSD
     constexpr RE::FormID   kApparitionImadInId     = 0x0000081Du;  // _PU_ApparateAImod
     constexpr RE::FormID   kApparitionImadOutId    = 0x0000081Eu;  // _PU_ApparateBImod
+    constexpr RE::FormID   kVanillaTeleportArtId   = 0x000EC353u;  // Skyrim.esm TimeTeleportTargetFX
+    constexpr RE::FormID   kVanillaFadeInShaderId  = 0x000EC354u;  // Skyrim.esm TimeFadeIn01FXS
+    constexpr RE::FormID   kVanillaFadeOutShaderId = 0x000EC355u;  // Skyrim.esm TimeFadeOut01FXS
+    constexpr RE::FormID   kVanillaShadowBurstId   = 0x000F4575u;  // Skyrim.esm ShadowmereTransFXS
     constexpr RE::FormID   kStbStealthPointsGlobal = 0x00017AA9u;  // STB.esp aaMZgv_StealthPoints
 
     // --- SE 1.5.97 KillActorHandler hook (suppresses instant-kill during our paired backstab, triggers real MeleeHit instead) ---
@@ -275,6 +279,17 @@ namespace SITD::Engine
         if (auto* imadIn = data->LookupForm<RE::TESImageSpaceModifier>(kApparitionImadInId, kWizardingPlugin)) {
           (void)RE::ImageSpaceModifierInstanceForm::Trigger(imadIn, 1.0f, nullptr);
         }
+      } else {
+        // Built-in vanilla Skyrim.esm shadow/teleport vanish fallback when WizardingTraversal.esl is disabled in MO2.
+        if (auto* shadowBurst = RE::TESForm::LookupByID<RE::TESEffectShader>(kVanillaShadowBurstId)) {
+          player->ApplyEffectShader(shadowBurst, 0.65f);
+        }
+        if (auto* fadeOut = RE::TESForm::LookupByID<RE::TESEffectShader>(kVanillaFadeOutShaderId)) {
+          player->ApplyEffectShader(fadeOut, 0.45f);
+        }
+        if (auto* tpArt = RE::TESForm::LookupByID<RE::BGSArtObject>(kVanillaTeleportArtId)) {
+          player->ApplyArtObject(tpArt, 0.85f);
+        }
       }
 
       if (playSound) {
@@ -313,6 +328,17 @@ namespace SITD::Engine
           if (auto* snd = data->LookupForm<RE::BGSSoundDescriptorForm>(kApparitionSoundOutId, kWizardingPlugin)) {
             PlaySoundDescriptorAt(snd, player);
           }
+        }
+      } else {
+        // Built-in vanilla Skyrim.esm shadow/teleport arrival fallback when WizardingTraversal.esl is disabled in MO2.
+        if (auto* shadowBurst = RE::TESForm::LookupByID<RE::TESEffectShader>(kVanillaShadowBurstId)) {
+          player->ApplyEffectShader(shadowBurst, 0.65f);
+        }
+        if (auto* fadeIn = RE::TESForm::LookupByID<RE::TESEffectShader>(kVanillaFadeInShaderId)) {
+          player->ApplyEffectShader(fadeIn, 0.45f);
+        }
+        if (auto* tpArt = RE::TESForm::LookupByID<RE::BGSArtObject>(kVanillaTeleportArtId)) {
+          player->ApplyArtObject(tpArt, 0.85f);
         }
       }
     }
@@ -545,6 +571,13 @@ namespace SITD::Engine
       g_origCharModifyAnimUpdate   = charVtbl.write_vfunc(0x79, CharModifyAnimUpdateThunk);
       g_animSpeedHooksInstalled    = true;
       logger::info("Installed synchronized paired animation speed hooks on ModifyAnimationUpdateData (slot 0x79)");
+    }
+
+    auto* data = RE::TESDataHandler::GetSingleton();
+    if (data && data->LookupModByName(kWizardingPlugin) != nullptr) {
+      logger::info("ShadowBlink VFX: WizardingTraversal.esl detected (Flash Apparation smoke & warp enabled)");
+    } else {
+      logger::info("ShadowBlink VFX: WizardingTraversal.esl not enabled in MO2; using vanilla Skyrim.esm shadow/teleport fallback");
     }
     return true;
   }
