@@ -27,9 +27,7 @@ namespace SITD::Engine
     constexpr auto         kShadowAmbushGraphVar   = "bSITD_ShadowAmbush";
     constexpr auto         kShadowDashSoundEdid    = "MAGPerkShadowWarriorFire2D";
     constexpr auto         kWizardingPlugin        = "WizardingTraversal.esl";
-    constexpr auto         kApparitionOriginNif    = "Poofer\\ApparitionArtSummonFX.nif";
-    constexpr auto         kApparitionArrivalNif   = "Poofer\\ApparitionArtSummonFXB.nif";
-    constexpr RE::FormID   kApparitionSummonArtId  = 0x00000822u;  // _PU_ApparitionArtSummonFX
+    constexpr RE::FormID   kApparitionSummonArtId  = 0x00000822u;  // _PU_ApparitionArtSummonFX (managed via ApplyArtObject so EndAnim cleans it up!)
     constexpr RE::FormID   kApparitionImadInId     = 0x0000081Du;  // _PU_ApparateAImod
     constexpr RE::FormID   kApparitionImadOutId    = 0x0000081Eu;  // _PU_ApparateBImod
     constexpr RE::FormID   kVanillaTeleportArtId   = 0x000EC353u;  // Skyrim.esm TimeTeleportTargetFX
@@ -254,31 +252,28 @@ namespace SITD::Engine
       (void)handle.Play();
     }
 
-    void PlayBlinkOriginEffects(RE::PlayerCharacter* player, const RE::NiPoint3& originPos, bool playSound)
+    void PlayBlinkOriginEffects(RE::PlayerCharacter* player, const RE::NiPoint3& /*originPos*/, bool playSound)
     {
       if (!player) return;
       auto* data = RE::TESDataHandler::GetSingleton();
-      auto* cell = player->GetParentCell();
 
       const bool hasWizarding = data && data->LookupModByName(kWizardingPlugin) != nullptr;
       if (hasWizarding) {
-        if (cell) {
-          const RE::NiMatrix3 rot = SwingRotation(player->GetAngleZ(), 0.0f, 0.0f);
-          (void)RE::BSTempEffectParticle::Spawn(cell, 0.90f, kApparitionOriginNif, rot, originPos, 1.0f, 7, nullptr);
-        }
+        // Use ApplyArtObject (ModelReferenceEffect) ONLY — never BSTempEffectParticle::Spawn on IdleOnLoad.hkx NIFs,
+        // which otherwise never receive EndAnim and stay frozen in mid-air!
         if (auto* summonArt = data->LookupForm<RE::BGSArtObject>(kApparitionSummonArtId, kWizardingPlugin)) {
-          player->ApplyArtObject(summonArt, 0.45f);
+          player->ApplyArtObject(summonArt, 0.35f);
         }
         if (auto* imadIn = data->LookupForm<RE::TESImageSpaceModifier>(kApparitionImadInId, kWizardingPlugin)) {
-          (void)RE::ImageSpaceModifierInstanceForm::Trigger(imadIn, 1.0f, nullptr);
+          (void)RE::ImageSpaceModifierInstanceForm::Trigger(imadIn, 0.85f, nullptr);
         }
       } else {
         // Built-in vanilla Skyrim.esm shadow/teleport vanish fallback when WizardingTraversal.esl is disabled in MO2.
         if (auto* fadeOut = RE::TESForm::LookupByID<RE::TESEffectShader>(kVanillaFadeOutShaderId)) {
-          player->ApplyEffectShader(fadeOut, 0.35f);
+          player->ApplyEffectShader(fadeOut, 0.30f);
         }
         if (auto* tpArt = RE::TESForm::LookupByID<RE::BGSArtObject>(kVanillaTeleportArtId)) {
-          player->ApplyArtObject(tpArt, 0.45f);
+          player->ApplyArtObject(tpArt, 0.35f);
         }
       }
 
@@ -287,25 +282,20 @@ namespace SITD::Engine
       }
     }
 
-    void PlayBlinkArrivalEffects(RE::PlayerCharacter* player, const RE::NiPoint3& arrivalPos, bool /*playSound*/)
+    void PlayBlinkArrivalEffects(RE::PlayerCharacter* player, const RE::NiPoint3& /*arrivalPos*/, bool /*playSound*/)
     {
       if (!player) return;
       auto* data = RE::TESDataHandler::GetSingleton();
-      auto* cell = player->GetParentCell();
 
       const bool hasWizarding = data && data->LookupModByName(kWizardingPlugin) != nullptr;
       if (hasWizarding) {
-        // Short world-space burst only (no lingering attached mist on player after the backstab).
-        if (cell) {
-          const RE::NiMatrix3 rot = SwingRotation(player->GetAngleZ(), 0.0f, 0.0f);
-          (void)RE::BSTempEffectParticle::Spawn(cell, 0.65f, kApparitionArrivalNif, rot, arrivalPos, 0.90f, 7, nullptr);
-        }
+        // Clean arrival warp only (no lingering world particle meshes or attached mist after the backstab).
         if (auto* imadOut = data->LookupForm<RE::TESImageSpaceModifier>(kApparitionImadOutId, kWizardingPlugin)) {
-          (void)RE::ImageSpaceModifierInstanceForm::Trigger(imadOut, 1.0f, nullptr);
+          (void)RE::ImageSpaceModifierInstanceForm::Trigger(imadOut, 0.75f, nullptr);
         }
       } else {
         if (auto* fadeIn = RE::TESForm::LookupByID<RE::TESEffectShader>(kVanillaFadeInShaderId)) {
-          player->ApplyEffectShader(fadeIn, 0.30f);
+          player->ApplyEffectShader(fadeIn, 0.25f);
         }
       }
     }
