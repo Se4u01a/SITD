@@ -44,9 +44,11 @@ namespace SITD::Engine
   void PlayerVisualController::UpdateAlphaThunk(RE::PlayerCharacter* self)
   {
     originalUpdateAlpha_(self);
-    if (self && g_visualController.active_.load(std::memory_order_acquire)) {
-      const float alpha = g_visualController.targetAlpha_.load(std::memory_order_acquire);
-      self->SetAlpha(alpha);
+    if (!self) return;
+    if (g_visualController.dashCloakActive_.load(std::memory_order_acquire)) {
+      self->SetAlpha(g_visualController.dashAlpha_.load(std::memory_order_acquire));
+    } else if (g_visualController.active_.load(std::memory_order_acquire)) {
+      self->SetAlpha(g_visualController.targetAlpha_.load(std::memory_order_acquire));
     }
   }
 
@@ -144,9 +146,54 @@ namespace SITD::Engine
   {
     const bool wasActive = active_.exchange(false, std::memory_order_acq_rel);
     targetAlpha_.store(1.0f, std::memory_order_release);
-    StopTrackedShadowShader(player);
 
+    // If Shadow Dash dissolve cloak is active, defer visual restoration until EndDashCloak().
+    if (dashCloakActive_.load(std::memory_order_acquire)) {
+      return;
+    }
+
+    StopTrackedShadowShader(player);
     if (wasActive && player) {
+      player->SetAlpha(1.0f);
+      player->UpdateAlpha();
+    }
+  }
+
+  void PlayerVisualController::BeginDashCloak(RE::PlayerCharacter* player, float dashAlpha, bool enableShadowShader)
+  {
+    const float clamped = std::clamp(dashAlpha, 0.02f, 1.0f);
+    dashAlpha_.store(clamped, std::memory_order_release);
+    dashCloakActive_.store(true, std::memory_order_release);
+
+    if (!player) return;
+
+    player->SetAlpha(clamped);
+
+    if (enableShadowShader && !hasAppliedShadowShader_) {
+      if (auto* shader = RE::TESForm::LookupByID<RE::TESEffectShader>(kVanillaShadowShaderFormId)) {
+        (void)player->ApplyEffectShader(shader, 0.5f);
+        hasAppliedShadowShader_ = true;
+      }
+    }
+  }
+
+  void PlayerVisualController::EndDashCloak(RE::PlayerCharacter* player)
+  {
+    const bool wasCloaked = dashCloakActive_.exchange(false, std::memory_order_acq_rel);
+    dashAlpha_.store(1.0f, std::memory_order_release);
+    if (!wasCloaked) {
+      return;
+    }
+
+    if (active_.load(std::memory_order_acquire)) {
+      if (player) {
+        player->SetAlpha(targetAlpha_.load(std::memory_order_acquire));
+      }
+      return;
+    }
+
+    StopTrackedShadowShader(player);
+    if (player) {
       player->SetAlpha(1.0f);
       player->UpdateAlpha();
     }
@@ -200,7 +247,13 @@ namespace SITD::Engine
   {
     active_.store(false, std::memory_order_release);
     targetAlpha_.store(1.0f, std::memory_order_release);
+    dashCloakActive_.store(false, std::memory_order_release);
+    dashAlpha_.store(1.0f, std::memory_order_release);
     StopTrackedShadowShader(player);
     RemoveSpeedBonus(player);
+    if (player) {
+      player->SetAlpha(1.0f);
+      player->UpdateAlpha();
+    }
   }
 }  // namespace SITD::Engine

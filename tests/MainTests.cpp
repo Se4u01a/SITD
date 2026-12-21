@@ -68,6 +68,9 @@ namespace
     EXPECT(defaults.enableShadowDash);
     EXPECT(NearlyEqual(defaults.shadowDashCircleRatio, 1.20f));
     EXPECT(NearlyEqual(defaults.shadowDashSpeed, 1900.0f));
+    EXPECT(NearlyEqual(defaults.shadowDashDissolveAlpha, 0.04f));
+    EXPECT(NearlyEqual(defaults.shadowDashFovBoost, 9.0f));
+    EXPECT(defaults.shadowDashSound);
     EXPECT(defaults.enableShadowWorld);
     EXPECT(NearlyEqual(defaults.shadowWorldDesaturation, 0.72f));
     EXPECT(NearlyEqual(defaults.shadowWorldDarken, 0.12f));
@@ -125,6 +128,9 @@ ShadowDashMaxDistance=600.0
 ShadowDashCircleRatio=1.35
 ShadowDashStopOffset=110.0
 ShadowDashSpeed=2400.0
+ShadowDashDissolveAlpha=0.10
+ShadowDashFovBoost=12.0
+ShadowDashSound=0
 ShadowDashBehindTarget=0
 AmbushSpell=MyMod.esp|0x800
 
@@ -196,6 +202,9 @@ LogLevel=debug
     EXPECT(NearlyEqual(cfg.shadowDashCircleRatio, 1.35f));
     EXPECT(NearlyEqual(cfg.shadowDashStopOffset, 110.0f));
     EXPECT(NearlyEqual(cfg.shadowDashSpeed, 2400.0f));
+    EXPECT(NearlyEqual(cfg.shadowDashDissolveAlpha, 0.10f));
+    EXPECT(NearlyEqual(cfg.shadowDashFovBoost, 12.0f));
+    EXPECT(!cfg.shadowDashSound);
     EXPECT(!cfg.shadowDashBehindTarget);
     EXPECT(cfg.ambushSpell == "MyMod.esp|0x800");
     EXPECT(cfg.hotkeyScanCode == 0x2Eu);

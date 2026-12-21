@@ -70,6 +70,9 @@ namespace SITD::Domain
     float       shadowDashCircleRatio{1.20f};
     float       shadowDashStopOffset{90.0f};
     float       shadowDashSpeed{1900.0f};
+    float       shadowDashDissolveAlpha{0.04f};
+    float       shadowDashFovBoost{9.0f};
+    bool        shadowDashSound{true};
     bool        shadowDashBehindTarget{true};
     std::string ambushSpell{};
 

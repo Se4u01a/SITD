@@ -180,3 +180,14 @@
 
 ## 2026-12-20 — Динамическая дальность `Shadow Dash` (`120%` радиуса обнаружения врага)
 - Добавлен параметр `[Ambush] ShadowDashCircleRatio=1.20` ([OpenStealthConfig.h](file:///D:/projects/ShadowsInTheDarkness/src/domain/OpenStealthConfig.h), [DetectionFormula.cpp](file:///D:/projects/ShadowsInTheDarkness/src/domain/DetectionFormula.cpp), [OpenStealthController.cpp](file:///D:/projects/ShadowsInTheDarkness/src/domain/OpenStealthController.cpp), [ShadowDash.cpp](file:///D:/projects/ShadowsInTheDarkness/src/engine/ShadowDash.cpp), [DebugMenu.cpp](file:///D:/projects/ShadowsInTheDarkness/src/engine/DebugMenu.cpp)): эффективная дистанция рывка теперь равна `max(ShadowDashMaxDistance, targetVisualRadius * ShadowDashCircleRatio)`, позволяя начинать атаку из тени с `~120%` радиуса круга (не заходя в зону срабатывания конуса).
+
+
+---
+
+## 2026-12-21 — Прототип «Shadow-Dissolve Dash» (растворение в тень, FOV-импульс, звук и материализация за спиной)
+- [PlayerVisualController.h](file:///D:/projects/ShadowsInTheDarkness/src/engine/PlayerVisualController.h) / [PlayerVisualController.cpp](file:///D:/projects/ShadowsInTheDarkness/src/engine/PlayerVisualController.cpp): добавлен временный слой `BeginDashCloak` / `EndDashCloak`, удерживающий `alpha = ShadowDashDissolveAlpha` (`0.04`) и `DA02ArmorShadow` во время полёта `Shadow Dash` поверх `DisableStealth`, и мгновенно возвращающий `alpha = 1.0` при материализации за спиной.
+- [ShadowDash.h](file:///D:/projects/ShadowsInTheDarkness/src/engine/ShadowDash.h) / [ShadowDash.cpp](file:///D:/projects/ShadowsInTheDarkness/src/engine/ShadowDash.cpp):
+  - стартовый силуэт `GhostTrails` + растворение модели игрока на время рывка (полностью убирает «скольжение на лыжах»);
+  - плотный шлейф тёмных силуэтов каждые `0.032 с` по дуге обхода + вспышка-силуэт и микро-тряска `RE::ShakeCamera(0.14, ..., 0.12)` при материализации за спиной;
+  - дельта-безопасный FOV-импульс (`ShadowDashFovBoost=9.0°`, мягкий возврат за `0.18 с` без перезаписи базового FOV / SmoothCam) + звук `RE::PlaySound("MAGPerkShadowWarriorFire2D")` (`ShadowDashSound=1`);
+  - OAR-готовая переменная графа анимаций `bSITD_ShadowAmbush`.

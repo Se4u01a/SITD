@@ -97,6 +97,9 @@ namespace SITD::Engine
         changed |= api.sliderFloat("Shadow Dash Circle Ratio", &g_uiConfig.shadowDashCircleRatio, 0.0f, 2.5f, "%.2fx", 0);
         changed |= api.sliderFloat("Shadow Dash Stop Offset", &g_uiConfig.shadowDashStopOffset, 40.0f, 200.0f, "%.0f", 0);
         changed |= api.sliderFloat("Shadow Dash Speed (u/s)", &g_uiConfig.shadowDashSpeed, 400.0f, 5000.0f, "%.0f", 0);
+        changed |= api.sliderFloat("Dash Dissolve Alpha", &g_uiConfig.shadowDashDissolveAlpha, 0.02f, 1.0f, "%.2f", 0);
+        changed |= api.sliderFloat("Dash FOV Kick (deg)", &g_uiConfig.shadowDashFovBoost, 0.0f, 25.0f, "%.1f", 0);
+        changed |= api.checkbox("Dash Shadow Sound", &g_uiConfig.shadowDashSound);
         changed |= api.checkbox("Shadow Dash Behind Target", &g_uiConfig.shadowDashBehindTarget);
       }
 

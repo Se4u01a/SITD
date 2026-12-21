@@ -1,7 +1,7 @@
 # Status — ShadowsInTheDarkness (`SITD`)
 
 ## Быстрое восстановление контекста (Handover)
-- **Текущая веха:** `Этап 5.1` (`DONE`) + динамическая дистанция `Shadow Dash` от `120%` радиуса круга врага (`ShadowDashCircleRatio=1.20`) — заморожен C++ ABI `IVSITD_1`, добавлен и скомпилирован Papyrus API (`scripts/Source/ShadowsInTheDarkness.psc` → `scripts/ShadowsInTheDarkness.pex`), усилена радиальная виньетка (`VignetteStrength=0.85`).
+- **Текущая веха:** `Этап 5.1` (`DONE`) + прототип **Shadow-Dissolve Dash** (растворение в тень `ShadowDashDissolveAlpha=0.04` во время полёта, плотный шлейф `GhostTrails`, дельта-безопасный FOV-импульс `ShadowDashFovBoost=9.0°`, звук `MAGPerkShadowWarriorFire2D`, микро-тряска камеры при материализации за спиной, OAR-переменная `bSITD_ShadowAmbush` и динамическая дистанция `120%` круга врага).
 - **Автономность:** `ShadowsInTheDarkness.dll` полностью независим от `SOF9.dll` / `SOF9.esp` (без ESP/ESL в v0.1).
 - **Единая команда проверки:** `.\tools\Dev.ps1 check`
 - **Блокеры:** нет.
@@ -13,7 +13,7 @@
   - Добавлен Papyrus API: `scripts/Source/ShadowsInTheDarkness.psc` + скомпилирован `scripts/ShadowsInTheDarkness.pex` (`StartOpenStealth`, `StopOpenStealth`, `ToggleOpenStealth`, `IsOpenStealthActive`, `GetRemainingDuration`, `GetRemainingCooldown`, `GetMaxThreatProgress`, `IsAmbushWindowOpen`), зарегистрирован через `SKSE::GetPapyrusInterface()->Register(...)` в `src/Plugin.cpp`.
   - Добавлен 5-й инвариант `papyrus_sync` в `tools/VerifyInvariants.py`, команда `.\tools\Dev.ps1 papyrus` и деплой/упаковка `Scripts/ShadowsInTheDarkness.pex` + `Scripts/Source/ShadowsInTheDarkness.psc`.
 - **Фактически запущенные автоматические проверки:**
-  - `.\tools\Dev.ps1 check` — **5/5 инвариантов пройдено**, сборка всех 3 таргетов под `/W4 /WX` (0 ошибок, 0 предупреждений), `ShadowsInTheDarkness.Tests` (**363 assertions passed, 0 failed**).
+  - `.\tools\Dev.ps1 check` — **5/5 инвариантов пройдено**, сборка всех 3 таргетов под `/W4 /WX` (0 ошибок, 0 предупреждений), `ShadowsInTheDarkness.Tests` (**369 assertions passed, 0 failed**).
 
 ## Подтверждено в реальной / ручной проверке (Skyrim SE `1.5.97`, MO2 `SBORKA`)
 - Прогоны #1–#5 (Этапы 3.1–4.1 + визуал): подтверждены работа хуков, D3D11 постпроцесса, десатурации, мультипликативного освещения земли, тени-фантома, проверки меча и `Shadow Dash`.

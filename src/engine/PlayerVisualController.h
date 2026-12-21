@@ -26,6 +26,10 @@ namespace SITD::Engine
       float                shadowDuration);
     void RestoreVisuals(RE::PlayerCharacter* player);
 
+    // Temporary shadow-dissolve cloak during Shadow Dash flight (overrides RestoreVisuals until EndDashCloak).
+    void BeginDashCloak(RE::PlayerCharacter* player, float dashAlpha, bool enableShadowShader);
+    void EndDashCloak(RE::PlayerCharacter* player);
+
     void ApplySpeedBonus(RE::PlayerCharacter* player, float speedBonus);
     void RemoveSpeedBonus(RE::PlayerCharacter* player);
     void CleanupLeakedSpeedBonus(RE::PlayerCharacter* player, float leakedBonus);
@@ -44,6 +48,8 @@ namespace SITD::Engine
 
     std::atomic<bool>          active_{false};
     std::atomic<float>         targetAlpha_{1.0f};
+    std::atomic<bool>          dashCloakActive_{false};
+    std::atomic<float>         dashAlpha_{0.04f};
     RE::ShaderReferenceEffect* trackedShader_{nullptr};
     std::uint32_t              trackedShaderId_{0};
     bool                       hasAppliedShadowShader_{false};

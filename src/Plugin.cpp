@@ -194,7 +194,7 @@ namespace
     g_runtime->snapshot.Clear();
     g_runtime->sensor.Reset();
     g_runtime->phantom.Reset();
-    g_runtime->dash.Reset();
+    g_runtime->dash.Reset(player);
     if (g_runtime->renderer) {
       g_runtime->renderer->Reset();
     }
