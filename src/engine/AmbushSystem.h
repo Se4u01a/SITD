@@ -16,11 +16,12 @@ namespace SITD::Engine
 {
   struct AmbushSystemHooks
   {
-    const Domain::OpenStealthConfig*                  config{nullptr};
-    Domain::DetectionSnapshot*                        detectionSnapshot{nullptr};
-    std::function<bool()>                             isAmbushWindowOpen;
-    std::function<bool()>                             tryConsumeAmbushHit;
-    std::function<void(SITDAPI::AmbushContext&)>      invokeCallbacks;
+    const Domain::OpenStealthConfig*                      config{nullptr};
+    Domain::DetectionSnapshot*                            detectionSnapshot{nullptr};
+    std::function<bool()>                                 isAmbushWindowOpen;
+    std::function<bool()>                                 isSuppressingMidDashHit;
+    std::function<bool()>                                 tryConsumeAmbushHit;
+    std::function<void(SITDAPI::AmbushContext&)>          invokeCallbacks;
     std::function<void(RE::PlayerCharacter*, RE::Actor*)> onAmbushImpact;
   };
 

@@ -404,6 +404,10 @@ namespace SITD::Domain
           const float dashDist = Distance3D(intent.playerPosition, plan.primaryDestination);
           const float safeSpd  = std::max(400.0f, config_.shadowDashSpeed);
           extraDashWindow      = std::clamp(dashDist / safeSpd, 0.09f, 0.34f);
+          if (config_.ambushBackstabAnim) {
+            // Give the arrival backstab animation ample headroom (even under slow-mo) so AmbushWindow stays open until impact.
+            extraDashWindow += 0.65f;
+          }
 
           Command dash{};
           dash.type               = CommandType::ExecuteShadowDash;

@@ -205,3 +205,23 @@
   - [AmbushSystem.cpp](file:///D:/projects/ShadowsInTheDarkness/src/engine/AmbushSystem.cpp): добавлен `ScopedAmbushSneakContext` (временный `actorState1.sneaking=1`, `iIsInSneak=1`, временный `DetectionSnapshot` и обнуление `ActorKnowledge::detectionLevel = -100` у цели на время `HandleEntryPoint(kModSneakAttackMult)` с немедленным восстановлением), сохраняющий иммунитеты `Requiem` (нежить/автоматоны/драконы) + логирование `baseMult -> sneakMult`.
 - **Механика сквозного рывка и подачи удара из `IssenFramework`:**
   - [ShadowDash.cpp](file:///D:/projects/ShadowsInTheDarkness/src/engine/ShadowDash.cpp): временное отключение коллизий с персонажами (`kNoCharacterCollisions | kNotPushable`) для чистого сквозного рывка за спину, исчезновение через `BSFadeNode::currentFade = 0.0f`, `OnAmbushImpact` на момент попадания `Ambush` (реалтайм-hitstop `VATS::SetMagicTimeSlowdown(0.03)` на `AmbushHitstop=0.06s`, `.nif`-слэш `separated Slash Effects X` через `BSTempEffectParticle::Spawn`, звук разреза и быстрый выход `attackStop` через `0.16s`).
+
+
+---
+
+## 2026-12-21 — Расследование `GhostTrails`/`Requiem` (`STB.esp`) и киношный 3-фазный слоу-мо удар со спины
+
+### Диагностика по логам прогона #7 (`ShadowsInTheDarkness.log`, `GhostTrails.log`) и RE `SkyrimSE.exe` + `STB.esp`
+1. **Почему не было видно `GhostTrails`:** по `GhostTrails.log` все `6` силуэтов успешно создавались (`spawned=6, missed=0`), но не были видны, потому что шейдер `GhostTrails` рисует силуэт через эмиссивный rim-контур (`kOwnEmit`), а в конфиге стояли `PhantomColorRGBA=0,0,0` и `PhantomIntensity=0.0` (плюс принудительная замена на `textures\black.dds`).
+2. **Почему удар проходил без киношности:** начальный взмах кинжалом издали (`dist=422..612`) оставался активным во время полёта и задевал врага в воздухе на `~96 мс` посреди рывка (пока игрок был невидим), до выхода за спину.
+3. **RE-верификация `Requiem`/`STB.esp` (`CalculateCriticalAndSneakAttack` `REL::ID(42844)` + `STB.esp`):**
+   - Подтверждено, что `HitData+0x70` (`bonusHealthDamageMult` в CommonLibSSE-NG) — настоящий слот сник-множителя, а `STB.esp` выставляет все 10 GMST `fCombatSneak*Mult` (включая `fCombatSneak1HDaggerMult`) в `1.0`, выдавая `5.0x` только через перки `REQ_Sneak_AnatomicalLore` (`001036F0`) / `REQ_Sneak_AdvancedAnatomicalLore` (`00058211`). Добавлен опциональный `AmbushDamageMult` (дефолт `1.0`, без нарушения баланса и без инста-ваншотов).
+
+### Реализация
+- **Видимые силуэты `GhostTrails` на рывке ([PhantomVisualAdapter.cpp](file:///D:/projects/ShadowsInTheDarkness/src/engine/PhantomVisualAdapter.cpp)):**
+  - `EnableEntryPhantom=0` (отключён статичный фантом при нажатии `X`) отделён от `EnableDashGhosts=1` (`DashGhostCount=6`, `DashGhostInterval=0.022`, `DashGhostLifetime=0.65`, `DashGhostColorRGBA=0.34,0.46,0.78,0.76`, `DashGhostIntensity=2.2`, `DashGhostRimPower=1.8`), без затирания в `black.dds` и с запасом `releaseCountdown` под слоу-мо.
+- **3-фазный киношный `Shadow Dash` + слоу-мо удар со спины ([ShadowDash.h](file:///D:/projects/ShadowsInTheDarkness/src/engine/ShadowDash.h), [ShadowDash.cpp](file:///D:/projects/ShadowsInTheDarkness/src/engine/ShadowDash.cpp), [AmbushSystem.cpp](file:///D:/projects/ShadowsInTheDarkness/src/engine/AmbushSystem.cpp), [Plugin.cpp](file:///D:/projects/ShadowsInTheDarkness/src/Plugin.cpp)):**
+  - На старте рывка отменяется ранний далёкий взмах (`attackStop` + `IsSuppressingMidDashHit()`), 6 силуэтов `GhostTrails` спавнятся на нормальной скорости мира `1.0x` вдоль всей траектории рывка.
+  - В момент материализации за спиной цели (`ShadowDashStopOffset=82`) включается реалтайм-слоу-мо (`VATS::SetMagicTimeSlowdown`, `AmbushSlowWorld=0.22`, `AmbushSlowPlayer=1.0`, `VOCShoutFXSlowTimeIn`), зависший шлейф силуэтов остаётся в кадре за спиной врага, и проигрывается ускоренная анимация удара со спины (`AmbushAnimEvent=attackPowerStartInPlace`, `AmbushAnimSpeed=1.65` с безопасным откатом `WeaponSpeedMult` на завершении/ресете/`OnSave`).
+  - На попадании: реальный урон без инста-ваншотов + 6-слойный слэш `separated Slash Effects X` + звук разреза + hitstop (`0.06s`) + `AmbushSlowHold` (`0.26s`) + плавный `AmbushSlowEaseOut` (`0.24s`) + быстрый `attackStop`.
+- **Верификация:** `.\tools\Dev.ps1 check` — **5/5** инвариантов, `/W4 /WX` 0 предупреждений, `ShadowsInTheDarkness.Tests` **414 assertions passed, 0 failed**.

@@ -32,12 +32,19 @@ namespace SITD::Domain
     bool  breakOnDamageTaken{false};
 
     // [Phantom]
-    bool                 enableEntryPhantom{true};
+    bool                 enableEntryPhantom{false};
     float                entryPhantomDuration{0.5f};
     bool                 useGhostTrailsDefault{false};
     std::array<float, 4> phantomColorRGBA{0.0f, 0.0f, 0.0f, 0.65f};
     float                phantomIntensity{0.0f};
     float                phantomRimPower{2.0f};
+    bool                 enableDashGhosts{true};
+    std::uint32_t        dashGhostCount{6};
+    float                dashGhostInterval{0.022f};
+    float                dashGhostLifetime{0.65f};
+    std::array<float, 4> dashGhostColorRGBA{0.34f, 0.46f, 0.78f, 0.76f};
+    float                dashGhostIntensity{2.2f};
+    float                dashGhostRimPower{1.8f};
 
     // [DetectionCircle]
     float minRadius{180.0f};
@@ -68,11 +75,20 @@ namespace SITD::Domain
     bool        enableShadowDash{true};
     float       shadowDashMaxDistance{550.0f};
     float       shadowDashCircleRatio{0.0f};
-    float       shadowDashStopOffset{95.0f};
+    float       shadowDashStopOffset{82.0f};
     float       shadowDashSpeed{2400.0f};
     float       shadowDashDissolveAlpha{0.04f};
     float       shadowDashFovBoost{9.0f};
     bool        shadowDashSound{true};
+    bool        ambushSlowMo{true};
+    float       ambushSlowWorld{0.22f};
+    float       ambushSlowPlayer{1.0f};
+    float       ambushSlowHold{0.26f};
+    float       ambushSlowEaseOut{0.24f};
+    bool        ambushBackstabAnim{true};
+    float       ambushAnimSpeed{1.65f};
+    std::string ambushAnimEvent{"attackPowerStartInPlace"};
+    float       ambushDamageMult{1.0f};
     float       ambushHitstop{0.06f};
     bool        ambushSlashVfx{true};
     bool        shadowDashBehindTarget{true};

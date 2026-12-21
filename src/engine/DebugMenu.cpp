@@ -55,13 +55,25 @@ namespace SITD::Engine
         changed |= api.checkbox("Break On Damage Taken", &g_uiConfig.breakOnDamageTaken);
       }
 
-      if (api.collapsingHeader("Entry Shadow Phantom (GhostTrails)", 0)) {
-        changed |= api.checkbox("Enable Entry Phantom", &g_uiConfig.enableEntryPhantom);
+      if (api.collapsingHeader("Shadow Phantom & Dash Ghosts (GhostTrails)", 0)) {
+        changed |= api.checkbox("Enable Entry Phantom (on X)", &g_uiConfig.enableEntryPhantom);
         changed |= api.sliderFloat("Entry Phantom Duration (s)", &g_uiConfig.entryPhantomDuration, 0.1f, 3.0f, "%.2f", 0);
         changed |= api.checkbox("Use GhostTrails Default Look", &g_uiConfig.useGhostTrailsDefault);
-        changed |= api.colorEdit4("Phantom Color", g_uiConfig.phantomColorRGBA.data(), 0);
-        changed |= api.sliderFloat("Phantom Intensity", &g_uiConfig.phantomIntensity, 0.0f, 5.0f, "%.2f", 0);
-        changed |= api.sliderFloat("Phantom Rim Power", &g_uiConfig.phantomRimPower, 0.1f, 5.0f, "%.2f", 0);
+        changed |= api.colorEdit4("Entry Phantom Color", g_uiConfig.phantomColorRGBA.data(), 0);
+        changed |= api.sliderFloat("Entry Phantom Intensity", &g_uiConfig.phantomIntensity, 0.0f, 5.0f, "%.2f", 0);
+        changed |= api.sliderFloat("Entry Phantom Rim Power", &g_uiConfig.phantomRimPower, 0.1f, 5.0f, "%.2f", 0);
+        api.separator();
+        changed |= api.checkbox("Enable Dash Ghost Trail", &g_uiConfig.enableDashGhosts);
+        int ghostCount = static_cast<int>(g_uiConfig.dashGhostCount);
+        if (api.sliderInt("Dash Ghost Count", &ghostCount, 1, 16, "%d", 0)) {
+          g_uiConfig.dashGhostCount = static_cast<std::uint32_t>(ghostCount);
+          changed                   = true;
+        }
+        changed |= api.sliderFloat("Dash Ghost Interval (s)", &g_uiConfig.dashGhostInterval, 0.0f, 0.15f, "%.3f", 0);
+        changed |= api.sliderFloat("Dash Ghost Lifetime (s)", &g_uiConfig.dashGhostLifetime, 0.1f, 2.5f, "%.2f", 0);
+        changed |= api.colorEdit4("Dash Ghost Color", g_uiConfig.dashGhostColorRGBA.data(), 0);
+        changed |= api.sliderFloat("Dash Ghost Intensity", &g_uiConfig.dashGhostIntensity, 0.0f, 6.0f, "%.2f", 0);
+        changed |= api.sliderFloat("Dash Ghost Rim Power", &g_uiConfig.dashGhostRimPower, 0.1f, 6.0f, "%.2f", 0);
       }
 
       if (api.collapsingHeader("Detection Circle", 0)) {
@@ -99,7 +111,15 @@ namespace SITD::Engine
         changed |= api.sliderFloat("Shadow Dash Speed (u/s)", &g_uiConfig.shadowDashSpeed, 400.0f, 5000.0f, "%.0f", 0);
         changed |= api.sliderFloat("Dash Dissolve Alpha", &g_uiConfig.shadowDashDissolveAlpha, 0.02f, 1.0f, "%.2f", 0);
         changed |= api.sliderFloat("Dash FOV Kick (deg)", &g_uiConfig.shadowDashFovBoost, 0.0f, 25.0f, "%.1f", 0);
-        changed |= api.checkbox("Dash Shadow Sound", &g_uiConfig.shadowDashSound);
+        changed |= api.checkbox("Dash & Slash Sounds", &g_uiConfig.shadowDashSound);
+        changed |= api.checkbox("Cinematic Slow-Mo on Backstab", &g_uiConfig.ambushSlowMo);
+        changed |= api.sliderFloat("Slow-Mo World Speed", &g_uiConfig.ambushSlowWorld, 0.05f, 1.0f, "%.2fx", 0);
+        changed |= api.sliderFloat("Slow-Mo Player Speed", &g_uiConfig.ambushSlowPlayer, 0.25f, 2.0f, "%.2fx", 0);
+        changed |= api.sliderFloat("Slow-Mo Hold (s)", &g_uiConfig.ambushSlowHold, 0.0f, 1.5f, "%.2f", 0);
+        changed |= api.sliderFloat("Slow-Mo Ease-Out (s)", &g_uiConfig.ambushSlowEaseOut, 0.0f, 1.5f, "%.2f", 0);
+        changed |= api.checkbox("Fast Backstab Anim Behind Enemy", &g_uiConfig.ambushBackstabAnim);
+        changed |= api.sliderFloat("Backstab Anim Speed", &g_uiConfig.ambushAnimSpeed, 0.5f, 3.5f, "%.2fx", 0);
+        changed |= api.sliderFloat("Ambush Extra Damage Mult", &g_uiConfig.ambushDamageMult, 0.25f, 5.0f, "%.2fx", 0);
         changed |= api.sliderFloat("Ambush Hitstop (s)", &g_uiConfig.ambushHitstop, 0.0f, 0.25f, "%.3f", 0);
         changed |= api.checkbox("Ambush Slash VFX (ssex)", &g_uiConfig.ambushSlashVfx);
         changed |= api.checkbox("Shadow Dash Behind Target", &g_uiConfig.shadowDashBehindTarget);

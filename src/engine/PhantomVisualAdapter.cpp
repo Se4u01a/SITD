@@ -19,11 +19,18 @@ namespace SITD::Engine
       return state == S::Completed || state == S::Partial || state == S::Failed || state == S::Canceled;
     }
 
-    bool IsDarkAppearance(const Domain::OpenStealthConfig& config) noexcept
+    bool IsDarkEntryAppearance(const Domain::OpenStealthConfig& config) noexcept
     {
       if (config.useGhostTrailsDefault) return false;
       return config.phantomColorRGBA[0] <= 0.10f && config.phantomColorRGBA[1] <= 0.10f &&
              config.phantomColorRGBA[2] <= 0.10f && config.phantomIntensity <= 0.10f;
+    }
+
+    bool IsDarkDashAppearance(const Domain::OpenStealthConfig& config) noexcept
+    {
+      if (config.useGhostTrailsDefault) return false;
+      return config.dashGhostColorRGBA[0] <= 0.10f && config.dashGhostColorRGBA[1] <= 0.10f &&
+             config.dashGhostColorRGBA[2] <= 0.10f && config.dashGhostIntensity <= 0.10f;
     }
 
     // Recolors a detached GhostTrails silhouette clone from fxwhite.dds to vanilla textures\black.dds
@@ -79,7 +86,7 @@ namespace SITD::Engine
     if (api_) return;
     api_ = GhostTrailsAPI::RequestPluginAPI();
     if (api_) {
-      logger::info("Connected to GhostTrails.dll API v1 (entry shadow phantom enabled)");
+      logger::info("Connected to GhostTrails.dll API v1 (shadow phantom & dash trail enabled)");
     } else if (!warnedUnavailable_) {
       warnedUnavailable_ = true;
       logger::warn("GhostTrails.dll API v1 unavailable; entry shadow phantom silhouettes skipped");
@@ -130,7 +137,7 @@ namespace SITD::Engine
         .requestId        = reqId,
         .releaseCountdown = safeLifetime + 0.15f,
         .ended            = false,
-        .darkSilhouette   = IsDarkAppearance(config),
+        .darkSilhouette   = IsDarkEntryAppearance(config),
         .darkApplied      = false,
         .multiCloneTrail  = false,
         .anchorX          = pos.x,
@@ -147,7 +154,7 @@ namespace SITD::Engine
     RE::PlayerCharacter*             player,
     const Domain::OpenStealthConfig& config)
   {
-    if (!config.enableEntryPhantom || !player) {
+    if (!config.enableDashGhosts || !player) {
       return;
     }
 
@@ -159,25 +166,24 @@ namespace SITD::Engine
     const auto handle = player->GetHandle().native_handle();
     if (handle == 0) return;
 
-    // IssenFramework-proven single-request GhostTrails burst along the dash path.
-    constexpr std::uint32_t kTrailCount    = 6u;
-    constexpr float         kTrailInterval = 0.022f;
-    constexpr float         kTrailLifetime = 0.42f;
+    const std::uint32_t trailCount    = std::clamp(config.dashGhostCount, 1u, 16u);
+    const float         trailInterval = std::clamp(config.dashGhostInterval, 0.0f, 0.25f);
+    const float         trailLifetime = std::clamp(config.dashGhostLifetime, 0.1f, 3.0f);
 
     GhostTrailsAPI::SpawnOptions opts{};
     if (config.useGhostTrailsDefault) {
       opts.appearance = api_->GetDefaultAppearance();
     } else {
-      opts.appearance.red       = config.phantomColorRGBA[0];
-      opts.appearance.green     = config.phantomColorRGBA[1];
-      opts.appearance.blue      = config.phantomColorRGBA[2];
-      opts.appearance.alpha     = std::max(0.55f, config.phantomColorRGBA[3]);
-      opts.appearance.intensity = config.phantomIntensity;
-      opts.appearance.rimPower  = config.phantomRimPower;
+      opts.appearance.red       = config.dashGhostColorRGBA[0];
+      opts.appearance.green     = config.dashGhostColorRGBA[1];
+      opts.appearance.blue      = config.dashGhostColorRGBA[2];
+      opts.appearance.alpha     = config.dashGhostColorRGBA[3];
+      opts.appearance.intensity = config.dashGhostIntensity;
+      opts.appearance.rimPower  = config.dashGhostRimPower;
     }
-    opts.count       = kTrailCount;
-    opts.interval    = kTrailInterval;
-    opts.lifetime    = kTrailLifetime;
+    opts.count       = trailCount;
+    opts.interval    = trailInterval;
+    opts.lifetime    = trailLifetime;
     opts.retryWindow = 0.05f;
     opts.spawnWindow = 0.0f;
 
@@ -188,16 +194,25 @@ namespace SITD::Engine
       requests_.push_back(ActiveRequest{
         .sessionId        = 0,
         .requestId        = reqId,
-        .releaseCountdown = kTrailLifetime + 0.15f,
+        // Extra linger headroom so slow-mo (0.22x world time) never releases the request while clones are still fading.
+        .releaseCountdown = trailLifetime * 3.0f + 0.35f,
         .ended            = false,
-        .darkSilhouette   = IsDarkAppearance(config),
+        .darkSilhouette   = IsDarkDashAppearance(config),
         .darkApplied      = false,
         .multiCloneTrail  = true,
         .anchorX          = pos.x,
         .anchorY          = pos.y,
         .anchorZ          = pos.z,
       });
-      logger::debug("ShadowDash GhostTrails burst accepted (reqId={}, count={})", reqId, kTrailCount);
+      logger::debug(
+        "ShadowDash GhostTrails burst accepted (reqId={}, count={}, color=({:.2f},{:.2f},{:.2f},{:.2f}), intensity={:.2f})",
+        reqId,
+        trailCount,
+        opts.appearance.red,
+        opts.appearance.green,
+        opts.appearance.blue,
+        opts.appearance.alpha,
+        opts.appearance.intensity);
     } else {
       logger::warn("ShadowDash GhostTrails Spawn rejected (result={})", static_cast<std::uint32_t>(res));
     }

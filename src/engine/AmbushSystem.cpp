@@ -242,6 +242,12 @@ namespace SITD::Engine
         return;
       }
 
+      // While rushing behind the enemy for a cinematic backstab animation, ignore any stray mid-flight collision
+      // so the AmbushWindow and VFX/hitstop fire cleanly on the actual backstab strike behind them.
+      if (g_hooks.isSuppressingMidDashHit && g_hooks.isSuppressingMidDashHit()) {
+        return;
+      }
+
       if (hitData->flags.any(RE::HitData::Flag::kPredictDamage)) {
         return;
       }
@@ -316,10 +322,13 @@ namespace SITD::Engine
         }
       }
 
+      const float cfgMult   = (std::isfinite(g_hooks.config->ambushDamageMult) && g_hooks.config->ambushDamageMult > 0.0f)
+                                ? g_hooks.config->ambushDamageMult
+                                : 1.0f;
       const float safeBonus = std::isfinite(ctx.bonusDamage) ? ctx.bonusDamage : 0.0f;
       const float safeMult  = (std::isfinite(ctx.damageMultiplier) && ctx.damageMultiplier >= 0.0f) ? ctx.damageMultiplier : 1.0f;
-      if (safeBonus != 0.0f || safeMult != 1.0f) {
-        hitData->totalDamage = std::max(0.0f, (hitData->totalDamage + safeBonus) * safeMult);
+      if (safeBonus != 0.0f || safeMult != 1.0f || std::fabs(cfgMult - 1.0f) > 1e-3f) {
+        hitData->totalDamage = std::max(0.0f, (hitData->totalDamage + safeBonus) * safeMult * cfgMult);
       }
 
       if (g_hooks.onAmbushImpact) {

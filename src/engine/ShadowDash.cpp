@@ -13,9 +13,11 @@ namespace SITD::Engine
 {
   namespace
   {
-    constexpr float kFovDecayDurationSec  = 0.18f;
+    constexpr float kFovDecayDurationSec  = 0.22f;
     constexpr float kHitstopScale         = 0.03f;
-    constexpr float kRecoveryExitDelaySec = 0.16f;
+    constexpr float kRecoveryExitDelaySec = 0.18f;
+    constexpr float kBackstabTimeoutSec   = 0.85f;
+    constexpr float kFaceTrackDurationSec = 0.14f;
     constexpr auto  kShadowAmbushGraphVar = "bSITD_ShadowAmbush";
     constexpr auto  kShadowDashSoundEdid  = "MAGPerkShadowWarriorFire2D";
 
@@ -27,12 +29,21 @@ namespace SITD::Engine
       float       pitchDeg;
     };
 
-    // Proven separated Slash Effects X .nif assets (same set used by IssenFramework); no-ops cleanly if uninstalled.
-    constexpr std::array<SlashVfxEntry, 3> kSlashVfxEntries = {{
-      {"effects\\impacteffects\\AP05\\ssex_StandardSlash.nif", 0.95f, 0.0f, 90.0f},
-      {"effects\\impacteffects\\AP05\\ssex_SparksSlash.nif", 0.95f, 0.0f, 0.0f},
-      {"effects\\impacteffects\\AP05\\ssex_SlashImpact.nif", 0.90f, 0.0f, 0.0f},
+    // Proven separated Slash Effects X .nif burst (same set used by IssenFramework); no-ops cleanly if uninstalled.
+    constexpr std::array<SlashVfxEntry, 6> kSlashVfxEntries = {{
+      {"effects\\impacteffects\\AP05\\ssex_StandardSlash.nif", 1.00f, 0.0f, 90.0f},
+      {"effects\\impacteffects\\AP05\\ssex_specialslash.nif", 1.00f, 0.0f, 90.0f},
+      {"effects\\impacteffects\\AP05\\ssex_SparksSlash.nif", 1.00f, 0.0f, 0.0f},
+      {"effects\\impacteffects\\AP05\\ssex_SlashImpact.nif", 0.95f, 0.0f, 0.0f},
+      {"effects\\impacteffects\\AP05\\ssex_Sparks.nif", 0.95f, 0.0f, 0.0f},
+      {"effects\\impacteffects\\AP05\\ssex_Glow.nif", 0.90f, 0.0f, 0.0f},
     }};
+
+    float SmoothStep(float x) noexcept
+    {
+      x = std::clamp(x, 0.0f, 1.0f);
+      return x * x * (3.0f - 2.0f * x);
+    }
 
     RE::NiMatrix3 SwingRotation(float yaw, float pitch, float roll) noexcept
     {
@@ -78,18 +89,10 @@ namespace SITD::Engine
       return z * x * y;
     }
 
-    void PlaySlashSoundAt(RE::TESObjectREFR* at)
+    void PlaySoundDescriptorAt(RE::BGSSoundDescriptorForm* sound, RE::TESObjectREFR* at)
     {
       auto* audio = RE::BSAudioManager::GetSingleton();
-      auto* data  = RE::TESDataHandler::GetSingleton();
-      if (!audio || !data) return;
-
-      // Prefer separated Slash Effects X slash sound, fall back to vanilla NPCKillSlash.
-      auto* sound = data->LookupForm<RE::BGSSoundDescriptorForm>(0x000802, "separated Slash Effects X.esp");
-      if (!sound) {
-        sound = data->LookupForm<RE::BGSSoundDescriptorForm>(0x0DAB81, "Skyrim.esm");
-      }
-      if (!sound) return;
+      if (!audio || !sound) return;
 
       RE::BSSoundHandle handle{};
       if (!audio->GetSoundHandle(handle, sound)) {
@@ -102,6 +105,30 @@ namespace SITD::Engine
         }
       }
       (void)handle.Play();
+    }
+
+    void PlaySlashSoundAt(RE::TESObjectREFR* at)
+    {
+      auto* data = RE::TESDataHandler::GetSingleton();
+      if (!data) return;
+
+      // Prefer separated Slash Effects X slash sound, fall back to vanilla NPCKillSlash.
+      auto* sound = data->LookupForm<RE::BGSSoundDescriptorForm>(0x000802, "separated Slash Effects X.esp");
+      if (!sound) {
+        sound = data->LookupForm<RE::BGSSoundDescriptorForm>(0x0DAB81, "Skyrim.esm");
+      }
+      PlaySoundDescriptorAt(sound, at);
+    }
+
+    void PlaySlowMoSoundAt(RE::TESObjectREFR* at)
+    {
+      auto* data = RE::TESDataHandler::GetSingleton();
+      if (!data) return;
+
+      // Vanilla VOCShoutFXSlowTimeIn (subtle bass slow-time dip, same sound used by IssenFramework).
+      if (auto* sound = data->LookupForm<RE::BGSSoundDescriptorForm>(0x0ADE24, "Skyrim.esm")) {
+        PlaySoundDescriptorAt(sound, at);
+      }
     }
 
     void SpawnSlashVfx(RE::PlayerCharacter* player, RE::Actor* target)
@@ -122,7 +149,7 @@ namespace SITD::Engine
       const float     yaw       = player->GetAngleZ();
       for (const auto& entry : kSlashVfxEntries) {
         const auto rot = SwingRotation(yaw, entry.pitchDeg * kDegToRad, entry.rollDeg * kDegToRad);
-        (void)RE::BSTempEffectParticle::Spawn(cell, 1.2f, entry.model, rot, at, entry.scale, 7, nullptr);
+        (void)RE::BSTempEffectParticle::Spawn(cell, 1.35f, entry.model, rot, at, entry.scale, 7, nullptr);
       }
     }
 
@@ -337,31 +364,200 @@ namespace SITD::Engine
     fovDecayElapsed_ = 0.0f;
   }
 
-  void ShadowDash::EndHitstop() noexcept
+  void ShadowDash::ApplyWeaponSpeed(RE::PlayerCharacter* player, float mult) noexcept
   {
-    if (!hitstopActive_) {
+    RestoreWeaponSpeed(player);
+    if (!player || !std::isfinite(mult) || std::fabs(mult - 1.0f) < 0.01f) {
       return;
     }
-    hitstopActive_ = false;
-    if (auto* vats = RE::VATS::GetSingleton()) {
-      if (std::fabs(vats->magicTimeSlowdown - kHitstopScale) < 1e-3f) {
+
+    auto* av = player->AsActorValueOwner();
+    if (!av) return;
+
+    const float current  = av->GetActorValue(RE::ActorValue::kWeaponSpeedMult);
+    const float normal   = (std::isfinite(current) && current > 0.0f) ? current : 1.0f;
+    const float target   = normal * std::clamp(mult, 0.5f, 3.5f);
+    weaponSpeedDelta_    = target - current;
+    weaponSpeedGraphVal_ = target;
+    weaponSpeedTimer_    = 0.70f;
+
+    av->ModActorValue(RE::ACTOR_VALUE_MODIFIER::kTemporary, RE::ActorValue::kWeaponSpeedMult, weaponSpeedDelta_);
+    (void)player->SetGraphVariableFloat("weaponSpeedMult", target);
+  }
+
+  void ShadowDash::RestoreWeaponSpeed(RE::PlayerCharacter* player) noexcept
+  {
+    weaponSpeedTimer_ = 0.0f;
+    if (std::fabs(weaponSpeedDelta_) < 1e-4f) {
+      weaponSpeedDelta_ = 0.0f;
+      return;
+    }
+
+    auto* targetPlayer = player ? player : RE::PlayerCharacter::GetSingleton();
+    if (targetPlayer) {
+      if (auto* av = targetPlayer->AsActorValueOwner()) {
+        av->ModActorValue(RE::ACTOR_VALUE_MODIFIER::kTemporary, RE::ActorValue::kWeaponSpeedMult, -weaponSpeedDelta_);
+        const float restored = av->GetActorValue(RE::ActorValue::kWeaponSpeedMult);
+        (void)targetPlayer->SetGraphVariableFloat("weaponSpeedMult", restored > 0.0f ? restored : 1.0f);
+      }
+    }
+    weaponSpeedDelta_    = 0.0f;
+    weaponSpeedGraphVal_ = 1.0f;
+  }
+
+  void ShadowDash::SendBackstabEvent(RE::PlayerCharacter* player, const std::string& eventName) noexcept
+  {
+    if (!player) return;
+
+    if (std::fabs(weaponSpeedDelta_) > 1e-4f) {
+      (void)player->SetGraphVariableFloat("weaponSpeedMult", weaponSpeedGraphVal_);
+    }
+
+    bool started = false;
+    if (!eventName.empty()) {
+      started = player->NotifyAnimationGraph(RE::BSFixedString(eventName));
+    }
+    if (!started && eventName != "attackStart") {
+      started = player->NotifyAnimationGraph("attackStart");
+    }
+
+    if (std::fabs(weaponSpeedDelta_) > 1e-4f) {
+      (void)player->SetGraphVariableFloat("weaponSpeedMult", weaponSpeedGraphVal_);
+    }
+
+    logger::debug("ShadowDash backstab strike event '{}' {}", eventName, started ? "started" : "rejected");
+  }
+
+  void ShadowDash::StartSlowMo(RE::PlayerCharacter* player, const Domain::OpenStealthConfig& config) noexcept
+  {
+    if (!config.ambushSlowMo || config.ambushSlowWorld >= 0.99f) {
+      return;
+    }
+    auto* vats = RE::VATS::GetSingleton();
+    if (!vats || vats->mode != RE::VATS::VATS_MODE::kNone) {
+      return;
+    }
+
+    slowActive_       = true;
+    slowWorldTarget_  = std::clamp(config.ambushSlowWorld, 0.05f, 1.0f);
+    slowPlayerTarget_ = std::clamp(config.ambushSlowPlayer, 0.20f, 2.0f);
+    slowHoldSec_      = std::clamp(config.ambushSlowHold, 0.0f, 2.0f);
+    slowEaseOutSec_   = std::clamp(config.ambushSlowEaseOut, 0.0f, 2.0f);
+    slowReleaseStart_ = Clock::now();
+    slowLastWorld_    = slowWorldTarget_;
+
+    vats->SetMagicTimeSlowdown(slowWorldTarget_, slowPlayerTarget_);
+
+    if (config.shadowDashSound) {
+      PlaySlowMoSoundAt(player);
+    }
+    logger::debug(
+      "ShadowDash cinematic slow-mo started (world={:.2f}x, player={:.2f}x, hold={:.2f}s, easeOut={:.2f}s)",
+      slowWorldTarget_,
+      slowPlayerTarget_,
+      slowHoldSec_,
+      slowEaseOutSec_);
+  }
+
+  void ShadowDash::UpdateSlowMo(bool holding) noexcept
+  {
+    auto* vats = RE::VATS::GetSingleton();
+    const auto now = Clock::now();
+
+    if (hitstopActive_) {
+      if (now >= hitstopUntil_) {
+        hitstopActive_ = false;
+        if (!slowActive_ && vats && std::fabs(vats->magicTimeSlowdown - kHitstopScale) < 1e-3f) {
+          vats->SetMagicTimeSlowdown(0.0f, 1.0f);
+        }
+      } else {
+        if (vats && vats->mode == RE::VATS::VATS_MODE::kNone) {
+          vats->SetMagicTimeSlowdown(kHitstopScale, kHitstopScale);
+          slowLastWorld_ = kHitstopScale;
+        }
+        if (slowActive_) {
+          slowReleaseStart_ = now;
+        }
+        return;
+      }
+    }
+
+    if (!slowActive_) {
+      return;
+    }
+
+    if (!vats || vats->mode != RE::VATS::VATS_MODE::kNone) {
+      slowActive_ = false;
+      return;
+    }
+
+    if (std::fabs(vats->magicTimeSlowdown - slowLastWorld_) > 2e-3f) {
+      if (!holding) {
+        slowActive_ = false;
+        return;
+      }
+    }
+
+    if (holding) {
+      slowReleaseStart_ = now;
+      vats->SetMagicTimeSlowdown(slowWorldTarget_, slowPlayerTarget_);
+      slowLastWorld_ = slowWorldTarget_;
+      return;
+    }
+
+    const float elapsed = std::chrono::duration<float>(now - slowReleaseStart_).count();
+    const float total   = slowHoldSec_ + slowEaseOutSec_;
+    if (elapsed >= total) {
+      EndSlowMoAndHitstop();
+      return;
+    }
+
+    float k = 1.0f;
+    if (elapsed >= slowHoldSec_) {
+      k = (slowEaseOutSec_ > 1e-4f) ? (1.0f - SmoothStep((elapsed - slowHoldSec_) / slowEaseOutSec_)) : 0.0f;
+    }
+
+    const float worldScale  = std::lerp(1.0f, slowWorldTarget_, k);
+    const float playerScale = std::lerp(1.0f, slowPlayerTarget_, k);
+    vats->SetMagicTimeSlowdown(worldScale, playerScale);
+    slowLastWorld_ = worldScale;
+  }
+
+  void ShadowDash::EndSlowMoAndHitstop() noexcept
+  {
+    const bool hadAny = slowActive_ || hitstopActive_;
+    slowActive_       = false;
+    hitstopActive_    = false;
+    if (!hadAny) {
+      return;
+    }
+
+    if (auto* vats = RE::VATS::GetSingleton(); vats && vats->mode == RE::VATS::VATS_MODE::kNone) {
+      if (std::fabs(vats->magicTimeSlowdown - slowLastWorld_) < 2e-3f ||
+          std::fabs(vats->magicTimeSlowdown - kHitstopScale) < 2e-3f) {
         vats->SetMagicTimeSlowdown(0.0f, 1.0f);
       }
     }
+    slowLastWorld_ = 0.0f;
   }
 
   void ShadowDash::Reset(RE::PlayerCharacter* player) noexcept
   {
-    active_            = false;
-    targetFormId_      = 0u;
-    startPos_          = {};
-    prevPos_           = {};
-    offsetFromTarget_  = {};
-    elapsed_           = 0.0f;
-    duration_          = 0.14f;
+    active_             = false;
+    suppressMidDashHit_ = false;
+    targetFormId_       = 0u;
+    startPos_           = {};
+    prevPos_            = {};
+    offsetFromTarget_   = {};
+    elapsed_            = 0.0f;
+    duration_           = 0.14f;
+    pendingBackstab_    = false;
+    deferredBackstabEvent_.clear();
+    faceTrackTimer_    = 0.0f;
     recoveryExitTimer_ = -1.0f;
 
-    EndHitstop();
+    EndSlowMoAndHitstop();
+    RestoreWeaponSpeed(player);
     RestoreFovOffset();
     if (vanished_) {
       SetFade(player, 1.0f);
@@ -449,47 +645,55 @@ namespace SITD::Engine
     const float dashDist = playerPos.GetDistance(dest);
     const float safeSpd  = std::max(400.0f, config.shadowDashSpeed);
 
-    active_           = true;
-    targetFormId_     = cmd.dashTargetFormId;
-    startPos_         = playerPos;
-    prevPos_          = playerPos;
-    offsetFromTarget_ = RE::NiPoint3{dest.x - targetPos.x, dest.y - targetPos.y, dest.z - targetPos.z};
-    elapsed_          = 0.0f;
-    duration_         = std::clamp(dashDist / safeSpd, 0.09f, 0.24f);
-    fovPeak_          = config.shadowDashFovBoost;
-    fovDecaying_      = false;
+    active_             = true;
+    suppressMidDashHit_ = config.ambushBackstabAnim;
+    targetFormId_       = cmd.dashTargetFormId;
+    startPos_           = playerPos;
+    prevPos_            = playerPos;
+    offsetFromTarget_   = RE::NiPoint3{dest.x - targetPos.x, dest.y - targetPos.y, dest.z - targetPos.z};
+    elapsed_            = 0.0f;
+    duration_           = std::clamp(dashDist / safeSpd, 0.09f, 0.22f);
+    fovPeak_            = config.shadowDashFovBoost;
+    fovDecaying_        = false;
 
-    // 1. Disable character-to-character collisions so the player slices cleanly THROUGH the enemy (IssenFramework pattern).
+    // 1. Cancel premature far-away swing so we don't invisibly clip the enemy mid-flight;
+    //    we will deliver a clean cinematic backstab animation right after arriving behind them!
+    if (config.ambushBackstabAnim) {
+      (void)player->NotifyAnimationGraph("attackStop");
+    }
+
+    // 2. Disable character-to-character collisions so the player slices cleanly THROUGH the enemy.
     SetCollisions(player, true);
 
-    // 2. Spawn single-request 6-silhouette GhostTrails burst BEFORE fading the player model.
+    // 3. Spawn single-request GhostTrails burst at full world speed (1.0x) so all silhouettes lay evenly along the dash.
     if (phantom) {
       phantom->SpawnDashTrail(player, config);
     }
 
-    // 3. Vanish player via BSFadeNode::currentFade = 0.0f (GhostTrails clones stay crisp & fully visible!).
+    // 4. Vanish player via BSFadeNode::currentFade = 0.0f (GhostTrails clones stay crisp & luminous!).
     if (config.shadowDashDissolveAlpha < 0.99f) {
       vanished_ = true;
       SetFade(player, config.shadowDashDissolveAlpha <= 0.05f ? 0.0f : config.shadowDashDissolveAlpha);
     }
 
-    // 4. Play vanilla Shadow Warrior vanish sound effect.
+    // 5. Play vanilla Shadow Warrior vanish sound effect.
     if (config.shadowDashSound) {
       RE::PlaySound(kShadowDashSoundEdid);
     }
 
-    // 5. Expose OAR-ready graph variable for custom lunge animations.
+    // 6. Expose OAR-ready graph variable for custom lunge/backstab animations.
     (void)player->SetGraphVariableBool(kShadowAmbushGraphVar, true);
     graphVarActive_ = true;
 
     logger::info(
-      "ShadowDash through-rush started toward '{}' (0x{:08X}): dist={:.0f}, duration={:.2f}s, usedPrimary={}, preferBehind={}",
+      "ShadowDash through-rush started toward '{}' (0x{:08X}): dist={:.0f}, duration={:.2f}s, usedPrimary={}, slowMo={}, backstabAnim={}",
       target->GetName(),
       target->GetFormID(),
       dashDist,
       duration_,
       usedPrimary,
-      cmd.dashPlan.preferBehind);
+      config.ambushSlowMo,
+      config.ambushBackstabAnim);
     return true;
   }
 
@@ -500,7 +704,11 @@ namespace SITD::Engine
   {
     if (!player || !target) return;
 
-    // 1. Separated Slash Effects X slash particles (no-op if mod is absent).
+    // Release slow-mo hold so post-impact hold + smooth ease-out now begins.
+    pendingBackstab_ = false;
+    faceTrackTimer_  = 0.0f;
+
+    // 1. Separated Slash Effects X multi-layer slash burst (no-op if mod is absent).
     if (config.ambushSlashVfx) {
       SpawnSlashVfx(player, target);
     }
@@ -510,17 +718,23 @@ namespace SITD::Engine
       PlaySlashSoundAt(target);
     }
 
-    // 3. Subtle impact camera shake.
-    RE::ShakeCamera(0.18f, target->GetPosition(), 0.14f);
+    // 3. Visceral impact camera shake.
+    RE::ShakeCamera(0.22f, target->GetPosition(), 0.16f);
 
-    // 4. Issen-style real-time hitstop micro-freeze on impact.
+    // 4. Issen-style real-time hitstop micro-freeze on impact (pauses both world & player cleanly, then resumes slow-mo hold).
     if (config.ambushHitstop > 0.005f) {
       if (auto* vats = RE::VATS::GetSingleton(); vats && vats->mode == RE::VATS::VATS_MODE::kNone) {
-        vats->SetMagicTimeSlowdown(kHitstopScale, kHitstopScale);
         hitstopActive_ = true;
         hitstopUntil_  = Clock::now() + std::chrono::duration_cast<Clock::duration>(
                                          std::chrono::duration<float>(config.ambushHitstop));
+        vats->SetMagicTimeSlowdown(kHitstopScale, kHitstopScale);
+        slowLastWorld_ = kHitstopScale;
+        if (slowActive_) {
+          slowReleaseStart_ = Clock::now();
+        }
       }
+    } else if (slowActive_) {
+      slowReleaseStart_ = Clock::now();
     }
 
     // 5. Trim trailing swing recovery shortly after impact (IssenFramework ReleasePlayer pattern).
@@ -534,13 +748,42 @@ namespace SITD::Engine
     PhantomVisualAdapter*            /*phantom*/,
     bool                             isAmbushWindowOpen)
   {
-    // Real-time hitstop release (must run even when game dt is tiny during slowdown).
-    if (hitstopActive_ && Clock::now() >= hitstopUntil_) {
-      EndHitstop();
+    // Safety timeout on pending arrival backstab so slow-mo never hangs if target teleports or player whiffs.
+    if (pendingBackstab_ && (Clock::now() >= backstabDeadline_ || !isAmbushWindowOpen)) {
+      pendingBackstab_ = false;
     }
+
+    // Real-time VATS slow-motion & hitstop envelope MUST run on steady_clock regardless of tiny game dt!
+    UpdateSlowMo(/*holding=*/pendingBackstab_);
 
     if (!std::isfinite(dt) || dt <= 0.0f) {
       return;
+    }
+
+    // Dispatch a backstab animation event deferred 1 frame past attackStop.
+    if (!deferredBackstabEvent_.empty() && player) {
+      const std::string ev = std::move(deferredBackstabEvent_);
+      deferredBackstabEvent_.clear();
+      SendBackstabEvent(player, ev);
+    }
+
+    // Keep temporary WeaponSpeedMult active only for the arrival backstab animation.
+    if (weaponSpeedTimer_ > 0.0f) {
+      weaponSpeedTimer_ -= dt;
+      if (weaponSpeedTimer_ <= 0.0f) {
+        RestoreWeaponSpeed(player);
+      }
+    }
+
+    // Brief target-facing lock during backstab windup so the arrival dagger slash reliably connects.
+    if (faceTrackTimer_ > 0.0f && player && !active_) {
+      faceTrackTimer_ -= dt;
+      if (auto* target = RE::TESForm::LookupByID<RE::Actor>(targetFormId_); target && !target->IsDead() && target->Is3DLoaded()) {
+        const auto p = player->GetPosition();
+        const auto t = target->GetPosition();
+        const float yaw = Domain::ComputeHeadingYaw(Domain::Vec3{p.x, p.y, p.z}, Domain::Vec3{t.x, t.y, t.z});
+        ApplyPlayerYawAndCamera(player, yaw);
+      }
     }
 
     // Fast post-ambush recovery cut so control returns crisply to the player.
@@ -548,6 +791,7 @@ namespace SITD::Engine
       recoveryExitTimer_ -= dt;
       if (recoveryExitTimer_ <= 0.0f) {
         recoveryExitTimer_ = -1.0f;
+        RestoreWeaponSpeed(player);
         if (player) {
           if (const auto* state = player->AsActorState();
               state && state->GetAttackState() != RE::ATTACK_STATE_ENUM::kNone) {
@@ -569,7 +813,7 @@ namespace SITD::Engine
           RestoreFovOffset();
         }
       }
-      if (graphVarActive_ && !isAmbushWindowOpen && player) {
+      if (graphVarActive_ && !isAmbushWindowOpen && !pendingBackstab_ && player) {
         (void)player->SetGraphVariableBool(kShadowAmbushGraphVar, false);
         graphVarActive_ = false;
       }
@@ -643,9 +887,10 @@ namespace SITD::Engine
 
     const bool finished = (t >= 1.0f) || hitObstacle;
     if (finished) {
-      active_ = false;
+      active_             = false;
+      suppressMidDashHit_ = false;
 
-      // Turn to face target cleanly right as we emerge behind their back (IssenFramework "through" feel!).
+      // Turn to face target's back cleanly (looking straight through the target at our suspended GhostTrails streak!).
       const Domain::Vec3 stepVec{stepPos.x, stepPos.y, stepPos.z};
       const Domain::Vec3 targetVec{targetPos.x, targetPos.y, targetPos.z};
       const float        facingYaw = Domain::ComputeHeadingYaw(stepVec, targetVec);
@@ -658,14 +903,35 @@ namespace SITD::Engine
         vanished_ = false;
       }
 
+      RE::ShakeCamera(0.10f, stepPos, 0.10f);
+
       if (fovApplied_ > 0.01f) {
         fovDecaying_     = true;
         fovDecayStart_   = fovApplied_;
         fovDecayElapsed_ = 0.0f;
       }
 
-      // Deliver crisp arrival dagger strike if initial swing already completed during the rush.
-      if (isAmbushWindowOpen) {
+      // Engage cinematic VATS slow-motion right on arrival behind the enemy (freezes both enemy & GhostTrails streak!).
+      if (config.ambushSlowMo) {
+        StartSlowMo(player, config);
+      }
+
+      // Deliver fast cinematic backstab strike animation from behind (no instant killmove; real Skyrim/Requiem damage!).
+      if (isAmbushWindowOpen && config.ambushBackstabAnim) {
+        ApplyWeaponSpeed(player, config.ambushAnimSpeed);
+        pendingBackstab_  = true;
+        backstabDeadline_ = Clock::now() + std::chrono::duration_cast<Clock::duration>(
+                                             std::chrono::duration<float>(kBackstabTimeoutSec));
+        faceTrackTimer_   = kFaceTrackDurationSec;
+
+        const auto* state     = player->AsActorState();
+        const bool  attacking = state && state->GetAttackState() != RE::ATTACK_STATE_ENUM::kNone;
+        if (attacking && player->NotifyAnimationGraph("attackStop")) {
+          deferredBackstabEvent_ = config.ambushAnimEvent;
+        } else {
+          SendBackstabEvent(player, config.ambushAnimEvent);
+        }
+      } else if (isAmbushWindowOpen) {
         if (const auto* state = player->AsActorState()) {
           const auto atkState = state->GetAttackState();
           if (atkState == RE::ATTACK_STATE_ENUM::kNone || atkState == RE::ATTACK_STATE_ENUM::kFollowThrough) {

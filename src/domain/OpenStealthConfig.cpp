@@ -107,8 +107,14 @@ namespace SITD::Domain
 
     config.entryPhantomDuration = ClampFinite(config.entryPhantomDuration, 0.1f, 5.0f, 0.5f);
     for (auto& c : config.phantomColorRGBA) c = ClampFinite(c, 0.0f, 1.0f, 0.0f);
-    config.phantomIntensity = ClampFinite(config.phantomIntensity, 0.0f, 10.0f, 0.0f);
-    config.phantomRimPower  = ClampFinite(config.phantomRimPower, 0.1f, 10.0f, 2.0f);
+    config.phantomIntensity  = ClampFinite(config.phantomIntensity, 0.0f, 10.0f, 0.0f);
+    config.phantomRimPower   = ClampFinite(config.phantomRimPower, 0.1f, 10.0f, 2.0f);
+    config.dashGhostCount    = std::clamp(config.dashGhostCount, 1u, 16u);
+    config.dashGhostInterval = ClampFinite(config.dashGhostInterval, 0.0f, 0.25f, 0.022f);
+    config.dashGhostLifetime = ClampFinite(config.dashGhostLifetime, 0.1f, 3.0f, 0.65f);
+    for (auto& c : config.dashGhostColorRGBA) c = ClampFinite(c, 0.0f, 1.0f, 0.5f);
+    config.dashGhostIntensity = ClampFinite(config.dashGhostIntensity, 0.0f, 10.0f, 2.2f);
+    config.dashGhostRimPower  = ClampFinite(config.dashGhostRimPower, 0.1f, 10.0f, 1.8f);
 
     config.minRadius            = ClampFinite(config.minRadius, 50.0f, 2000.0f, 180.0f);
     config.maxRadius            = ClampFinite(config.maxRadius, config.minRadius, 3000.0f, 700.0f);
@@ -133,11 +139,20 @@ namespace SITD::Domain
 
     config.shadowDashMaxDistance   = ClampFinite(config.shadowDashMaxDistance, 100.0f, 1500.0f, 550.0f);
     config.shadowDashCircleRatio   = ClampFinite(config.shadowDashCircleRatio, 0.0f, 3.0f, 0.0f);
-    config.shadowDashStopOffset    = ClampFinite(config.shadowDashStopOffset, 40.0f, 200.0f, 95.0f);
+    config.shadowDashStopOffset    = ClampFinite(config.shadowDashStopOffset, 40.0f, 200.0f, 82.0f);
     config.shadowDashSpeed         = ClampFinite(config.shadowDashSpeed, 400.0f, 5000.0f, 2400.0f);
     config.shadowDashDissolveAlpha = ClampFinite(config.shadowDashDissolveAlpha, 0.02f, 1.0f, 0.04f);
     config.shadowDashFovBoost      = ClampFinite(config.shadowDashFovBoost, 0.0f, 25.0f, 9.0f);
-    config.ambushHitstop           = ClampFinite(config.ambushHitstop, 0.0f, 0.25f, 0.06f);
+    config.ambushSlowWorld         = ClampFinite(config.ambushSlowWorld, 0.05f, 1.0f, 0.22f);
+    config.ambushSlowPlayer        = ClampFinite(config.ambushSlowPlayer, 0.20f, 2.0f, 1.0f);
+    config.ambushSlowHold          = ClampFinite(config.ambushSlowHold, 0.0f, 2.0f, 0.26f);
+    config.ambushSlowEaseOut       = ClampFinite(config.ambushSlowEaseOut, 0.0f, 2.0f, 0.24f);
+    config.ambushAnimSpeed         = ClampFinite(config.ambushAnimSpeed, 0.5f, 3.5f, 1.65f);
+    if (Trim(config.ambushAnimEvent).empty()) {
+      config.ambushAnimEvent = "attackPowerStartInPlace";
+    }
+    config.ambushDamageMult = ClampFinite(config.ambushDamageMult, 0.25f, 10.0f, 1.0f);
+    config.ambushHitstop    = ClampFinite(config.ambushHitstop, 0.0f, 0.25f, 0.06f);
 
     const auto rmode = ToLower(config.rendererMode);
     if (rmode == "auto" || rmode == "d3d11" || rmode == "imgui") {
@@ -222,6 +237,13 @@ namespace SITD::Domain
         else if (key == "phantomcolorrgba") cfg.phantomColorRGBA = ParseRGBA(val, cfg.phantomColorRGBA);
         else if (key == "phantomintensity") cfg.phantomIntensity = ParseFloat(val, cfg.phantomIntensity);
         else if (key == "phantomrimpower") cfg.phantomRimPower = ParseFloat(val, cfg.phantomRimPower);
+        else if (key == "enabledashghosts") cfg.enableDashGhosts = ParseBool(val, cfg.enableDashGhosts);
+        else if (key == "dashghostcount") cfg.dashGhostCount = ParseUInt(val, cfg.dashGhostCount);
+        else if (key == "dashghostinterval") cfg.dashGhostInterval = ParseFloat(val, cfg.dashGhostInterval);
+        else if (key == "dashghostlifetime") cfg.dashGhostLifetime = ParseFloat(val, cfg.dashGhostLifetime);
+        else if (key == "dashghostcolorrgba") cfg.dashGhostColorRGBA = ParseRGBA(val, cfg.dashGhostColorRGBA);
+        else if (key == "dashghostintensity") cfg.dashGhostIntensity = ParseFloat(val, cfg.dashGhostIntensity);
+        else if (key == "dashghostrimpower") cfg.dashGhostRimPower = ParseFloat(val, cfg.dashGhostRimPower);
       } else if (section == "detectioncircle") {
         if (key == "minradius") cfg.minRadius = ParseFloat(val, cfg.minRadius);
         else if (key == "maxradius") cfg.maxRadius = ParseFloat(val, cfg.maxRadius);
@@ -254,6 +276,15 @@ namespace SITD::Domain
         else if (key == "shadowdashdissolvealpha") cfg.shadowDashDissolveAlpha = ParseFloat(val, cfg.shadowDashDissolveAlpha);
         else if (key == "shadowdashfovboost") cfg.shadowDashFovBoost = ParseFloat(val, cfg.shadowDashFovBoost);
         else if (key == "shadowdashsound") cfg.shadowDashSound = ParseBool(val, cfg.shadowDashSound);
+        else if (key == "ambushslowmo") cfg.ambushSlowMo = ParseBool(val, cfg.ambushSlowMo);
+        else if (key == "ambushslowworld") cfg.ambushSlowWorld = ParseFloat(val, cfg.ambushSlowWorld);
+        else if (key == "ambushslowplayer") cfg.ambushSlowPlayer = ParseFloat(val, cfg.ambushSlowPlayer);
+        else if (key == "ambushslowhold") cfg.ambushSlowHold = ParseFloat(val, cfg.ambushSlowHold);
+        else if (key == "ambushsloweaseout") cfg.ambushSlowEaseOut = ParseFloat(val, cfg.ambushSlowEaseOut);
+        else if (key == "ambushbackstabanim") cfg.ambushBackstabAnim = ParseBool(val, cfg.ambushBackstabAnim);
+        else if (key == "ambushanimspeed") cfg.ambushAnimSpeed = ParseFloat(val, cfg.ambushAnimSpeed);
+        else if (key == "ambushanimevent") cfg.ambushAnimEvent = std::string(val);
+        else if (key == "ambushdamagemult") cfg.ambushDamageMult = ParseFloat(val, cfg.ambushDamageMult);
         else if (key == "ambushhitstop") cfg.ambushHitstop = ParseFloat(val, cfg.ambushHitstop);
         else if (key == "ambushslashvfx") cfg.ambushSlashVfx = ParseBool(val, cfg.ambushSlashVfx);
         else if (key == "shadowdashbehindtarget") cfg.shadowDashBehindTarget = ParseBool(val, cfg.shadowDashBehindTarget);

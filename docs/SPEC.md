@@ -38,8 +38,9 @@
 - **Кулдаун (`Cooldown`, временно `0.0` на время тестов; боевой дефолт `8.0` с) и сброс при убийстве:**
   - Если `PauseCooldownWhileActive = true` (по умолчанию, стиль PoE2), КД начинает убывать только после выхода из `Shroud of Shadow`.
   - Если `ResetCooldownOnKill = true` (по умолчанию), убийство врага игроком мгновенно обнуляет текущий кулдаун `Shroud of Shadow`.
-- **Тень-фантом при входе (`[Phantom]`):**
-  - `EnableEntryPhantom = 1`, `EntryPhantomDuration = 0.5` — при входе в `Shroud of Shadow` в точке активации остаётся тёмный силуэт игрока через `GhostTrails.dll` (`textures\black.dds`), без зависимости от `SOF9.dll`.
+- **Тень-фантом и шлейф рывка (`[Phantom]`):**
+  - `EnableEntryPhantom = 0` по умолчанию (статичный фантом на входе по `X` отключён; при включении оставляет тёмный силуэт через `GhostTrails.dll` на `EntryPhantomDuration`).
+  - `EnableDashGhosts = 1`, `DashGhostCount = 6`, `DashGhostInterval = 0.022`, `DashGhostLifetime = 0.65`, `DashGhostColorRGBA = 0.34,0.46,0.78,0.76`, `DashGhostIntensity = 2.2`, `DashGhostRimPower = 1.8` — во время `Shadow Dash` вдоль траектории рывка спавнится 6 видимых тенево-индиговых силуэтов `GhostTrails`.
 - **Скорость передвижения и визуал игрока (все настраиваются в `[Shroud]`):**
   - `SpeedBonus` (`25.0` % по умолчанию, `0` = выкл) — временная прибавка к `SpeedMult` с cosave-защитой `'SITD'`/`'SPDB'` от утечки при сохранении/загрузке.
   - `PlayerStealthAlpha` (`0.55` по умолчанию) — полупрозрачность через `SetAlpha` + хук `UpdateAlpha` без `ActorValue::kInvisibility`.
@@ -91,10 +92,13 @@ $$M_{\text{alert}} = \text{isHighAlert}\ ?\ \text{HighAlertRadiusMult}\ :\ 1.0$$
 - **Квалификация оружия (`RequireDagger = 1` по умолчанию):**
   - В v0.1 только атака **кинжалом** (`WEAPON_TYPE::kOneHandDagger`) из активного `Shroud of Shadow` открывает `AmbushWindow` (`0.45 с`) и потребляет заряд `Ambush` (`1 раз на сессию`).
   - Атаки любым другим оружием (мечи, топоры, луки в v0.1, кулаки, bash) при `BreakOnNonDaggerAttack = 1` просто завершают `Shroud of Shadow` без открытия `AmbushWindow`.
-- **Рывок к цели из теневого покрова (`Shadow Dash`) и метка цели (`AmbushMark`):**
-  - Управляется флагами `[Ambush] EnableShadowDash`, `ShadowDashMaxDistance` (дефолт `550.0` — независимая от круга обнаружения дистанция рывка), `ShadowDashCircleRatio` (дефолт `0.0` — полностью разделённые радиусы; `> 0` включает опциональную привязку к кругу), `ShadowDashStopOffset`, `ShadowDashSpeed`, `ShadowDashDissolveAlpha`, `ShadowDashFovBoost`, `ShadowDashSound`, `AmbushHitstop`, `AmbushSlashVfx`, `ShadowDashBehindTarget` и `[Visual] EnableAmbushMark`.
-  - Пока активен `Shroud of Shadow`, при наведении прицела на врага в пределах `ShadowDashMaxDistance` с прямой видимостью (LOS) на его груди отображается чёткая **метка ассасина** (стиль *Sekiro / Shadow of Mordor*).
-  - При атаке кинжалом запускается сквозной рывок по паттерну `IssenFramework`: отключаются коллизии с актёрами (`kNoCharacterCollisions | kNotPushable`), одним запросом спавнится 6-силуэтный шлейф `GhostTrails`, модель игрока скрывается через `BSFadeNode::currentFade = 0.0f`, звучит `MAGPerkShadowWarriorFire2D`, идёт FOV-импульс, а при попадании `Ambush` срабатывают короткий hitstop (`VATS::SetMagicTimeSlowdown`), слэш-эффект `separated Slash Effects X` (если установлен), звук разреза и быстрый выход из анимации (`attackStop`).
+- **Рывок к цели из теневого покрова (`Shadow Dash`), слоу-мо удар со спины и метка цели (`AmbushMark`):**
+  - Управляется флагами `[Ambush] EnableShadowDash`, `ShadowDashMaxDistance` (дефолт `550.0` — независимая от круга обнаружения дистанция рывка), `ShadowDashCircleRatio` (дефолт `0.0`), `ShadowDashStopOffset` (`82.0`), `ShadowDashSpeed` (`2400.0`), `ShadowDashDissolveAlpha`, `ShadowDashFovBoost`, `ShadowDashSound`, `AmbushSlowMo`, `AmbushSlowWorld` (`0.22`), `AmbushSlowPlayer` (`1.0`), `AmbushSlowHold` (`0.26`), `AmbushSlowEaseOut` (`0.24`), `AmbushBackstabAnim`, `AmbushAnimSpeed` (`1.65`), `AmbushAnimEvent` (`attackPowerStartInPlace`), `AmbushDamageMult` (`1.0`), `AmbushHitstop`, `AmbushSlashVfx`, `ShadowDashBehindTarget` и `[Visual] EnableAmbushMark`.
+  - Пока активен `Shroud of Shadow`, при наведении прицела на врага в пределах `ShadowDashMaxDistance` с прямой видимостью (LOS) на его груди отображается **метка ассасина**.
+  - При атаке кинжалом запускается 3-фазный киношный рывок (без инста-ваншотов / killmove):
+    1. Отменяется ранний далёкий замах (`attackStop`), отключаются коллизии с актёрами (`kNoCharacterCollisions | kNotPushable`), одним запросом спавнится 6 видимых силуэтов `GhostTrails` на скорости мира `1.0x`, модель игрока скрывается через `BSFadeNode::currentFade = 0.0f`, звучит `MAGPerkShadowWarriorFire2D`, идёт FOV-импульс.
+    2. В момент выхода за спину цели камера разворачивается на врага (с зависшим шлейфом `GhostTrails` позади него), включается реалтайм-замедление времени VATS (`AmbushSlowWorld = 0.22`, `AmbushSlowPlayer = 1.0`, звук `VOCShoutFXSlowTimeIn`), и проигрывается ускоренная анимация удара со спины (`AmbushAnimEvent`, `WeaponSpeedMult * AmbushAnimSpeed`).
+    3. При попадании срабатывают реальный урон + расчёт сник-атаки (`Requiem` / `STB.esp`), короткий hitstop (`AmbushHitstop = 0.06s`), 6-слойный слэш `separated Slash Effects X`, звук разреза, плавный выход из слоу-мо (`AmbushSlowHold` + `AmbushSlowEaseOut`) и быстрый возврат управления (`attackStop`).
 - **Полноценная стоячая сник-атака (`ApplySneakAttack = 1`):**
   - При попадании во время `AmbushWindow` система обеспечивает **полный расчёт сник-атаки** (`RE::HitData::Flag::kSneakAttack` + корректная работа перков `EntryPoint::kModSneakAttackMult` и сохранение иммунитетов `Requiem`, даже если игрок стоит в полный рост).
 - **Конвейер `AmbushDispatcher`:**
@@ -110,10 +114,10 @@ $$M_{\text{alert}} = \text{isHighAlert}\ ?\ \text{HighAlertRadiusMult}\ :\ 1.0$$
 Все ключи проверяются авто-инвариантом `ini_sync` (`tools/VerifyInvariants.py`):
 - `[Timings]`: `Duration`, `Cooldown`, `PauseCooldownWhileActive`, `ResetCooldownOnKill`, `AmbushWindow`, `HighAlertDuration`
 - `[Shroud]`: `SpeedBonus`, `PlayerStealthAlpha`, `ShadowEffectShader`, `RequireDaggerToEnter`, `BreakOnEquipNonDagger`, `BreakOnSprint`, `BreakOnSpellCast`, `BreakOnNonDaggerAttack`, `BreakOnActivate`, `BreakOnDamageTaken`
-- `[Phantom]`: `EnableEntryPhantom`, `EntryPhantomDuration`, `UseGhostTrailsDefault`, `PhantomColorRGBA`, `PhantomIntensity`, `PhantomRimPower`
+- `[Phantom]`: `EnableEntryPhantom`, `EntryPhantomDuration`, `UseGhostTrailsDefault`, `PhantomColorRGBA`, `PhantomIntensity`, `PhantomRimPower`, `EnableDashGhosts`, `DashGhostCount`, `DashGhostInterval`, `DashGhostLifetime`, `DashGhostColorRGBA`, `DashGhostIntensity`, `DashGhostRimPower`
 - `[DetectionCircle]`: `MinRadius`, `MaxRadius`, `BaseRadius`, `SneakWeight`, `LevelWeight`, `BackRadiusMult`, `HighLevelThreshold`, `HighLevelRadiusMult`, `HighAlertRadiusMult`, `HardMaxMultiplier`, `CloseActivationRatio`, `ScanRadius`
 - `[AlertCone]`: `ConeHalfAngleDeg`, `BaseFillSpeed`, `DecaySpeed`, `HighAlertSpeedMult`, `BackSpeedMult`, `SneakSlowdownFactor`, `MaxProximityMult`
-- `[Ambush]`: `ApplySneakAttack`, `RequireDagger`, `EnableShadowDash`, `ShadowDashMaxDistance`, `ShadowDashCircleRatio`, `ShadowDashStopOffset`, `ShadowDashSpeed`, `ShadowDashDissolveAlpha`, `ShadowDashFovBoost`, `ShadowDashSound`, `AmbushHitstop`, `AmbushSlashVfx`, `ShadowDashBehindTarget`, `AmbushSpell`
+- `[Ambush]`: `ApplySneakAttack`, `RequireDagger`, `EnableShadowDash`, `ShadowDashMaxDistance`, `ShadowDashCircleRatio`, `ShadowDashStopOffset`, `ShadowDashSpeed`, `ShadowDashDissolveAlpha`, `ShadowDashFovBoost`, `ShadowDashSound`, `AmbushSlowMo`, `AmbushSlowWorld`, `AmbushSlowPlayer`, `AmbushSlowHold`, `AmbushSlowEaseOut`, `AmbushBackstabAnim`, `AmbushAnimSpeed`, `AmbushAnimEvent`, `AmbushDamageMult`, `AmbushHitstop`, `AmbushSlashVfx`, `ShadowDashBehindTarget`, `AmbushSpell`
 - `[Triggers]`: `HotkeyScanCode` (`45` = `X`)
 - `[Visual]`: `EnableRenderer`, `RendererMode` (`auto|d3d11|imgui`), `EnableShadowWorld`, `ShadowWorldDesaturation`, `ShadowWorldDarken`, `ShadowWorldTintRGBA`, `CircleLightIntensity`, `EnableVignette`, `VignetteStrength`, `EnableAmbushMark`, `EnableOffscreenIndicators`, `EnableHudTimer`, `CircleSegments`, `GroundSamplePoints`, `CircleColorRGBA`, `HighAlertCircleColorRGBA`, `ConeColorRGBA`
 - `[General]`: `LogLevel`

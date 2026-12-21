@@ -436,6 +436,9 @@ namespace
   void OnSave(SKSE::SerializationInterface* a_intfc)
   {
     if (!a_intfc) return;
+    if (g_runtime) {
+      g_runtime->dash.RestoreWeaponSpeed(RE::PlayerCharacter::GetSingleton());
+    }
     const float activeSpeed = Engine::GetPlayerVisualController().AppliedSpeedBonus();
     if (activeSpeed > 0.0f && a_intfc->OpenRecord(kSerSpeedRecord, kSerRecordVersion)) {
       a_intfc->WriteRecordData(activeSpeed);
@@ -485,6 +488,9 @@ namespace
               .detectionSnapshot = &g_runtime->snapshot,
               .isAmbushWindowOpen = []() -> bool {
                 return g_runtime && g_runtime->controller.IsAmbushWindowOpen();
+              },
+              .isSuppressingMidDashHit = []() -> bool {
+                return g_runtime && g_runtime->dash.IsSuppressingMidDashHit();
               },
               .tryConsumeAmbushHit = []() -> bool {
                 if (!g_runtime) return false;

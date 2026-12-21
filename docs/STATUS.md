@@ -1,7 +1,7 @@
 # Status — ShadowsInTheDarkness (`SITD`)
 
 ## Быстрое восстановление контекста (Handover)
-- **Текущая веха:** `Этап 5.1` (`DONE`) + **Issen-style Shadow Through-Rush, Sekiro Ambush Mark, `GhostTrails` fix & `Requiem` standing Ambush fix** — разделены радиус обнаружения и радиус рывка (`ShadowDashMaxDistance=550`, `ShadowDashCircleRatio=0.0`), добавлена метка готовности рывка на цели в прицеле (`EnableAmbushMark=1`), сквозной рывок (`kNoCharacterCollisions` + `BSFadeNode::currentFade=0` + 6-силуэтный шлейф `GhostTrails`), подача удара в стиле `IssenFramework` (`AmbushHitstop=0.06`, `separated Slash Effects X` VFX, звук разреза, быстрый `attackStop`) и фикс `Requiem` сник-множителя (`ScopedAmbushSneakContext`).
+- **Текущая веха:** `Этап 5.1` (`DONE`) + **Киношный `Shadow Dash` (видимые `GhostTrails` силуэты, слоу-мо удар со спины без инста-ваншотов, слэш-эффект и хитстоп)** — разделены `EnableEntryPhantom=0` и `EnableDashGhosts=1` с эмиссивным тенево-индиговым rim-свечением (`DashGhostColorRGBA=0.34,0.46,0.78,0.76`, `DashGhostIntensity=2.2`), добавлена отмена раннего далёкого замаха + VATS-слоу-мо при выходе за спину (`AmbushSlowWorld=0.22`, `AmbushSlowPlayer=1.0`) + ускоренная анимация удара со спины (`attackPowerStartInPlace` x`1.65`) + 6-слойный слэш `separated Slash Effects X` + hitstop.
 - **Автономность:** `ShadowsInTheDarkness.dll` полностью независим от `SOF9.dll` / `SOF9.esp` (без ESP/ESL в v0.1).
 - **Единая команда проверки:** `.\tools\Dev.ps1 check`
 - **Блокеры:** нет.
@@ -13,7 +13,7 @@
   - Добавлен Papyrus API: `scripts/Source/ShadowsInTheDarkness.psc` + скомпилирован `scripts/ShadowsInTheDarkness.pex` (`StartOpenStealth`, `StopOpenStealth`, `ToggleOpenStealth`, `IsOpenStealthActive`, `GetRemainingDuration`, `GetRemainingCooldown`, `GetMaxThreatProgress`, `IsAmbushWindowOpen`), зарегистрирован через `SKSE::GetPapyrusInterface()->Register(...)` в `src/Plugin.cpp`.
   - Добавлен 5-й инвариант `papyrus_sync` в `tools/VerifyInvariants.py`, команда `.\tools\Dev.ps1 papyrus` и деплой/упаковка `Scripts/ShadowsInTheDarkness.pex` + `Scripts/Source/ShadowsInTheDarkness.psc`.
 - **Фактически запущенные автоматические проверки:**
-  - `.\tools\Dev.ps1 check` — **5/5 инвариантов пройдено**, сборка всех 3 таргетов под `/W4 /WX` (0 ошибок, 0 предупреждений), `ShadowsInTheDarkness.Tests` (**381 assertions passed, 0 failed**).
+  - `.\tools\Dev.ps1 check` — **5/5 инвариантов пройдено**, сборка всех 3 таргетов под `/W4 /WX` (0 ошибок, 0 предупреждений), `ShadowsInTheDarkness.Tests` (**414 assertions passed, 0 failed**).
 
 ## Подтверждено в реальной / ручной проверке (Skyrim SE `1.5.97`, MO2 `SBORKA`)
 - Прогоны #1–#5 (Этапы 3.1–4.1 + визуал): подтверждены работа хуков, D3D11 постпроцесса, десатурации, мультипликативного освещения земли, тени-фантома, проверки меча и `Shadow Dash`.

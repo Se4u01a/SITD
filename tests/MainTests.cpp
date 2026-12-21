@@ -43,8 +43,14 @@ namespace
     EXPECT(defaults.resetCooldownOnKill);
     EXPECT(defaults.requireDaggerToEnter);
     EXPECT(defaults.breakOnEquipNonDagger);
-    EXPECT(defaults.enableEntryPhantom);
+    EXPECT(!defaults.enableEntryPhantom);
     EXPECT(NearlyEqual(defaults.entryPhantomDuration, 0.5f));
+    EXPECT(defaults.enableDashGhosts);
+    EXPECT(defaults.dashGhostCount == 6u);
+    EXPECT(NearlyEqual(defaults.dashGhostInterval, 0.022f));
+    EXPECT(NearlyEqual(defaults.dashGhostLifetime, 0.65f));
+    EXPECT(NearlyEqual(defaults.dashGhostIntensity, 2.2f));
+    EXPECT(NearlyEqual(defaults.dashGhostRimPower, 1.8f));
     EXPECT(defaults.rendererMode == "auto");
     EXPECT(NearlyEqual(defaults.speedBonus, 25.0f));
     EXPECT(NearlyEqual(defaults.playerStealthAlpha, 0.55f));
@@ -68,10 +74,20 @@ namespace
     EXPECT(defaults.enableShadowDash);
     EXPECT(NearlyEqual(defaults.shadowDashMaxDistance, 550.0f));
     EXPECT(NearlyEqual(defaults.shadowDashCircleRatio, 0.0f));
+    EXPECT(NearlyEqual(defaults.shadowDashStopOffset, 82.0f));
     EXPECT(NearlyEqual(defaults.shadowDashSpeed, 2400.0f));
     EXPECT(NearlyEqual(defaults.shadowDashDissolveAlpha, 0.04f));
     EXPECT(NearlyEqual(defaults.shadowDashFovBoost, 9.0f));
     EXPECT(defaults.shadowDashSound);
+    EXPECT(defaults.ambushSlowMo);
+    EXPECT(NearlyEqual(defaults.ambushSlowWorld, 0.22f));
+    EXPECT(NearlyEqual(defaults.ambushSlowPlayer, 1.0f));
+    EXPECT(NearlyEqual(defaults.ambushSlowHold, 0.26f));
+    EXPECT(NearlyEqual(defaults.ambushSlowEaseOut, 0.24f));
+    EXPECT(defaults.ambushBackstabAnim);
+    EXPECT(NearlyEqual(defaults.ambushAnimSpeed, 1.65f));
+    EXPECT(defaults.ambushAnimEvent == "attackPowerStartInPlace");
+    EXPECT(NearlyEqual(defaults.ambushDamageMult, 1.0f));
     EXPECT(NearlyEqual(defaults.ambushHitstop, 0.06f));
     EXPECT(defaults.ambushSlashVfx);
     EXPECT(defaults.enableShadowWorld);
@@ -124,6 +140,16 @@ BackSpeedMult=0.60
 SneakSlowdownFactor=0.50
 MaxProximityMult=1.80
 
+[Phantom]
+EnableEntryPhantom=1
+EnableDashGhosts=0
+DashGhostCount=8
+DashGhostInterval=0.03
+DashGhostLifetime=0.80
+DashGhostColorRGBA=0.4,0.6,0.9,0.7
+DashGhostIntensity=3.0
+DashGhostRimPower=2.5
+
 [Ambush]
 ApplySneakAttack=0
 RequireDagger=0
@@ -135,6 +161,15 @@ ShadowDashSpeed=2400.0
 ShadowDashDissolveAlpha=0.10
 ShadowDashFovBoost=12.0
 ShadowDashSound=0
+AmbushSlowMo=0
+AmbushSlowWorld=0.30
+AmbushSlowPlayer=1.20
+AmbushSlowHold=0.40
+AmbushSlowEaseOut=0.35
+AmbushBackstabAnim=0
+AmbushAnimSpeed=2.10
+AmbushAnimEvent=attackPowerStartRight
+AmbushDamageMult=1.75
 AmbushHitstop=0.09
 AmbushSlashVfx=0
 ShadowDashBehindTarget=0
@@ -202,6 +237,15 @@ LogLevel=debug
     EXPECT(NearlyEqual(cfg.sneakSlowdownFactor, 0.50f));
     EXPECT(NearlyEqual(cfg.maxProximityMult, 1.80f));
 
+    EXPECT(cfg.enableEntryPhantom);
+    EXPECT(!cfg.enableDashGhosts);
+    EXPECT(cfg.dashGhostCount == 8u);
+    EXPECT(NearlyEqual(cfg.dashGhostInterval, 0.03f));
+    EXPECT(NearlyEqual(cfg.dashGhostLifetime, 0.80f));
+    EXPECT(NearlyEqual(cfg.dashGhostColorRGBA[2], 0.9f));
+    EXPECT(NearlyEqual(cfg.dashGhostIntensity, 3.0f));
+    EXPECT(NearlyEqual(cfg.dashGhostRimPower, 2.5f));
+
     EXPECT(!cfg.applySneakAttack);
     EXPECT(!cfg.requireDagger);
     EXPECT(!cfg.enableShadowDash);
@@ -212,6 +256,15 @@ LogLevel=debug
     EXPECT(NearlyEqual(cfg.shadowDashDissolveAlpha, 0.10f));
     EXPECT(NearlyEqual(cfg.shadowDashFovBoost, 12.0f));
     EXPECT(!cfg.shadowDashSound);
+    EXPECT(!cfg.ambushSlowMo);
+    EXPECT(NearlyEqual(cfg.ambushSlowWorld, 0.30f));
+    EXPECT(NearlyEqual(cfg.ambushSlowPlayer, 1.20f));
+    EXPECT(NearlyEqual(cfg.ambushSlowHold, 0.40f));
+    EXPECT(NearlyEqual(cfg.ambushSlowEaseOut, 0.35f));
+    EXPECT(!cfg.ambushBackstabAnim);
+    EXPECT(NearlyEqual(cfg.ambushAnimSpeed, 2.10f));
+    EXPECT(cfg.ambushAnimEvent == "attackPowerStartRight");
+    EXPECT(NearlyEqual(cfg.ambushDamageMult, 1.75f));
     EXPECT(NearlyEqual(cfg.ambushHitstop, 0.09f));
     EXPECT(!cfg.ambushSlashVfx);
     EXPECT(!cfg.shadowDashBehindTarget);
