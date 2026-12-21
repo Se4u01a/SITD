@@ -31,6 +31,14 @@ namespace SITD::Domain
     bool  isBehindEnemy{false};
   };
 
+  struct AmbushTargetMarker
+  {
+    bool          valid{false};
+    std::uint32_t actorFormId{0};
+    Vec3          worldPos{};
+    float         distance{0.0f};
+  };
+
   struct OpenStealthRenderFrame
   {
     bool                          isActive{false};
@@ -42,6 +50,7 @@ namespace SITD::Domain
     float                         maxThreatProgress{0.0f};  // [0.0..1.0]
     Vec3                          playerPosition{};
     float                         playerYawRad{0.0f};
+    AmbushTargetMarker            ambushMarker{};
     std::vector<EnemyRenderTrack> enemies{};
   };
 }  // namespace SITD::Domain

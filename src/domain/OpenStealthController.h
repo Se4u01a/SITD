@@ -105,6 +105,17 @@ namespace SITD::Domain
     bool          isHostileOrInCombat{false};
   };
 
+  struct CrosshairTargetSample
+  {
+    std::uint32_t actorFormId{0};
+    Vec3          position{};
+    Vec3          torsoPosition{};
+    float         facingYawRad{0.0f};
+    float         level{1.0f};
+    bool          hasLOS{false};
+    bool          isValidTarget{false};
+  };
+
   struct FrameInput
   {
     float                        deltaSeconds{0.0f};
@@ -112,17 +123,9 @@ namespace SITD::Domain
     float                        playerYawRad{0.0f};
     float                        playerSneak{15.0f};
     bool                         isPlayerSprinting{false};
+    bool                         hasCrosshairTarget{false};
+    CrosshairTargetSample        crosshairTarget{};
     std::span<const EnemySample> enemies{};
-  };
-
-  struct CrosshairTargetSample
-  {
-    std::uint32_t actorFormId{0};
-    Vec3          position{};
-    float         facingYawRad{0.0f};
-    float         level{1.0f};
-    bool          hasLOS{false};
-    bool          isValidTarget{false};
   };
 
   struct AttackIntent

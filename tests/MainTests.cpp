@@ -66,16 +66,20 @@ namespace
     EXPECT(defaults.applySneakAttack);
     EXPECT(defaults.requireDagger);
     EXPECT(defaults.enableShadowDash);
-    EXPECT(NearlyEqual(defaults.shadowDashCircleRatio, 1.20f));
-    EXPECT(NearlyEqual(defaults.shadowDashSpeed, 1900.0f));
+    EXPECT(NearlyEqual(defaults.shadowDashMaxDistance, 550.0f));
+    EXPECT(NearlyEqual(defaults.shadowDashCircleRatio, 0.0f));
+    EXPECT(NearlyEqual(defaults.shadowDashSpeed, 2400.0f));
     EXPECT(NearlyEqual(defaults.shadowDashDissolveAlpha, 0.04f));
     EXPECT(NearlyEqual(defaults.shadowDashFovBoost, 9.0f));
     EXPECT(defaults.shadowDashSound);
+    EXPECT(NearlyEqual(defaults.ambushHitstop, 0.06f));
+    EXPECT(defaults.ambushSlashVfx);
     EXPECT(defaults.enableShadowWorld);
     EXPECT(NearlyEqual(defaults.shadowWorldDesaturation, 0.72f));
     EXPECT(NearlyEqual(defaults.shadowWorldDarken, 0.12f));
     EXPECT(NearlyEqual(defaults.circleLightIntensity, 0.55f));
     EXPECT(NearlyEqual(defaults.vignetteStrength, 0.85f));
+    EXPECT(defaults.enableAmbushMark);
     EXPECT(defaults.hotkeyScanCode == 45u);  // 'X'
     EXPECT(defaults.enableHudTimer);
 
@@ -131,6 +135,8 @@ ShadowDashSpeed=2400.0
 ShadowDashDissolveAlpha=0.10
 ShadowDashFovBoost=12.0
 ShadowDashSound=0
+AmbushHitstop=0.09
+AmbushSlashVfx=0
 ShadowDashBehindTarget=0
 AmbushSpell=MyMod.esp|0x800
 
@@ -146,6 +152,7 @@ ShadowWorldTintRGBA=0.50,0.70,0.95,0.80
 CircleLightIntensity=0.80
 EnableVignette=0
 VignetteStrength=0.45
+EnableAmbushMark=0
 EnableOffscreenIndicators=0
 EnableHudTimer=0
 CircleSegments=48
@@ -205,6 +212,8 @@ LogLevel=debug
     EXPECT(NearlyEqual(cfg.shadowDashDissolveAlpha, 0.10f));
     EXPECT(NearlyEqual(cfg.shadowDashFovBoost, 12.0f));
     EXPECT(!cfg.shadowDashSound);
+    EXPECT(NearlyEqual(cfg.ambushHitstop, 0.09f));
+    EXPECT(!cfg.ambushSlashVfx);
     EXPECT(!cfg.shadowDashBehindTarget);
     EXPECT(cfg.ambushSpell == "MyMod.esp|0x800");
     EXPECT(cfg.hotkeyScanCode == 0x2Eu);
@@ -217,6 +226,7 @@ LogLevel=debug
     EXPECT(NearlyEqual(cfg.circleLightIntensity, 0.80f));
     EXPECT(!cfg.enableVignette);
     EXPECT(NearlyEqual(cfg.vignetteStrength, 0.45f));
+    EXPECT(!cfg.enableAmbushMark);
     EXPECT(!cfg.enableOffscreenIndicators);
     EXPECT(!cfg.enableHudTimer);
     EXPECT(cfg.circleSegments == 48u);
@@ -749,11 +759,44 @@ LogLevel=nonsense
       EXPECT(!ctrl.TryConsumeAmbushHit(cmds));
     }
 
-    // 4. ShadowDash scales dynamically to 120% of target's detection circle radius (allows attacking from just outside the circle!).
-    const auto bigCircleDash = ComputeShadowDashPlan({0.0f, 0.0f, 0.0f}, {0.0f, 660.0f, 0.0f}, 0.0f, true, cfg, 600.0f);
+    // 4. Optional dynamic ShadowDashCircleRatio (when > 0) scales range to target's detection circle radius,
+    // while default ShadowDashCircleRatio = 0.0 keeps ShadowDashMaxDistance fully independent.
+    EXPECT(!ComputeShadowDashPlan({0.0f, 0.0f, 0.0f}, {0.0f, 500.0f, 0.0f}, 0.0f, true, cfg, 600.0f).shouldDash);
+    cfg.shadowDashCircleRatio = 1.20f;
+    const auto bigCircleDash  = ComputeShadowDashPlan({0.0f, 0.0f, 0.0f}, {0.0f, 660.0f, 0.0f}, 0.0f, true, cfg, 600.0f);
     EXPECT(bigCircleDash.shouldDash);  // 660 <= 600 * 1.20 = 720
     EXPECT(NearlyEqual(bigCircleDash.effectiveMaxDistance, 720.0f));
     EXPECT(!ComputeShadowDashPlan({0.0f, 0.0f, 0.0f}, {0.0f, 750.0f, 0.0f}, 0.0f, true, cfg, 600.0f).shouldDash);
+    cfg.shadowDashCircleRatio = 0.0f;
+
+    // 4b. AmbushTargetMarker populates on Tick when crosshair target is within independent ShadowDashMaxDistance + LOS.
+    {
+      OpenStealthController markCtrl(cfg);
+      std::vector<Command>  markCmds;
+      EXPECT(markCtrl.ToggleHotkey(markCmds) == StartResult::Accepted);
+
+      FrameInput markIn{};
+      markIn.deltaSeconds       = 0.05f;
+      markIn.playerPosition     = {0.0f, 0.0f, 0.0f};
+      markIn.hasCrosshairTarget = true;
+      markIn.crosshairTarget    = CrosshairTargetSample{
+        .actorFormId   = 777u,
+        .position      = {0.0f, 350.0f, 0.0f},
+        .torsoPosition = {0.0f, 350.0f, 85.0f},
+        .facingYawRad  = 0.0f,
+        .level         = 10.0f,
+        .hasLOS        = true,
+        .isValidTarget = true,
+      };
+      markCtrl.Tick(markIn, markCmds);
+      EXPECT(markCtrl.GetRenderFrame().ambushMarker.valid);
+      EXPECT(markCtrl.GetRenderFrame().ambushMarker.actorFormId == 777u);
+
+      // Out of independent ShadowDashMaxDistance (450) -> mark clears.
+      markIn.crosshairTarget.position = {0.0f, 520.0f, 0.0f};
+      markCtrl.Tick(markIn, markCmds);
+      EXPECT(!markCtrl.GetRenderFrame().ambushMarker.valid);
+    }
 
     // 5. ShadowDash skipped when disabled / out of range / no LOS / already in melee range.
     EXPECT(!ComputeShadowDashPlan({0.0f, 0.0f, 0.0f}, {0.0f, 600.0f, 0.0f}, 0.0f, true, cfg).shouldDash);

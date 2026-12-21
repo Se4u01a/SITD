@@ -191,3 +191,17 @@
   - плотный шлейф тёмных силуэтов каждые `0.032 с` по дуге обхода + вспышка-силуэт и микро-тряска `RE::ShakeCamera(0.14, ..., 0.12)` при материализации за спиной;
   - дельта-безопасный FOV-импульс (`ShadowDashFovBoost=9.0°`, мягкий возврат за `0.18 с` без перезаписи базового FOV / SmoothCam) + звук `RE::PlaySound("MAGPerkShadowWarriorFire2D")` (`ShadowDashSound=1`);
   - OAR-готовая переменная графа анимаций `bSITD_ShadowAmbush`.
+
+
+---
+
+## 2026-12-21 — Разделение радиусов + Sekiro-метка цели, механика `IssenFramework` на рывок/удар, фикс `GhostTrails` и `Requiem` сник-множителя
+- **Разделённые радиусы и метка готовности рывка:**
+  - `ShadowDashMaxDistance=550.0`, `ShadowDashCircleRatio=0.0` (полностью отделено от круга обнаружения; круги на земле остаются чистыми).
+  - В [OpenStealthController.cpp](file:///D:/projects/ShadowsInTheDarkness/src/domain/OpenStealthController.cpp) и [ImGuiOpenStealthRenderer.cpp](file:///D:/projects/ShadowsInTheDarkness/src/engine/ImGuiOpenStealthRenderer.cpp) добавлена минималистичная ало-белая **метка-ромб ассасина** (`EnableAmbushMark=1`) на груди врага в прицеле, появляющаяся мгновенно в пределах дальности рывка и LOS.
+- **Фикс `GhostTrails` (по `IssenFramework/Ghost.cpp`):**
+  - [PhantomVisualAdapter.cpp](file:///D:/projects/ShadowsInTheDarkness/src/engine/PhantomVisualAdapter.cpp): прогрев пула увеличен до `kWarmupSlots=6`, рывок вызывает `SpawnDashTrail` **одним** запросом (`count=6`, `interval=0.022`, `lifetime=0.42`, `spawnWindow=0.0`) с затемнением всех клонов шлейфа (`multiCloneTrail=true`) и корректным `GetStatus`/`Release`.
+- **Фикс `Requiem` стоячего `Ambush` (`sneakMult=1.00x` из лога):**
+  - [AmbushSystem.cpp](file:///D:/projects/ShadowsInTheDarkness/src/engine/AmbushSystem.cpp): добавлен `ScopedAmbushSneakContext` (временный `actorState1.sneaking=1`, `iIsInSneak=1`, временный `DetectionSnapshot` и обнуление `ActorKnowledge::detectionLevel = -100` у цели на время `HandleEntryPoint(kModSneakAttackMult)` с немедленным восстановлением), сохраняющий иммунитеты `Requiem` (нежить/автоматоны/драконы) + логирование `baseMult -> sneakMult`.
+- **Механика сквозного рывка и подачи удара из `IssenFramework`:**
+  - [ShadowDash.cpp](file:///D:/projects/ShadowsInTheDarkness/src/engine/ShadowDash.cpp): временное отключение коллизий с персонажами (`kNoCharacterCollisions | kNotPushable`) для чистого сквозного рывка за спину, исчезновение через `BSFadeNode::currentFade = 0.0f`, `OnAmbushImpact` на момент попадания `Ambush` (реалтайм-hitstop `VATS::SetMagicTimeSlowdown(0.03)` на `AmbushHitstop=0.06s`, `.nif`-слэш `separated Slash Effects X` через `BSTempEffectParticle::Spawn`, звук разреза и быстрый выход `attackStop` через `0.16s`).

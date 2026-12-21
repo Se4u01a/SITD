@@ -176,7 +176,8 @@ namespace SITD::Domain
         track.coneProgress = 0.0f;
       }
       PruneInactiveTracks();
-      maxThreatProgress_ = 0.0f;
+      maxThreatProgress_         = 0.0f;
+      renderFrame_.ambushMarker  = {};
       renderFrame_.enemies.clear();
       SyncRenderFrameMetadata(input.playerPosition, input.playerYawRad);
       return;
@@ -284,6 +285,48 @@ namespace SITD::Domain
     PruneInactiveTracks();
 
     maxThreatProgress_ = frameMaxThreat;
+
+    // 6b. Evaluate live crosshair target for the Sekiro-style Shadow Dash readiness mark.
+    renderFrame_.ambushMarker = {};
+    if (config_.enableShadowDash && input.hasCrosshairTarget && input.crosshairTarget.isValidTarget &&
+        input.crosshairTarget.actorFormId != 0u) {
+      float targetVisualRadius = 0.0f;
+      for (const auto& tracked : renderFrame_.enemies) {
+        if (tracked.actorFormId == input.crosshairTarget.actorFormId) {
+          targetVisualRadius = tracked.visualRadius;
+          break;
+        }
+      }
+      if (targetVisualRadius <= 0.0f) {
+        targetVisualRadius = ComputeDetectionRadius(
+                               input.playerSneak,
+                               input.crosshairTarget.level,
+                               false,
+                               IsEnemyHighAlert(input.crosshairTarget.actorFormId),
+                               config_)
+                               .visualRadius;
+      }
+
+      const auto dashPlan = ComputeShadowDashPlan(
+        input.playerPosition,
+        input.crosshairTarget.position,
+        input.crosshairTarget.facingYawRad,
+        input.crosshairTarget.hasLOS,
+        config_,
+        targetVisualRadius);
+      if (dashPlan.shouldDash) {
+        const Vec3 torso = (input.crosshairTarget.torsoPosition.x != 0.0f || input.crosshairTarget.torsoPosition.y != 0.0f ||
+                            input.crosshairTarget.torsoPosition.z != 0.0f)
+                             ? input.crosshairTarget.torsoPosition
+                             : Vec3{input.crosshairTarget.position.x, input.crosshairTarget.position.y, input.crosshairTarget.position.z + 85.0f};
+        renderFrame_.ambushMarker = AmbushTargetMarker{
+          .valid       = true,
+          .actorFormId = input.crosshairTarget.actorFormId,
+          .worldPos    = torso,
+          .distance    = Distance3D(input.playerPosition, input.crosshairTarget.position),
+        };
+      }
+    }
 
     // 7. Handle full cone detection.
     if (detector != nullptr) {
@@ -483,6 +526,7 @@ namespace SITD::Domain
     for (auto& [id, track] : tracks_) {
       track.coneProgress = 0.0f;
     }
+    renderFrame_.ambushMarker = {};
     renderFrame_.enemies.clear();
 
     Command cmd{};

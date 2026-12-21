@@ -18,30 +18,124 @@ namespace SITD::Engine
     AmbushSystemHooks                       g_hooks{};
     bool                                    g_installed{false};
 
-    class ScopedForceSneakState
+    class ScopedAmbushSneakContext
     {
     public:
-      explicit ScopedForceSneakState(RE::Actor* actor) noexcept : state_(actor ? actor->AsActorState() : nullptr)
+      ScopedAmbushSneakContext(
+        RE::PlayerCharacter*       player,
+        RE::Actor*                 target,
+        Domain::DetectionSnapshot* snapshot) noexcept
+        : player_(player), state_(player ? player->AsActorState() : nullptr), target_(target), snapshot_(snapshot)
       {
         if (state_) {
           prevSneaking_                = state_->actorState1.sneaking;
           state_->actorState1.sneaking = 1u;
         }
+        if (player_) {
+          hadGraphVar_ = player_->GetGraphVariableInt("iIsInSneak", prevGraphSneak_);
+          if (hadGraphVar_) {
+            (void)player_->SetGraphVariableInt("iIsInSneak", 1);
+          }
+        }
+
+        // Temporarily suppress detection for target -> player during BGSEntryPoint::kModSneakAttackMult
+        // so Requiem perk conditions checking GetDetected == 0 evaluate identically to undetected crouched backstabs
+        // while keeping all Requiem undead/automaton/dragon immunities 100% intact!
+        if (snapshot_) {
+          prevSnapshot_ = snapshot_->Read();
+          if (!prevSnapshot_.stealthActive) {
+            Domain::DetectionStateView tmp = prevSnapshot_;
+            tmp.stealthActive              = true;
+            snapshot_->Publish(tmp);
+            publishedTempSnapshot_ = true;
+          }
+        }
+
+        const auto playerHandle = player_ ? player_->GetHandle() : RE::ActorHandle{};
+        if (target_ && playerHandle) {
+          if (auto* proc = target_->GetActorRuntimeData().currentProcess; proc && proc->high) {
+            RE::BSWriteLockGuard lock(proc->high->knowledgeLock);
+            for (auto& entry : proc->high->knowledgeArray) {
+              auto* know = entry.second.get();
+              if (!know || know->target != playerHandle) continue;
+              if (auto* det = know->detectionState.get()) {
+                savedDetState_ = det;
+                prevDetLevel_  = det->level;
+                prevDetHasLOS_ = det->hasLOS;
+                det->level     = -100;
+                det->hasLOS    = 0;
+                break;
+              }
+            }
+          }
+
+          if (auto* group = target_->GetCombatGroup()) {
+            RE::BSWriteLockGuard lock(group->lock);
+            for (auto& ct : group->targets) {
+              if (ct.targetHandle == playerHandle) {
+                savedGroup_           = group;
+                savedPlayerHandle_    = playerHandle;
+                prevGroupDetectLevel_ = ct.detectLevel;
+                prevGroupFlags_       = ct.flags.underlying();
+                ct.detectLevel        = -100;
+                ct.flags.reset(RE::CombatTarget::Flags::kTargetKnown);
+                break;
+              }
+            }
+          }
+        }
       }
 
-      ~ScopedForceSneakState()
+      ~ScopedAmbushSneakContext()
       {
+        if (savedGroup_ && savedPlayerHandle_) {
+          RE::BSWriteLockGuard lock(savedGroup_->lock);
+          for (auto& ct : savedGroup_->targets) {
+            if (ct.targetHandle == savedPlayerHandle_) {
+              ct.detectLevel = prevGroupDetectLevel_;
+              ct.flags       = static_cast<RE::CombatTarget::Flags>(prevGroupFlags_);
+              break;
+            }
+          }
+        }
+        if (savedDetState_ && target_) {
+          if (auto* proc = target_->GetActorRuntimeData().currentProcess; proc && proc->high) {
+            RE::BSWriteLockGuard lock(proc->high->knowledgeLock);
+            savedDetState_->level  = prevDetLevel_;
+            savedDetState_->hasLOS = prevDetHasLOS_;
+          }
+        }
+        if (publishedTempSnapshot_ && snapshot_) {
+          snapshot_->Publish(prevSnapshot_);
+        }
+        if (hadGraphVar_ && player_) {
+          (void)player_->SetGraphVariableInt("iIsInSneak", prevGraphSneak_);
+        }
         if (state_) {
           state_->actorState1.sneaking = prevSneaking_;
         }
       }
 
-      ScopedForceSneakState(const ScopedForceSneakState&)            = delete;
-      ScopedForceSneakState& operator=(const ScopedForceSneakState&) = delete;
+      ScopedAmbushSneakContext(const ScopedAmbushSneakContext&)            = delete;
+      ScopedAmbushSneakContext& operator=(const ScopedAmbushSneakContext&) = delete;
 
     private:
-      RE::ActorState* state_{nullptr};
-      std::uint32_t   prevSneaking_{0u};
+      RE::PlayerCharacter*       player_{nullptr};
+      RE::ActorState*            state_{nullptr};
+      RE::Actor*                 target_{nullptr};
+      Domain::DetectionSnapshot* snapshot_{nullptr};
+      std::uint32_t              prevSneaking_{0u};
+      bool                       hadGraphVar_{false};
+      std::int32_t               prevGraphSneak_{0};
+      Domain::DetectionStateView prevSnapshot_{};
+      bool                       publishedTempSnapshot_{false};
+      RE::DetectionState*        savedDetState_{nullptr};
+      std::int32_t               prevDetLevel_{0};
+      std::uint8_t               prevDetHasLOS_{0};
+      RE::CombatGroup*           savedGroup_{nullptr};
+      RE::ActorHandle            savedPlayerHandle_{};
+      std::int32_t               prevGroupDetectLevel_{0};
+      std::uint32_t              prevGroupFlags_{0};
     };
 
     std::string_view TrimSv(std::string_view sv) noexcept
@@ -200,10 +294,12 @@ namespace SITD::Engine
       // Apply full standing sneak attack calculation through BGSEntryPoint::kModSneakAttackMult
       // so Requiem perks (3x/6x/15x) AND immunities (undead/automaton/dragon setting mult <= 1.0)
       // work identically to native crouched sneak attacks.
+      float loggedBaseMult = hitData->bonusHealthDamageMult;
       if (ctx.applySneakAttack && !hitData->flags.any(RE::HitData::Flag::kSneakAttack)) {
-        ScopedForceSneakState forceSneak(player);
+        ScopedAmbushSneakContext sneakCtx(player, target, g_hooks.detectionSnapshot);
 
         const float baseMult           = GetBaseWeaponSneakMult(weapon);
+        loggedBaseMult                 = baseMult;
         hitData->bonusHealthDamageMult = baseMult;
 
         RE::BGSEntryPoint::HandleEntryPoint(
@@ -226,6 +322,10 @@ namespace SITD::Engine
         hitData->totalDamage = std::max(0.0f, (hitData->totalDamage + safeBonus) * safeMult);
       }
 
+      if (g_hooks.onAmbushImpact) {
+        g_hooks.onAmbushImpact(player, target);
+      }
+
       if (auto* modEvents = SKSE::GetModCallbackEventSource()) {
         SKSE::ModCallbackEvent ev{
           .eventName = "SITD_AmbushHit",
@@ -245,11 +345,12 @@ namespace SITD::Engine
       }
 
       logger::info(
-        "Ambush hit on '{}' (0x{:08X}) with '{}' (0x{:08X}): sneakMult={:.2f}x, totalDamage={:.1f}, sneakFlag={}",
+        "Ambush hit on '{}' (0x{:08X}) with '{}' (0x{:08X}): baseMult={:.2f}x -> sneakMult={:.2f}x, totalDamage={:.1f}, sneakFlag={}",
         target->GetName(),
         target->GetFormID(),
         weapon->GetName(),
         weapon->GetFormID(),
+        loggedBaseMult,
         hitData->bonusHealthDamageMult,
         hitData->totalDamage,
         hitData->flags.any(RE::HitData::Flag::kSneakAttack));

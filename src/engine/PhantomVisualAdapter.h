@@ -28,9 +28,8 @@ namespace SITD::Engine
       float                            lifetime,
       const Domain::OpenStealthConfig& config);
 
-    void SpawnDashAfterimage(
+    void SpawnDashTrail(
       RE::PlayerCharacter*             player,
-      float                            lifetime,
       const Domain::OpenStealthConfig& config);
 
     void Tick(float deltaSeconds, RE::PlayerCharacter* player);
@@ -42,8 +41,10 @@ namespace SITD::Engine
       std::uint64_t             sessionId{};
       GhostTrailsAPI::RequestID requestId{};
       float                     releaseCountdown{0.0f};
+      bool                      ended{false};
       bool                      darkSilhouette{false};
       bool                      darkApplied{false};
+      bool                      multiCloneTrail{false};
       float                     anchorX{0.0f};
       float                     anchorY{0.0f};
       float                     anchorZ{0.0f};

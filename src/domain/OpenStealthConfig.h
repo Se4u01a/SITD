@@ -66,13 +66,15 @@ namespace SITD::Domain
     bool        applySneakAttack{true};
     bool        requireDagger{true};
     bool        enableShadowDash{true};
-    float       shadowDashMaxDistance{450.0f};
-    float       shadowDashCircleRatio{1.20f};
-    float       shadowDashStopOffset{90.0f};
-    float       shadowDashSpeed{1900.0f};
+    float       shadowDashMaxDistance{550.0f};
+    float       shadowDashCircleRatio{0.0f};
+    float       shadowDashStopOffset{95.0f};
+    float       shadowDashSpeed{2400.0f};
     float       shadowDashDissolveAlpha{0.04f};
     float       shadowDashFovBoost{9.0f};
     bool        shadowDashSound{true};
+    float       ambushHitstop{0.06f};
+    bool        ambushSlashVfx{true};
     bool        shadowDashBehindTarget{true};
     std::string ambushSpell{};
 
@@ -89,6 +91,7 @@ namespace SITD::Domain
     float                circleLightIntensity{0.55f};
     bool                 enableVignette{true};
     float                vignetteStrength{0.85f};
+    bool                 enableAmbushMark{true};
     bool                 enableOffscreenIndicators{true};
     bool                 enableHudTimer{true};
     std::uint32_t        circleSegments{40};

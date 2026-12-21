@@ -3,9 +3,9 @@
 
 #include "domain/DetectionFormula.h"
 #include "engine/PhantomVisualAdapter.h"
-#include "engine/PlayerVisualController.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <numbers>
 
@@ -14,9 +14,117 @@ namespace SITD::Engine
   namespace
   {
     constexpr float kFovDecayDurationSec  = 0.18f;
-    constexpr float kTrailSpawnInterval   = 0.032f;
+    constexpr float kHitstopScale         = 0.03f;
+    constexpr float kRecoveryExitDelaySec = 0.16f;
     constexpr auto  kShadowAmbushGraphVar = "bSITD_ShadowAmbush";
     constexpr auto  kShadowDashSoundEdid  = "MAGPerkShadowWarriorFire2D";
+
+    struct SlashVfxEntry
+    {
+      const char* model;
+      float       scale;
+      float       rollDeg;
+      float       pitchDeg;
+    };
+
+    // Proven separated Slash Effects X .nif assets (same set used by IssenFramework); no-ops cleanly if uninstalled.
+    constexpr std::array<SlashVfxEntry, 3> kSlashVfxEntries = {{
+      {"effects\\impacteffects\\AP05\\ssex_StandardSlash.nif", 0.95f, 0.0f, 90.0f},
+      {"effects\\impacteffects\\AP05\\ssex_SparksSlash.nif", 0.95f, 0.0f, 0.0f},
+      {"effects\\impacteffects\\AP05\\ssex_SlashImpact.nif", 0.90f, 0.0f, 0.0f},
+    }};
+
+    RE::NiMatrix3 SwingRotation(float yaw, float pitch, float roll) noexcept
+    {
+      RE::NiMatrix3 z{};
+      RE::NiMatrix3 x{};
+      RE::NiMatrix3 y{};
+      const float   cz = std::cos(yaw);
+      const float   sz = std::sin(yaw);
+      z.entry[0][0]    = cz;
+      z.entry[0][1]    = sz;
+      z.entry[0][2]    = 0.0f;
+      z.entry[1][0]    = -sz;
+      z.entry[1][1]    = cz;
+      z.entry[1][2]    = 0.0f;
+      z.entry[2][0]    = 0.0f;
+      z.entry[2][1]    = 0.0f;
+      z.entry[2][2]    = 1.0f;
+
+      const float cx = std::cos(pitch);
+      const float sx = std::sin(pitch);
+      x.entry[0][0]  = 1.0f;
+      x.entry[0][1]  = 0.0f;
+      x.entry[0][2]  = 0.0f;
+      x.entry[1][0]  = 0.0f;
+      x.entry[1][1]  = cx;
+      x.entry[1][2]  = -sx;
+      x.entry[2][0]  = 0.0f;
+      x.entry[2][1]  = sx;
+      x.entry[2][2]  = cx;
+
+      const float cy = std::cos(roll);
+      const float sy = std::sin(roll);
+      y.entry[0][0]  = cy;
+      y.entry[0][1]  = 0.0f;
+      y.entry[0][2]  = sy;
+      y.entry[1][0]  = 0.0f;
+      y.entry[1][1]  = 1.0f;
+      y.entry[1][2]  = 0.0f;
+      y.entry[2][0]  = -sy;
+      y.entry[2][1]  = 0.0f;
+      y.entry[2][2]  = cy;
+
+      return z * x * y;
+    }
+
+    void PlaySlashSoundAt(RE::TESObjectREFR* at)
+    {
+      auto* audio = RE::BSAudioManager::GetSingleton();
+      auto* data  = RE::TESDataHandler::GetSingleton();
+      if (!audio || !data) return;
+
+      // Prefer separated Slash Effects X slash sound, fall back to vanilla NPCKillSlash.
+      auto* sound = data->LookupForm<RE::BGSSoundDescriptorForm>(0x000802, "separated Slash Effects X.esp");
+      if (!sound) {
+        sound = data->LookupForm<RE::BGSSoundDescriptorForm>(0x0DAB81, "Skyrim.esm");
+      }
+      if (!sound) return;
+
+      RE::BSSoundHandle handle{};
+      if (!audio->GetSoundHandle(handle, sound)) {
+        return;
+      }
+      if (at) {
+        handle.SetPosition(at->GetPosition());
+        if (auto* node = at->Get3D()) {
+          handle.SetObjectToFollow(node);
+        }
+      }
+      (void)handle.Play();
+    }
+
+    void SpawnSlashVfx(RE::PlayerCharacter* player, RE::Actor* target)
+    {
+      if (!player || !target) return;
+      auto* cell = target->GetParentCell();
+      if (!cell) return;
+
+      RE::NiPoint3 at = target->GetPosition();
+      at.z += 90.0f;
+      if (auto* root = target->Get3D()) {
+        if (auto* node = root->GetObjectByName("NPC Spine2 [Spn2]")) {
+          at = node->world.translate;
+        }
+      }
+
+      constexpr float kDegToRad = std::numbers::pi_v<float> / 180.0f;
+      const float     yaw       = player->GetAngleZ();
+      for (const auto& entry : kSlashVfxEntries) {
+        const auto rot = SwingRotation(yaw, entry.pitchDeg * kDegToRad, entry.rollDeg * kDegToRad);
+        (void)RE::BSTempEffectParticle::Spawn(cell, 1.2f, entry.model, rot, at, entry.scale, 7, nullptr);
+      }
+    }
 
     bool CastClearRay(
       RE::bhkWorld*       world,
@@ -166,6 +274,44 @@ namespace SITD::Engine
     }
   }  // namespace
 
+  void ShadowDash::SetCollisions(RE::PlayerCharacter* player, bool off) noexcept
+  {
+    if (off == collisionsOff_ || !player) {
+      return;
+    }
+    auto* controller = player->GetCharController();
+    if (!controller) {
+      return;
+    }
+
+    if (off) {
+      hadNoCharCollisions_ = controller->flags.all(RE::CHARACTER_FLAGS::kNoCharacterCollisions);
+      hadNotPushable_      = controller->flags.all(RE::CHARACTER_FLAGS::kNotPushable);
+      controller->flags.set(RE::CHARACTER_FLAGS::kNoCharacterCollisions);
+      controller->flags.set(RE::CHARACTER_FLAGS::kNotPushable);
+    } else {
+      if (!hadNoCharCollisions_) {
+        controller->flags.reset(RE::CHARACTER_FLAGS::kNoCharacterCollisions);
+      }
+      if (!hadNotPushable_) {
+        controller->flags.reset(RE::CHARACTER_FLAGS::kNotPushable);
+      }
+    }
+    collisionsOff_ = off;
+  }
+
+  void ShadowDash::SetFade(RE::PlayerCharacter* player, float fade) noexcept
+  {
+    if (!player) return;
+    for (const bool fp : {false, true}) {
+      if (auto* root = player->Get3D(fp)) {
+        if (auto* node = root->AsFadeNode()) {
+          node->GetRuntimeData().currentFade = fade;
+        }
+      }
+    }
+  }
+
   void ShadowDash::SetFovOffset(float desiredOffset) noexcept
   {
     const float safeDesired = std::isfinite(desiredOffset) ? std::clamp(desiredOffset, 0.0f, 30.0f) : 0.0f;
@@ -191,20 +337,37 @@ namespace SITD::Engine
     fovDecayElapsed_ = 0.0f;
   }
 
+  void ShadowDash::EndHitstop() noexcept
+  {
+    if (!hitstopActive_) {
+      return;
+    }
+    hitstopActive_ = false;
+    if (auto* vats = RE::VATS::GetSingleton()) {
+      if (std::fabs(vats->magicTimeSlowdown - kHitstopScale) < 1e-3f) {
+        vats->SetMagicTimeSlowdown(0.0f, 1.0f);
+      }
+    }
+  }
+
   void ShadowDash::Reset(RE::PlayerCharacter* player) noexcept
   {
-    active_           = false;
-    targetFormId_     = 0u;
-    startPos_         = {};
-    prevPos_          = {};
-    offsetFromTarget_ = {};
-    flankVec_         = {};
-    elapsed_          = 0.0f;
-    duration_         = 0.16f;
-    trailTimer_       = 0.0f;
+    active_            = false;
+    targetFormId_      = 0u;
+    startPos_          = {};
+    prevPos_           = {};
+    offsetFromTarget_  = {};
+    elapsed_           = 0.0f;
+    duration_          = 0.14f;
+    recoveryExitTimer_ = -1.0f;
 
+    EndHitstop();
     RestoreFovOffset();
-    GetPlayerVisualController().EndDashCloak(player);
+    if (vanished_) {
+      SetFade(player, 1.0f);
+      vanished_ = false;
+    }
+    SetCollisions(player, false);
 
     if (graphVarActive_ && player) {
       (void)player->SetGraphVariableBool(kShadowAmbushGraphVar, false);
@@ -286,71 +449,41 @@ namespace SITD::Engine
     const float dashDist = playerPos.GetDistance(dest);
     const float safeSpd  = std::max(400.0f, config.shadowDashSpeed);
 
-    // Optional smooth flank arc when sweeping behind a target so the shadow streak glides around their side.
-    RE::NiPoint3 flank{};
-    if (usedPrimary && cmd.dashPlan.preferBehind && dashDist > 80.0f) {
-      const float dx    = dest.x - playerPos.x;
-      const float dy    = dest.y - playerPos.y;
-      const float len2D = std::sqrt(dx * dx + dy * dy);
-      if (len2D > 1e-3f) {
-        const float arcMag = std::min(48.0f, dashDist * 0.16f);
-        const float sideX  = (-dy / len2D) * arcMag;
-        const float sideY  = (dx / len2D) * arcMag;
-
-        const RE::NiPoint3 midBase{
-          (playerPos.x + dest.x) * 0.5f,
-          (playerPos.y + dest.y) * 0.5f,
-          (playerPos.z + dest.z) * 0.5f + 65.0f,
-        };
-        const RE::NiPoint3 startChest{playerPos.x, playerPos.y, playerPos.z + 65.0f};
-        const RE::NiPoint3 endChest{dest.x, dest.y, dest.z + 65.0f};
-
-        const RE::NiPoint3 midPosA{midBase.x + sideX, midBase.y + sideY, midBase.z};
-        const RE::NiPoint3 midPosB{midBase.x - sideX, midBase.y - sideY, midBase.z};
-        if (HasClearSegment(world, startChest, midPosA, player, target) &&
-            HasClearSegment(world, midPosA, endChest, player, target)) {
-          flank = RE::NiPoint3{sideX, sideY, 0.0f};
-        } else if (
-          HasClearSegment(world, startChest, midPosB, player, target) &&
-          HasClearSegment(world, midPosB, endChest, player, target)) {
-          flank = RE::NiPoint3{-sideX, -sideY, 0.0f};
-        }
-      }
-    }
-
     active_           = true;
     targetFormId_     = cmd.dashTargetFormId;
     startPos_         = playerPos;
     prevPos_          = playerPos;
     offsetFromTarget_ = RE::NiPoint3{dest.x - targetPos.x, dest.y - targetPos.y, dest.z - targetPos.z};
-    flankVec_         = flank;
     elapsed_          = 0.0f;
-    duration_         = std::clamp(dashDist / safeSpd, 0.09f, 0.28f);
-    trailTimer_       = 0.0f;
+    duration_         = std::clamp(dashDist / safeSpd, 0.09f, 0.24f);
     fovPeak_          = config.shadowDashFovBoost;
     fovDecaying_      = false;
 
-    // 1. Leave crisp departure shadow silhouette BEFORE dissolving the player model.
+    // 1. Disable character-to-character collisions so the player slices cleanly THROUGH the enemy (IssenFramework pattern).
+    SetCollisions(player, true);
+
+    // 2. Spawn single-request 6-silhouette GhostTrails burst BEFORE fading the player model.
     if (phantom) {
-      phantom->SpawnDashAfterimage(player, 0.30f, config);
+      phantom->SpawnDashTrail(player, config);
     }
 
-    // 2. Dissolve player into shadow mist during flight (eliminates stiff sliding legs!).
+    // 3. Vanish player via BSFadeNode::currentFade = 0.0f (GhostTrails clones stay crisp & fully visible!).
     if (config.shadowDashDissolveAlpha < 0.99f) {
-      GetPlayerVisualController().BeginDashCloak(player, config.shadowDashDissolveAlpha, config.shadowEffectShader);
+      vanished_ = true;
+      SetFade(player, config.shadowDashDissolveAlpha <= 0.05f ? 0.0f : config.shadowDashDissolveAlpha);
     }
 
-    // 3. Play vanilla Shadow Warrior vanish sound effect.
+    // 4. Play vanilla Shadow Warrior vanish sound effect.
     if (config.shadowDashSound) {
       RE::PlaySound(kShadowDashSoundEdid);
     }
 
-    // 4. Expose OAR-ready graph variable for optional custom lunge animations.
+    // 5. Expose OAR-ready graph variable for custom lunge animations.
     (void)player->SetGraphVariableBool(kShadowAmbushGraphVar, true);
     graphVarActive_ = true;
 
     logger::info(
-      "ShadowDash dissolve-rush started toward '{}' (0x{:08X}): dist={:.0f}, duration={:.2f}s, usedPrimary={}, preferBehind={}",
+      "ShadowDash through-rush started toward '{}' (0x{:08X}): dist={:.0f}, duration={:.2f}s, usedPrimary={}, preferBehind={}",
       target->GetName(),
       target->GetFormID(),
       dashDist,
@@ -360,15 +493,68 @@ namespace SITD::Engine
     return true;
   }
 
+  void ShadowDash::OnAmbushImpact(
+    RE::PlayerCharacter*             player,
+    RE::Actor*                       target,
+    const Domain::OpenStealthConfig& config)
+  {
+    if (!player || !target) return;
+
+    // 1. Separated Slash Effects X slash particles (no-op if mod is absent).
+    if (config.ambushSlashVfx) {
+      SpawnSlashVfx(player, target);
+    }
+
+    // 2. Crisp slash impact sound.
+    if (config.shadowDashSound) {
+      PlaySlashSoundAt(target);
+    }
+
+    // 3. Subtle impact camera shake.
+    RE::ShakeCamera(0.18f, target->GetPosition(), 0.14f);
+
+    // 4. Issen-style real-time hitstop micro-freeze on impact.
+    if (config.ambushHitstop > 0.005f) {
+      if (auto* vats = RE::VATS::GetSingleton(); vats && vats->mode == RE::VATS::VATS_MODE::kNone) {
+        vats->SetMagicTimeSlowdown(kHitstopScale, kHitstopScale);
+        hitstopActive_ = true;
+        hitstopUntil_  = Clock::now() + std::chrono::duration_cast<Clock::duration>(
+                                         std::chrono::duration<float>(config.ambushHitstop));
+      }
+    }
+
+    // 5. Trim trailing swing recovery shortly after impact (IssenFramework ReleasePlayer pattern).
+    recoveryExitTimer_ = kRecoveryExitDelaySec;
+  }
+
   void ShadowDash::Tick(
     RE::PlayerCharacter*             player,
     float                            dt,
     const Domain::OpenStealthConfig& config,
-    PhantomVisualAdapter*            phantom,
+    PhantomVisualAdapter*            /*phantom*/,
     bool                             isAmbushWindowOpen)
   {
+    // Real-time hitstop release (must run even when game dt is tiny during slowdown).
+    if (hitstopActive_ && Clock::now() >= hitstopUntil_) {
+      EndHitstop();
+    }
+
     if (!std::isfinite(dt) || dt <= 0.0f) {
       return;
+    }
+
+    // Fast post-ambush recovery cut so control returns crisply to the player.
+    if (recoveryExitTimer_ >= 0.0f) {
+      recoveryExitTimer_ -= dt;
+      if (recoveryExitTimer_ <= 0.0f) {
+        recoveryExitTimer_ = -1.0f;
+        if (player) {
+          if (const auto* state = player->AsActorState();
+              state && state->GetAttackState() != RE::ATTACK_STATE_ENUM::kNone) {
+            (void)player->NotifyAnimationGraph("attackStop");
+          }
+        }
+      }
     }
 
     // Smooth post-arrival FOV ease-back and OAR graph variable cleanup.
@@ -377,7 +563,7 @@ namespace SITD::Engine
         fovDecayElapsed_ += dt;
         const float u     = std::clamp(fovDecayElapsed_ / kFovDecayDurationSec, 0.0f, 1.0f);
         const float inv   = 1.0f - u;
-        const float eased = inv * inv * inv;  // crisp ease-out back to baseline FOV
+        const float eased = inv * inv * inv;
         SetFovOffset(fovDecayStart_ * eased);
         if (u >= 1.0f) {
           RestoreFovOffset();
@@ -412,9 +598,11 @@ namespace SITD::Engine
     const float t     = std::clamp(elapsed_ / std::max(0.05f, duration_), 0.0f, 1.0f);
     const float inv   = 1.0f - t;
     const float eased = 1.0f - (inv * inv * inv);
-    const float arc   = std::sin(std::numbers::pi_v<float> * eased);
 
-    // Ramp FOV boost up smoothly during the shadow rush (peaks right as you emerge behind target).
+    if (vanished_) {
+      SetFade(player, config.shadowDashDissolveAlpha <= 0.05f ? 0.0f : config.shadowDashDissolveAlpha);
+    }
+
     if (fovPeak_ > 0.01f) {
       const float fovRamp = std::sin(std::numbers::pi_v<float> * 0.5f * t);
       SetFovOffset(fovPeak_ * fovRamp);
@@ -427,8 +615,9 @@ namespace SITD::Engine
       targetPos.z + offsetFromTarget_.z,
     };
 
-    float desX = startPos_.x + (endPos.x - startPos_.x) * eased + flankVec_.x * arc;
-    float desY = startPos_.y + (endPos.y - startPos_.y) * eased + flankVec_.y * arc;
+    // Straight-line Issen through-rush directly through the target's space to behind their back!
+    float desX = startPos_.x + (endPos.x - startPos_.x) * eased;
+    float desY = startPos_.y + (endPos.y - startPos_.y) * eased;
     float desZ = startPos_.z + (endPos.z - startPos_.z) * eased;
 
     RE::bhkWorld*      world       = playerCell->GetbhkWorld();
@@ -450,38 +639,24 @@ namespace SITD::Engine
 
     const RE::NiPoint3 stepPos{desX, desY, desZ};
     player->SetPosition(stepPos, true);
-
-    const Domain::Vec3 stepVec{stepPos.x, stepPos.y, stepPos.z};
-    const Domain::Vec3 targetVec{targetPos.x, targetPos.y, targetPos.z};
-    const float        desiredYaw = Domain::ComputeHeadingYaw(stepVec, targetVec);
-
-    const bool finished = (t >= 1.0f) || hitObstacle;
-    float      newYaw   = desiredYaw;
-    if (!finished) {
-      const float curYaw   = player->GetAngleZ();
-      const float deltaYaw = Domain::WrapAnglePi(desiredYaw - curYaw);
-      newYaw               = curYaw + deltaYaw * std::min(1.0f, dt * 22.0f + t * 0.50f);
-    }
-    ApplyPlayerYawAndCamera(player, newYaw);
-
     prevPos_ = stepPos;
 
-    // Dense streak of dark shadow silhouettes trailing along the flight arc.
-    trailTimer_ += dt;
-    if (phantom && !finished && t < 0.88f && trailTimer_ >= kTrailSpawnInterval) {
-      trailTimer_ = 0.0f;
-      phantom->SpawnDashAfterimage(player, 0.24f, config);
-    }
-
+    const bool finished = (t >= 1.0f) || hitObstacle;
     if (finished) {
       active_ = false;
 
-      // Sharply rematerialize player behind the target with a brief arrival afterimage & micro-shake.
-      GetPlayerVisualController().EndDashCloak(player);
-      if (phantom) {
-        phantom->SpawnDashAfterimage(player, 0.18f, config);
+      // Turn to face target cleanly right as we emerge behind their back (IssenFramework "through" feel!).
+      const Domain::Vec3 stepVec{stepPos.x, stepPos.y, stepPos.z};
+      const Domain::Vec3 targetVec{targetPos.x, targetPos.y, targetPos.z};
+      const float        facingYaw = Domain::ComputeHeadingYaw(stepVec, targetVec);
+      ApplyPlayerYawAndCamera(player, facingYaw);
+
+      // Restore collisions & sharply rematerialize player behind the target.
+      SetCollisions(player, false);
+      if (vanished_) {
+        SetFade(player, 1.0f);
+        vanished_ = false;
       }
-      RE::ShakeCamera(0.14f, stepPos, 0.12f);
 
       if (fovApplied_ > 0.01f) {
         fovDecaying_     = true;
@@ -489,7 +664,7 @@ namespace SITD::Engine
         fovDecayElapsed_ = 0.0f;
       }
 
-      // Trigger crisp arrival dagger strike if initial swing already completed mid-flight.
+      // Deliver crisp arrival dagger strike if initial swing already completed during the rush.
       if (isAmbushWindowOpen) {
         if (const auto* state = player->AsActorState()) {
           const auto atkState = state->GetAttackState();

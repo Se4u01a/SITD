@@ -270,6 +270,8 @@ namespace SITD::Engine
     next.maxCooldown       = frame.maxCooldown;
     next.maxThreatProgress = frame.maxThreatProgress;
     next.shadowFade        = shadowFade_;
+    next.timeSeconds       = elapsedTime_;
+    next.ambushMarker      = frame.ambushMarker;
     next.config            = config;
 
     if (config.enableRenderer && (frame.isActive || shadowFade_ > 0.002f) && player) {
@@ -619,6 +621,47 @@ namespace SITD::Engine
             }
             api.addPolyline(fg, pts.data(), kArcSegs + 1, arcCol, SMF::kDrawFlagsNone, arcW);
           }
+        }
+      }
+      // Sekiro / Shadow-of-Mordor minimalist assassin diamond mark on the crosshair target when Shadow Dash is ready.
+      if (snap.isActive && snap.config.enableAmbushMark && snap.ambushMarker.valid &&
+          ComputeClipW(m, snap.ambushMarker.worldPos) > minW) {
+        SMF::ImVec2 pt{};
+        if (ProjectClippedPoint(m, port, vpPos, vpSize, snap.ambushMarker.worldPos, pt)) {
+          const float pulse = 1.0f + 0.12f * std::sin(snap.timeSeconds * 6.5f);
+          const float outer = 11.5f * pulse;
+          const float inner = 5.2f * pulse;
+          const float tick  = 16.5f * pulse;
+
+          const SMF::ImU32 darkBack = SMF::PackRGBA(0.02f, 0.02f, 0.03f, 0.78f);
+          const SMF::ImU32 ringCol  = SMF::PackRGBA(0.96f, 0.22f, 0.22f, 0.94f);
+          const SMF::ImU32 coreCol  = SMF::PackRGBA(1.00f, 0.88f, 0.84f, 0.96f);
+
+          const std::array<SMF::ImVec2, 5> outerDia{
+            SMF::ImVec2{pt.x, pt.y - outer},
+            SMF::ImVec2{pt.x + outer, pt.y},
+            SMF::ImVec2{pt.x, pt.y + outer},
+            SMF::ImVec2{pt.x - outer, pt.y},
+            SMF::ImVec2{pt.x, pt.y - outer},
+          };
+          const std::array<SMF::ImVec2, 4> innerDia{
+            SMF::ImVec2{pt.x, pt.y - inner},
+            SMF::ImVec2{pt.x + inner, pt.y},
+            SMF::ImVec2{pt.x, pt.y + inner},
+            SMF::ImVec2{pt.x - inner, pt.y},
+          };
+
+          // Subtle dark backing + crimson diamond outline + bright core diamond.
+          api.addPolyline(fg, outerDia.data(), 5, darkBack, SMF::kDrawFlagsNone, 4.0f);
+          api.addPolyline(fg, outerDia.data(), 5, ringCol, SMF::kDrawFlagsNone, 1.8f);
+          api.addTriangleFilled(fg, innerDia[0], innerDia[1], innerDia[2], coreCol);
+          api.addTriangleFilled(fg, innerDia[0], innerDia[2], innerDia[3], coreCol);
+
+          // 4 subtle exterior cross-ticks (reads instantly as an execution/dash lock-on).
+          api.addLine(fg, {pt.x - tick, pt.y}, {pt.x - outer - 2.0f, pt.y}, ringCol, 1.6f);
+          api.addLine(fg, {pt.x + outer + 2.0f, pt.y}, {pt.x + tick, pt.y}, ringCol, 1.6f);
+          api.addLine(fg, {pt.x, pt.y - tick}, {pt.x, pt.y - outer - 2.0f}, ringCol, 1.6f);
+          api.addLine(fg, {pt.x, pt.y + outer + 2.0f}, {pt.x, pt.y + tick}, ringCol, 1.6f);
         }
       }
     }

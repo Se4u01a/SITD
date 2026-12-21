@@ -218,27 +218,38 @@ namespace
     g_runtime->phantom.Tick(dt, player);
     g_runtime->dash.Tick(player, dt, g_runtime->config, &g_runtime->phantom, g_runtime->controller.IsAmbushWindowOpen());
 
+    Domain::CrosshairTargetSample liveCrosshair{};
     if (g_runtime->controller.IsActive()) {
       Engine::DetectionOverrides::SuppressNearbyDetection(
         player, g_runtime->activeAnchor, g_runtime->config.scanRadius);
       g_runtime->sensor.Scan(player, dt, g_runtime->config.scanRadius, g_runtime->scratchSamples);
+      if (g_runtime->config.enableShadowDash && g_runtime->config.enableAmbushMark) {
+        const float maxCircleDash =
+          (g_runtime->config.shadowDashCircleRatio > 0.0f)
+            ? (g_runtime->config.maxRadius * g_runtime->config.hardMaxMultiplier * g_runtime->config.shadowDashCircleRatio)
+            : 0.0f;
+        const float queryMaxDist = std::max(g_runtime->config.shadowDashMaxDistance, maxCircleDash);
+        liveCrosshair            = Engine::EnemySensor::QueryCrosshairTarget(player, queryMaxDist);
+      }
     } else {
       g_runtime->scratchSamples.clear();
     }
 
-    const auto pos        = player->GetPosition();
+    const auto  pos       = player->GetPosition();
     const auto* avOwner   = player->AsActorValueOwner();
     const auto* state     = player->AsActorState();
     const float sneakVal  = avOwner ? avOwner->GetActorValue(RE::ActorValue::kSneak) : 15.0f;
     const bool  sprinting = state ? state->IsSprinting() : false;
 
     Domain::FrameInput input{};
-    input.deltaSeconds      = dt;
-    input.playerPosition    = Domain::Vec3{pos.x, pos.y, pos.z};
-    input.playerYawRad      = player->GetAngleZ();
-    input.playerSneak       = sneakVal;
-    input.isPlayerSprinting = sprinting;
-    input.enemies           = g_runtime->scratchSamples;
+    input.deltaSeconds       = dt;
+    input.playerPosition     = Domain::Vec3{pos.x, pos.y, pos.z};
+    input.playerYawRad       = player->GetAngleZ();
+    input.playerSneak        = sneakVal;
+    input.isPlayerSprinting  = sprinting;
+    input.hasCrosshairTarget = liveCrosshair.isValidTarget;
+    input.crosshairTarget    = liveCrosshair;
+    input.enemies            = g_runtime->scratchSamples;
 
     g_runtime->scratchCommands.clear();
     g_runtime->controller.Tick(input, g_runtime->scratchCommands);
@@ -470,7 +481,8 @@ namespace
           const bool visOk   = Engine::PlayerVisualController::InstallHooks();
           const bool frameOk = Engine::InstallFrameHook(OnFrameTick);
           const bool ambOk   = Engine::AmbushSystem::Install(Engine::AmbushSystemHooks{
-              .config = &g_runtime->config,
+              .config            = &g_runtime->config,
+              .detectionSnapshot = &g_runtime->snapshot,
               .isAmbushWindowOpen = []() -> bool {
                 return g_runtime && g_runtime->controller.IsAmbushWindowOpen();
               },
@@ -497,6 +509,10 @@ namespace
                     entry.callback(&ctx, entry.userData);
                   }
                 }
+              },
+              .onAmbushImpact = [](RE::PlayerCharacter* impactPlayer, RE::Actor* impactTarget) {
+                if (!g_runtime) return;
+                g_runtime->dash.OnAmbushImpact(impactPlayer, impactTarget, g_runtime->config);
               },
           });
           g_runtime->hooksInstalled = detOk && visOk && frameOk;
@@ -640,8 +656,9 @@ SKSEPluginLoad(const SKSE::LoadInterface* skse)
         intent.playerSneak    = sneakVal;
         if (g_runtime->config.enableShadowDash) {
           const float maxCircleDash =
-            g_runtime->config.maxRadius * g_runtime->config.hardMaxMultiplier *
-            std::max(1.0f, g_runtime->config.shadowDashCircleRatio);
+            (g_runtime->config.shadowDashCircleRatio > 0.0f)
+              ? (g_runtime->config.maxRadius * g_runtime->config.hardMaxMultiplier * g_runtime->config.shadowDashCircleRatio)
+              : 0.0f;
           const float queryMaxDist  = std::max(g_runtime->config.shadowDashMaxDistance, maxCircleDash);
           intent.crosshairTarget    = Engine::EnemySensor::QueryCrosshairTarget(player, queryMaxDist);
           intent.hasCrosshairTarget = intent.crosshairTarget.isValidTarget;

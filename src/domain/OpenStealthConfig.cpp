@@ -131,12 +131,13 @@ namespace SITD::Domain
     config.sneakSlowdownFactor = ClampFinite(config.sneakSlowdownFactor, 0.0f, 0.75f, 0.45f);
     config.maxProximityMult    = ClampFinite(config.maxProximityMult, 1.0f, 3.0f, 1.60f);
 
-    config.shadowDashMaxDistance = ClampFinite(config.shadowDashMaxDistance, 100.0f, 1500.0f, 450.0f);
-    config.shadowDashCircleRatio = ClampFinite(config.shadowDashCircleRatio, 0.0f, 3.0f, 1.20f);
-    config.shadowDashStopOffset    = ClampFinite(config.shadowDashStopOffset, 40.0f, 200.0f, 90.0f);
-    config.shadowDashSpeed         = ClampFinite(config.shadowDashSpeed, 400.0f, 5000.0f, 1900.0f);
+    config.shadowDashMaxDistance   = ClampFinite(config.shadowDashMaxDistance, 100.0f, 1500.0f, 550.0f);
+    config.shadowDashCircleRatio   = ClampFinite(config.shadowDashCircleRatio, 0.0f, 3.0f, 0.0f);
+    config.shadowDashStopOffset    = ClampFinite(config.shadowDashStopOffset, 40.0f, 200.0f, 95.0f);
+    config.shadowDashSpeed         = ClampFinite(config.shadowDashSpeed, 400.0f, 5000.0f, 2400.0f);
     config.shadowDashDissolveAlpha = ClampFinite(config.shadowDashDissolveAlpha, 0.02f, 1.0f, 0.04f);
     config.shadowDashFovBoost      = ClampFinite(config.shadowDashFovBoost, 0.0f, 25.0f, 9.0f);
+    config.ambushHitstop           = ClampFinite(config.ambushHitstop, 0.0f, 0.25f, 0.06f);
 
     const auto rmode = ToLower(config.rendererMode);
     if (rmode == "auto" || rmode == "d3d11" || rmode == "imgui") {
@@ -253,6 +254,8 @@ namespace SITD::Domain
         else if (key == "shadowdashdissolvealpha") cfg.shadowDashDissolveAlpha = ParseFloat(val, cfg.shadowDashDissolveAlpha);
         else if (key == "shadowdashfovboost") cfg.shadowDashFovBoost = ParseFloat(val, cfg.shadowDashFovBoost);
         else if (key == "shadowdashsound") cfg.shadowDashSound = ParseBool(val, cfg.shadowDashSound);
+        else if (key == "ambushhitstop") cfg.ambushHitstop = ParseFloat(val, cfg.ambushHitstop);
+        else if (key == "ambushslashvfx") cfg.ambushSlashVfx = ParseBool(val, cfg.ambushSlashVfx);
         else if (key == "shadowdashbehindtarget") cfg.shadowDashBehindTarget = ParseBool(val, cfg.shadowDashBehindTarget);
         else if (key == "ambushspell") cfg.ambushSpell = std::string(val);
       } else if (section == "triggers") {
@@ -267,6 +270,7 @@ namespace SITD::Domain
         else if (key == "circlelightintensity") cfg.circleLightIntensity = ParseFloat(val, cfg.circleLightIntensity);
         else if (key == "enablevignette") cfg.enableVignette = ParseBool(val, cfg.enableVignette);
         else if (key == "vignettestrength") cfg.vignetteStrength = ParseFloat(val, cfg.vignetteStrength);
+        else if (key == "enableambushmark") cfg.enableAmbushMark = ParseBool(val, cfg.enableAmbushMark);
         else if (key == "enableoffscreenindicators") cfg.enableOffscreenIndicators = ParseBool(val, cfg.enableOffscreenIndicators);
         else if (key == "enablehudtimer") cfg.enableHudTimer = ParseBool(val, cfg.enableHudTimer);
         else if (key == "circlesegments") cfg.circleSegments = ParseUInt(val, cfg.circleSegments);

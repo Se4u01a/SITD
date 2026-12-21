@@ -71,6 +71,8 @@ namespace SITD::Engine
       float                            maxCooldown{0.0f};
       float                            maxThreatProgress{0.0f};
       float                            shadowFade{0.0f};
+      float                            timeSeconds{0.0f};
+      Domain::AmbushTargetMarker       ambushMarker{};
       Domain::OpenStealthConfig        config{};
       CameraSnapshot                   camera{};
       D3D11DecalFrameData              d3d11Frame{};

@@ -9,8 +9,9 @@ namespace SITD::Engine
   namespace
   {
     constexpr float         kWarmupIntervalSeconds = 6.0f;
-    constexpr std::uint32_t kWarmupSlots           = 2u;
+    constexpr std::uint32_t kWarmupSlots           = 6u;
     constexpr float         kCloneMatchRadiusSq    = 220.0f * 220.0f;
+    constexpr float         kTrailMatchRadiusSq    = 750.0f * 750.0f;
 
     bool IsTerminalState(GhostTrailsAPI::State state) noexcept
     {
@@ -127,9 +128,11 @@ namespace SITD::Engine
       requests_.push_back(ActiveRequest{
         .sessionId        = sessionId,
         .requestId        = reqId,
-        .releaseCountdown = safeLifetime + 0.25f,
+        .releaseCountdown = safeLifetime + 0.15f,
+        .ended            = false,
         .darkSilhouette   = IsDarkAppearance(config),
         .darkApplied      = false,
+        .multiCloneTrail  = false,
         .anchorX          = pos.x,
         .anchorY          = pos.y,
         .anchorZ          = pos.z,
@@ -140,19 +143,26 @@ namespace SITD::Engine
     }
   }
 
-  void PhantomVisualAdapter::SpawnDashAfterimage(
+  void PhantomVisualAdapter::SpawnDashTrail(
     RE::PlayerCharacter*             player,
-    float                            lifetime,
     const Domain::OpenStealthConfig& config)
   {
-    if (!config.enableEntryPhantom || !player || !api_) {
+    if (!config.enableEntryPhantom || !player) {
       return;
+    }
+
+    if (!api_) {
+      AcquireAPI();
+      if (!api_) return;
     }
 
     const auto handle = player->GetHandle().native_handle();
     if (handle == 0) return;
 
-    const float safeLifetime = std::clamp(lifetime, 0.1f, 1.5f);
+    // IssenFramework-proven single-request GhostTrails burst along the dash path.
+    constexpr std::uint32_t kTrailCount    = 6u;
+    constexpr float         kTrailInterval = 0.022f;
+    constexpr float         kTrailLifetime = 0.42f;
 
     GhostTrailsAPI::SpawnOptions opts{};
     if (config.useGhostTrailsDefault) {
@@ -161,29 +171,35 @@ namespace SITD::Engine
       opts.appearance.red       = config.phantomColorRGBA[0];
       opts.appearance.green     = config.phantomColorRGBA[1];
       opts.appearance.blue      = config.phantomColorRGBA[2];
-      opts.appearance.alpha     = std::min(0.75f, config.phantomColorRGBA[3]);
+      opts.appearance.alpha     = std::max(0.55f, config.phantomColorRGBA[3]);
       opts.appearance.intensity = config.phantomIntensity;
       opts.appearance.rimPower  = config.phantomRimPower;
     }
-    opts.count       = 1;
-    opts.interval    = 0.0f;
-    opts.lifetime    = safeLifetime;
+    opts.count       = kTrailCount;
+    opts.interval    = kTrailInterval;
+    opts.lifetime    = kTrailLifetime;
     opts.retryWindow = 0.05f;
-    opts.spawnWindow = 0.08f;
+    opts.spawnWindow = 0.0f;
 
     GhostTrailsAPI::RequestID reqId{};
-    if (api_->Spawn(handle, &opts, &reqId) == GhostTrailsAPI::Result::Accepted && reqId != 0) {
+    const auto                res = api_->Spawn(handle, &opts, &reqId);
+    if (res == GhostTrailsAPI::Result::Accepted && reqId != 0) {
       const auto pos = player->GetPosition();
       requests_.push_back(ActiveRequest{
         .sessionId        = 0,
         .requestId        = reqId,
-        .releaseCountdown = safeLifetime + 0.15f,
+        .releaseCountdown = kTrailLifetime + 0.15f,
+        .ended            = false,
         .darkSilhouette   = IsDarkAppearance(config),
         .darkApplied      = false,
+        .multiCloneTrail  = true,
         .anchorX          = pos.x,
         .anchorY          = pos.y,
         .anchorZ          = pos.z,
       });
+      logger::debug("ShadowDash GhostTrails burst accepted (reqId={}, count={})", reqId, kTrailCount);
+    } else {
+      logger::warn("ShadowDash GhostTrails Spawn rejected (result={})", static_cast<std::uint32_t>(res));
     }
   }
 
@@ -219,8 +235,9 @@ namespace SITD::Engine
     const auto& children       = sceneParent->GetChildren();
 
     for (auto& req : requests_) {
-      if (!req.darkSilhouette || req.darkApplied) continue;
+      if (!req.darkSilhouette || (!req.multiCloneTrail && req.darkApplied)) continue;
 
+      const float maxDistSq = req.multiCloneTrail ? kTrailMatchRadiusSq : kCloneMatchRadiusSq;
       for (std::uint16_t i = 0; i < children.capacity(); ++i) {
         auto* child = children[i].get();
         if (!child || child == playerRoot) continue;
@@ -230,9 +247,9 @@ namespace SITD::Engine
         const float dx = child->world.translate.x - req.anchorX;
         const float dy = child->world.translate.y - req.anchorY;
         const float dz = child->world.translate.z - req.anchorZ;
-        if ((dx * dx + dy * dy + dz * dz) > kCloneMatchRadiusSq) continue;
+        if ((dx * dx + dy * dy + dz * dz) > maxDistSq) continue;
 
-        if (DarkenGhostCloneTree(child, playerFadeNode, blackTexture_)) {
+        if (DarkenGhostCloneTree(child, playerFadeNode, blackTexture_) && !req.multiCloneTrail) {
           req.darkApplied = true;
           break;
         }
@@ -249,6 +266,16 @@ namespace SITD::Engine
 
     if (deltaSeconds > 0.0f) {
       std::erase_if(requests_, [this, deltaSeconds](ActiveRequest& entry) {
+        if (!entry.ended) {
+          GhostTrailsAPI::Status status{};
+          if (api_->GetStatus(entry.requestId, &status) != GhostTrailsAPI::Result::Accepted) {
+            return true;
+          }
+          entry.ended = IsTerminalState(status.state);
+          if (!entry.ended) {
+            return false;
+          }
+        }
         entry.releaseCountdown -= deltaSeconds;
         if (entry.releaseCountdown <= 0.0f) {
           (void)api_->Release(entry.requestId);

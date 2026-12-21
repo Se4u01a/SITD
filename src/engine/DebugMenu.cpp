@@ -100,6 +100,8 @@ namespace SITD::Engine
         changed |= api.sliderFloat("Dash Dissolve Alpha", &g_uiConfig.shadowDashDissolveAlpha, 0.02f, 1.0f, "%.2f", 0);
         changed |= api.sliderFloat("Dash FOV Kick (deg)", &g_uiConfig.shadowDashFovBoost, 0.0f, 25.0f, "%.1f", 0);
         changed |= api.checkbox("Dash Shadow Sound", &g_uiConfig.shadowDashSound);
+        changed |= api.sliderFloat("Ambush Hitstop (s)", &g_uiConfig.ambushHitstop, 0.0f, 0.25f, "%.3f", 0);
+        changed |= api.checkbox("Ambush Slash VFX (ssex)", &g_uiConfig.ambushSlashVfx);
         changed |= api.checkbox("Shadow Dash Behind Target", &g_uiConfig.shadowDashBehindTarget);
       }
 
@@ -119,6 +121,7 @@ namespace SITD::Engine
         changed |= api.sliderFloat("Ground Illumination", &g_uiConfig.circleLightIntensity, 0.0f, 1.5f, "%.2f", 0);
         changed |= api.checkbox("Enable Radial Vignette", &g_uiConfig.enableVignette);
         changed |= api.sliderFloat("Vignette Strength", &g_uiConfig.vignetteStrength, 0.0f, 1.0f, "%.2f", 0);
+        changed |= api.checkbox("Enable Ambush Target Mark", &g_uiConfig.enableAmbushMark);
         changed |= api.checkbox("Enable Off-screen Threat Arcs", &g_uiConfig.enableOffscreenIndicators);
         changed |= api.checkbox("Enable HUD Timer", &g_uiConfig.enableHudTimer);
 
