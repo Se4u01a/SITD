@@ -272,7 +272,7 @@ namespace SITD::Engine
     }
   }
 
-  void PhantomVisualAdapter::Tick(float deltaSeconds, RE::PlayerCharacter* player, bool allowWarmup)
+  void PhantomVisualAdapter::Tick(float deltaSeconds, RE::PlayerCharacter* player)
   {
     if (!api_) return;
 
@@ -304,7 +304,7 @@ namespace SITD::Engine
       }
     }
 
-    if (!player || !allowWarmup) return;
+    if (!player) return;
 
     const bool inCombat = player->IsInCombat();
     if ((inCombat || warmupCooldown_ <= 0.0f) && !warmupRequest_.has_value() && warmupCooldown_ <= 0.0f) {

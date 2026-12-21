@@ -137,21 +137,19 @@ namespace SITD::Domain
     config.sneakSlowdownFactor = ClampFinite(config.sneakSlowdownFactor, 0.0f, 0.75f, 0.45f);
     config.maxProximityMult    = ClampFinite(config.maxProximityMult, 1.0f, 3.0f, 1.60f);
 
-    config.shadowBlinkDelay        = ClampFinite(config.shadowBlinkDelay, 0.0f, 0.80f, 0.22f);
-    config.ambushPairedSpeed       = ClampFinite(config.ambushPairedSpeed, 0.5f, 4.0f, 2.0f);
     config.shadowDashMaxDistance   = ClampFinite(config.shadowDashMaxDistance, 100.0f, 1500.0f, 550.0f);
     config.shadowDashCircleRatio   = ClampFinite(config.shadowDashCircleRatio, 0.0f, 3.0f, 0.0f);
-    config.shadowDashStopOffset    = ClampFinite(config.shadowDashStopOffset, 40.0f, 200.0f, 72.0f);
+    config.shadowDashStopOffset    = ClampFinite(config.shadowDashStopOffset, 40.0f, 200.0f, 82.0f);
     config.shadowDashSpeed         = ClampFinite(config.shadowDashSpeed, 400.0f, 5000.0f, 2400.0f);
     config.shadowDashDissolveAlpha = ClampFinite(config.shadowDashDissolveAlpha, 0.02f, 1.0f, 0.04f);
     config.shadowDashFovBoost      = ClampFinite(config.shadowDashFovBoost, 0.0f, 25.0f, 9.0f);
-    config.ambushSlowWorld         = ClampFinite(config.ambushSlowWorld, 0.05f, 1.0f, 0.35f);
+    config.ambushSlowWorld         = ClampFinite(config.ambushSlowWorld, 0.05f, 1.0f, 0.22f);
     config.ambushSlowPlayer        = ClampFinite(config.ambushSlowPlayer, 0.20f, 2.0f, 1.0f);
-    config.ambushSlowHold          = ClampFinite(config.ambushSlowHold, 0.0f, 2.0f, 0.22f);
-    config.ambushSlowEaseOut       = ClampFinite(config.ambushSlowEaseOut, 0.0f, 2.0f, 0.22f);
-    config.ambushAnimSpeed         = ClampFinite(config.ambushAnimSpeed, 0.5f, 3.5f, 1.50f);
+    config.ambushSlowHold          = ClampFinite(config.ambushSlowHold, 0.0f, 2.0f, 0.26f);
+    config.ambushSlowEaseOut       = ClampFinite(config.ambushSlowEaseOut, 0.0f, 2.0f, 0.24f);
+    config.ambushAnimSpeed         = ClampFinite(config.ambushAnimSpeed, 0.5f, 3.5f, 1.65f);
     if (Trim(config.ambushAnimEvent).empty()) {
-      config.ambushAnimEvent = "attackStart";
+      config.ambushAnimEvent = "attackPowerStartInPlace";
     }
     config.ambushDamageMult = ClampFinite(config.ambushDamageMult, 0.25f, 10.0f, 1.0f);
     config.ambushHitstop    = ClampFinite(config.ambushHitstop, 0.0f, 0.25f, 0.06f);
@@ -271,10 +269,6 @@ namespace SITD::Domain
         if (key == "applysneakattack") cfg.applySneakAttack = ParseBool(val, cfg.applySneakAttack);
         else if (key == "requiredagger") cfg.requireDagger = ParseBool(val, cfg.requireDagger);
         else if (key == "enableshadowdash") cfg.enableShadowDash = ParseBool(val, cfg.enableShadowDash);
-        else if (key == "shadowblink") cfg.shadowBlink = ParseBool(val, cfg.shadowBlink);
-        else if (key == "shadowblinkdelay") cfg.shadowBlinkDelay = ParseFloat(val, cfg.shadowBlinkDelay);
-        else if (key == "ambushpairedbackstab") cfg.ambushPairedBackstab = ParseBool(val, cfg.ambushPairedBackstab);
-        else if (key == "ambushpairedspeed") cfg.ambushPairedSpeed = ParseFloat(val, cfg.ambushPairedSpeed);
         else if (key == "shadowdashmaxdistance") cfg.shadowDashMaxDistance = ParseFloat(val, cfg.shadowDashMaxDistance);
         else if (key == "shadowdashcircleratio") cfg.shadowDashCircleRatio = ParseFloat(val, cfg.shadowDashCircleRatio);
         else if (key == "shadowdashstopoffset") cfg.shadowDashStopOffset = ParseFloat(val, cfg.shadowDashStopOffset);

@@ -290,3 +290,10 @@
 ### Реализация
 - В [PlayerVisualController.cpp](file:///D:/projects/ShadowsInTheDarkness/src/engine/PlayerVisualController.cpp) добавлен RAII-гард `ScopedSilenceEffectShaderSound` (временно обнуляет `shader->data.ambientSound` только на время нашего вызова `ApplyEffectShader` и сразу восстанавливает, не ломая ванильную Эбонитовую кольчугу) + явный `effect->soundHandle.Stop()` в `StopTrackedShadowShader`.
 - Временный диагностический хук `[SoundTrace]` удалён из [ShadowDash.cpp](file:///D:/projects/ShadowsInTheDarkness/src/engine/ShadowDash.cpp).
+
+---
+
+## 2026-12-21 — Откат к состоянию до интеграции `Wizarding Traversal Magic` (`55503fa`)
+
+- По запросу пользователя выполнен чистый откат кода, конфига, тестов и спецификации (`config/`, `src/`, `tests/`, `docs/SPEC.md`) к коммиту `55503fa` (последнее состояние до добавления `WizardingTraversal.esl` Flash Apparation blink и парной анимации `pa_1HMKillMoveBackStab`), с сохранением всей истории расследований и RE-находок (`e9cd642..1b0ccca`) в Git.
+- Прогнана полная проверка `.\tools\Dev.ps1 check` (инварианты, `/W4 /WX`, unit-тесты) и выполнен деплой в MO2 (`.\tools\Dev.ps1 deploy`).

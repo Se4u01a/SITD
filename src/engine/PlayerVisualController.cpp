@@ -26,35 +26,6 @@ namespace SITD::Engine
       return effect && playerHandle && effect->target == playerHandle && effect->effectData &&
              effect->effectData->GetFormID() == PlayerVisualController::kVanillaShadowShaderFormId;
     }
-
-    // DA02ArmorShadow (0x00081180) carries ambientSound = MAGPerkShadowWarriorFire2D (0x0010F720),
-    // a 4.6s eerie shadow-whisper audio clip that otherwise fires synchronously inside ApplyEffectShader
-    // on every Shroud activation and lingers past the ambush attack. Silence it ONLY during our call so
-    // vanilla worn Ebony Mail behavior remains untouched.
-    struct ScopedSilenceEffectShaderSound
-    {
-      RE::TESEffectShader*        shader{nullptr};
-      RE::BGSSoundDescriptorForm* savedSound{nullptr};
-
-      explicit ScopedSilenceEffectShaderSound(RE::TESEffectShader* a_shader) noexcept :
-        shader(a_shader),
-        savedSound(a_shader ? a_shader->data.ambientSound : nullptr)
-      {
-        if (shader) {
-          shader->data.ambientSound = nullptr;
-        }
-      }
-
-      ~ScopedSilenceEffectShaderSound() noexcept
-      {
-        if (shader) {
-          shader->data.ambientSound = savedSound;
-        }
-      }
-
-      ScopedSilenceEffectShaderSound(const ScopedSilenceEffectShaderSound&)            = delete;
-      ScopedSilenceEffectShaderSound& operator=(const ScopedSilenceEffectShaderSound&) = delete;
-    };
   }  // namespace
 
   PlayerVisualController& GetPlayerVisualController() noexcept
@@ -118,10 +89,7 @@ namespace SITD::Engine
 
     const float safeDuration =
       (shadowDuration < 0.0f) ? -1.0f : std::clamp(shadowDuration, 0.1f, 3600.0f);
-    {
-      ScopedSilenceEffectShaderSound silence{shader};
-      (void)player->ApplyEffectShader(shader, safeDuration);
-    }
+    (void)player->ApplyEffectShader(shader, safeDuration);
     hasAppliedShadowShader_ = true;
 
     if (processLists && playerHandle) {
@@ -165,9 +133,6 @@ namespace SITD::Engine
       const bool exactMatch = (targetPtr && effect == targetPtr) || (targetId != 0 && effect->effectID == targetId);
       const bool ownedMatch = hadAny && effect->ownController;
       if (exactMatch || ownedMatch) {
-        if (effect->soundHandle.IsPlaying()) {
-          (void)effect->soundHandle.Stop();
-        }
         effect->finished        = true;
         effect->lifetime        = 0.0f;
         effect->age             = 1.0f;
@@ -206,7 +171,6 @@ namespace SITD::Engine
 
     if (enableShadowShader && !hasAppliedShadowShader_) {
       if (auto* shader = RE::TESForm::LookupByID<RE::TESEffectShader>(kVanillaShadowShaderFormId)) {
-        ScopedSilenceEffectShaderSound silence{shader};
         (void)player->ApplyEffectShader(shader, 0.5f);
         hasAppliedShadowShader_ = true;
       }

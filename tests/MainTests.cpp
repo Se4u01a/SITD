@@ -45,7 +45,7 @@ namespace
     EXPECT(defaults.breakOnEquipNonDagger);
     EXPECT(!defaults.enableEntryPhantom);
     EXPECT(NearlyEqual(defaults.entryPhantomDuration, 0.5f));
-    EXPECT(!defaults.enableDashGhosts);
+    EXPECT(defaults.enableDashGhosts);
     EXPECT(defaults.dashGhostCount == 6u);
     EXPECT(NearlyEqual(defaults.dashGhostInterval, 0.022f));
     EXPECT(NearlyEqual(defaults.dashGhostLifetime, 0.65f));
@@ -72,28 +72,24 @@ namespace
     EXPECT(defaults.applySneakAttack);
     EXPECT(defaults.requireDagger);
     EXPECT(defaults.enableShadowDash);
-    EXPECT(defaults.shadowBlink);
-    EXPECT(NearlyEqual(defaults.shadowBlinkDelay, 0.22f));
-    EXPECT(defaults.ambushPairedBackstab);
-    EXPECT(NearlyEqual(defaults.ambushPairedSpeed, 2.0f));
     EXPECT(NearlyEqual(defaults.shadowDashMaxDistance, 550.0f));
     EXPECT(NearlyEqual(defaults.shadowDashCircleRatio, 0.0f));
-    EXPECT(NearlyEqual(defaults.shadowDashStopOffset, 72.0f));
+    EXPECT(NearlyEqual(defaults.shadowDashStopOffset, 82.0f));
     EXPECT(NearlyEqual(defaults.shadowDashSpeed, 2400.0f));
     EXPECT(NearlyEqual(defaults.shadowDashDissolveAlpha, 0.04f));
     EXPECT(NearlyEqual(defaults.shadowDashFovBoost, 9.0f));
-    EXPECT(!defaults.shadowDashSound);
-    EXPECT(!defaults.ambushSlowMo);
-    EXPECT(NearlyEqual(defaults.ambushSlowWorld, 0.35f));
+    EXPECT(defaults.shadowDashSound);
+    EXPECT(defaults.ambushSlowMo);
+    EXPECT(NearlyEqual(defaults.ambushSlowWorld, 0.22f));
     EXPECT(NearlyEqual(defaults.ambushSlowPlayer, 1.0f));
-    EXPECT(NearlyEqual(defaults.ambushSlowHold, 0.22f));
-    EXPECT(NearlyEqual(defaults.ambushSlowEaseOut, 0.22f));
+    EXPECT(NearlyEqual(defaults.ambushSlowHold, 0.26f));
+    EXPECT(NearlyEqual(defaults.ambushSlowEaseOut, 0.24f));
     EXPECT(defaults.ambushBackstabAnim);
-    EXPECT(NearlyEqual(defaults.ambushAnimSpeed, 1.50f));
-    EXPECT(defaults.ambushAnimEvent == "attackStart");
+    EXPECT(NearlyEqual(defaults.ambushAnimSpeed, 1.65f));
+    EXPECT(defaults.ambushAnimEvent == "attackPowerStartInPlace");
     EXPECT(NearlyEqual(defaults.ambushDamageMult, 1.0f));
     EXPECT(NearlyEqual(defaults.ambushHitstop, 0.06f));
-    EXPECT(!defaults.ambushSlashVfx);
+    EXPECT(defaults.ambushSlashVfx);
     EXPECT(defaults.enableShadowWorld);
     EXPECT(NearlyEqual(defaults.shadowWorldDesaturation, 0.72f));
     EXPECT(NearlyEqual(defaults.shadowWorldDarken, 0.12f));
@@ -158,17 +154,13 @@ DashGhostRimPower=2.5
 ApplySneakAttack=0
 RequireDagger=0
 EnableShadowDash=0
-ShadowBlink=0
-ShadowBlinkDelay=0.35
-AmbushPairedBackstab=0
-AmbushPairedSpeed=2.5
 ShadowDashMaxDistance=600.0
 ShadowDashCircleRatio=1.35
 ShadowDashStopOffset=110.0
 ShadowDashSpeed=2400.0
 ShadowDashDissolveAlpha=0.10
 ShadowDashFovBoost=12.0
-ShadowDashSound=1
+ShadowDashSound=0
 AmbushSlowMo=0
 AmbushSlowWorld=0.30
 AmbushSlowPlayer=1.20
@@ -179,7 +171,7 @@ AmbushAnimSpeed=2.10
 AmbushAnimEvent=attackPowerStartRight
 AmbushDamageMult=1.75
 AmbushHitstop=0.09
-AmbushSlashVfx=1
+AmbushSlashVfx=0
 ShadowDashBehindTarget=0
 AmbushSpell=MyMod.esp|0x800
 
@@ -257,17 +249,13 @@ LogLevel=debug
     EXPECT(!cfg.applySneakAttack);
     EXPECT(!cfg.requireDagger);
     EXPECT(!cfg.enableShadowDash);
-    EXPECT(!cfg.shadowBlink);
-    EXPECT(NearlyEqual(cfg.shadowBlinkDelay, 0.35f));
-    EXPECT(!cfg.ambushPairedBackstab);
-    EXPECT(NearlyEqual(cfg.ambushPairedSpeed, 2.5f));
     EXPECT(NearlyEqual(cfg.shadowDashMaxDistance, 600.0f));
     EXPECT(NearlyEqual(cfg.shadowDashCircleRatio, 1.35f));
     EXPECT(NearlyEqual(cfg.shadowDashStopOffset, 110.0f));
     EXPECT(NearlyEqual(cfg.shadowDashSpeed, 2400.0f));
     EXPECT(NearlyEqual(cfg.shadowDashDissolveAlpha, 0.10f));
     EXPECT(NearlyEqual(cfg.shadowDashFovBoost, 12.0f));
-    EXPECT(cfg.shadowDashSound);
+    EXPECT(!cfg.shadowDashSound);
     EXPECT(!cfg.ambushSlowMo);
     EXPECT(NearlyEqual(cfg.ambushSlowWorld, 0.30f));
     EXPECT(NearlyEqual(cfg.ambushSlowPlayer, 1.20f));
@@ -278,7 +266,7 @@ LogLevel=debug
     EXPECT(cfg.ambushAnimEvent == "attackPowerStartRight");
     EXPECT(NearlyEqual(cfg.ambushDamageMult, 1.75f));
     EXPECT(NearlyEqual(cfg.ambushHitstop, 0.09f));
-    EXPECT(cfg.ambushSlashVfx);
+    EXPECT(!cfg.ambushSlashVfx);
     EXPECT(!cfg.shadowDashBehindTarget);
     EXPECT(cfg.ambushSpell == "MyMod.esp|0x800");
     EXPECT(cfg.hotkeyScanCode == 0x2Eu);

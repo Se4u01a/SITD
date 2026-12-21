@@ -6,165 +6,20 @@
 
 #include <algorithm>
 #include <array>
-#include <atomic>
 #include <cmath>
-#include <functional>
 #include <numbers>
 
 namespace SITD::Engine
 {
   namespace
   {
-    constexpr float        kFovDecayDurationSec    = 0.22f;
-    constexpr float        kHitstopScale           = 0.03f;
-    constexpr float        kRecoveryExitDelaySec   = 0.18f;
-    constexpr float        kBackstabTimeoutSec     = 0.85f;
-    constexpr float        kPairedTimeoutSec       = 4.20f;
-    constexpr float        kFaceTrackDurationSec   = 0.14f;
-    constexpr float        kGuaranteedHitDelaySec  = 0.14f;
-    constexpr RE::FormID   kPairedBackstabIdleId   = 0x000F465Au;  // Skyrim.esm pa_1HMKillMoveBackStab (zero CTDA conditions)
-    constexpr RE::FormID   kActorTypeNpcKeywordId  = 0x00013794u;  // Skyrim.esm ActorTypeNPC
-    constexpr auto         kShadowAmbushGraphVar   = "bSITD_ShadowAmbush";
-    constexpr auto         kShadowDashSoundEdid    = "MAGPerkShadowWarriorFire2D";
-    constexpr auto         kWizardingPlugin        = "WizardingTraversal.esl";
-    constexpr RE::FormID   kApparitionSummonArtId  = 0x00000822u;  // _PU_ApparitionArtSummonFX (managed via ApplyArtObject so EndAnim cleans it up!)
-    constexpr RE::FormID   kApparitionImadInId     = 0x0000081Du;  // _PU_ApparateAImod
-    constexpr RE::FormID   kApparitionImadOutId    = 0x0000081Eu;  // _PU_ApparateBImod
-    constexpr RE::FormID   kVanillaTeleportArtId   = 0x000EC353u;  // Skyrim.esm TimeTeleportTargetFX
-    constexpr RE::FormID   kVanillaFadeInShaderId  = 0x000EC354u;  // Skyrim.esm TimeFadeIn01FXS
-    constexpr RE::FormID   kVanillaFadeOutShaderId = 0x000EC355u;  // Skyrim.esm TimeFadeOut01FXS
-    constexpr RE::FormID   kStbStealthPointsGlobal = 0x00017AA9u;  // STB.esp aaMZgv_StealthPoints
-
-    // --- SE 1.5.97 KillActorHandler hook (suppresses instant-kill during our paired backstab, triggers real MeleeHit instead) ---
-    using KillActorExecuteFn = bool (*)(void* self, RE::Actor* victim, const RE::BSFixedString& event);
-    REL::Relocation<KillActorExecuteFn>  g_origKillActorExecute;
-    bool                                 g_killActorHookInstalled{false};
-    std::atomic<RE::FormID>              g_pairedVictimFormId{0u};
-    std::function<void(RE::ActorHandle)> g_onPairedStabFrame{};
-
-    // --- SE 1.5.97 ModifyAnimationUpdateData (vtable slot 0x79) hooks for synchronized 2x paired animation speed ---
-    // Verified: PlayerCharacter::ModifyAnimationUpdateData calls Actor::ModifyAnimationUpdateData directly (not via Character vtable),
-    // so hooking VTABLE_PlayerCharacter[0] slot 0x79 and VTABLE_Character[0] slot 0x79 scales both participants in lockstep without double-scaling.
-    using ModifyAnimUpdateFn = void (*)(RE::Actor* self, RE::BSAnimationUpdateData& data);
-    REL::Relocation<ModifyAnimUpdateFn> g_origPlayerModifyAnimUpdate;
-    REL::Relocation<ModifyAnimUpdateFn> g_origCharModifyAnimUpdate;
-    bool                                g_animSpeedHooksInstalled{false};
-    std::atomic<RE::FormID>             g_speedBoostVictimFormId{0u};
-    std::atomic<float>                  g_speedBoostMult{1.0f};
-
-    void PlayerModifyAnimUpdateThunk(RE::Actor* self, RE::BSAnimationUpdateData& data)
-    {
-      g_origPlayerModifyAnimUpdate(self, data);
-      if (g_speedBoostVictimFormId.load(std::memory_order_acquire) != 0u) {
-        const float mult = g_speedBoostMult.load(std::memory_order_relaxed);
-        if (std::isfinite(mult) && std::fabs(mult - 1.0f) > 1e-2f) {
-          data.deltaTime *= mult;
-        }
-      }
-    }
-
-    void CharModifyAnimUpdateThunk(RE::Actor* self, RE::BSAnimationUpdateData& data)
-    {
-      g_origCharModifyAnimUpdate(self, data);
-      const RE::FormID targetId = g_speedBoostVictimFormId.load(std::memory_order_acquire);
-      if (targetId != 0u && self && self->GetFormID() == targetId) {
-        const float mult = g_speedBoostMult.load(std::memory_order_relaxed);
-        if (std::isfinite(mult) && std::fabs(mult - 1.0f) > 1e-2f) {
-          data.deltaTime *= mult;
-        }
-      }
-    }
-
-    void NeutralizeKillMoveDeathState(RE::Actor* victim) noexcept
-    {
-      if (!victim) return;
-      victim->GetActorRuntimeData().myKiller.reset();
-      if (auto* proc = victim->GetActorRuntimeData().currentProcess; proc && proc->middleHigh) {
-        proc->middleHigh->unk2F8            = 0;
-        proc->middleHigh->deferredKillTimer = 0.0f;
-        proc->middleHigh->inDeferredKill    = false;
-      }
-    }
-
-    void ForceExitPairedIdle(RE::PlayerCharacter* player, RE::Actor* victim, bool staggerVictim)
-    {
-      if (player) {
-        player->GetActorRuntimeData().boolFlags.reset(RE::Actor::BOOL_FLAGS::kIsInKillMove);
-        if (auto* proc = player->GetActorRuntimeData().currentProcess) {
-          if (proc->middleHigh) {
-            proc->middleHigh->killMoveTimer = 0.0f;
-          }
-          proc->StopCurrentIdle(player, true);
-        }
-        (void)player->NotifyAnimationGraph("IdleStop");
-      }
-
-      if (victim) {
-        NeutralizeKillMoveDeathState(victim);
-        victim->GetActorRuntimeData().boolFlags.reset(RE::Actor::BOOL_FLAGS::kIsInKillMove);
-        if (auto* proc = victim->GetActorRuntimeData().currentProcess) {
-          if (proc->middleHigh) {
-            proc->middleHigh->killMoveTimer = 0.0f;
-          }
-          proc->StopCurrentIdle(victim, true);
-        }
-        (void)victim->NotifyAnimationGraph("IdleStop");
-        if (staggerVictim && !victim->IsDead()) {
-          (void)victim->SetGraphVariableFloat("staggerMagnitude", 0.80f);
-          (void)victim->NotifyAnimationGraph("staggerStart");
-        }
-      }
-    }
-
-    bool KillActorExecuteThunk(void* self, RE::Actor* victim, const RE::BSFixedString& event)
-    {
-      const RE::FormID expected = g_pairedVictimFormId.load(std::memory_order_acquire);
-      if (expected != 0u && victim && victim->GetFormID() == expected) {
-        if (g_pairedVictimFormId.exchange(0u, std::memory_order_acq_rel) == expected) {
-          // Immediately clear myKiller & deferredKill flags so neither KillActor nor KillMoveEnd (SE ID 37660) kills!
-          NeutralizeKillMoveDeathState(victim);
-          const auto victimHandle = victim->GetHandle();
-          if (auto* tasks = SKSE::GetTaskInterface()) {
-            tasks->AddTask([victimHandle]() {
-              if (g_onPairedStabFrame) {
-                g_onPairedStabFrame(victimHandle);
-              }
-            });
-          }
-          return true;
-        }
-      }
-      return g_origKillActorExecute(self, victim, event);
-    }
-
-    // Invokes SkyrimSE.exe's native melee hit function (REL::ID(37673), identical to IssenFramework::RealHit).
-    // Routes through HitData::Populate (our AmbushSystem), STB.dll Crit::ProcessPhysCrit (+0x3C0), and Actor::ProcessHit!
-    void TriggerRealMeleeHit(RE::PlayerCharacter* player, RE::Actor* target)
-    {
-      if (!player || !target || target->IsDead()) return;
-      if (!REL::Module::IsSE()) return;
-
-      using MeleeHitFn = void (*)(RE::Actor* attacker, RE::Actor* target, RE::Projectile* projectile, bool leftHand);
-      static REL::Relocation<MeleeHitFn> meleeHit{REL::ID(37673)};
-      meleeHit(player, target, nullptr, false);
-    }
-
-    float ReadStbStealthPoints() noexcept
-    {
-      auto* data = RE::TESDataHandler::GetSingleton();
-      if (!data) return -1.0f;
-      if (const auto* glob = data->LookupForm<RE::TESGlobal>(kStbStealthPointsGlobal, "STB.esp")) {
-        return glob->value;
-      }
-      return -1.0f;
-    }
-
-    bool IsHumanoidNpc(RE::Actor* actor) noexcept
-    {
-      if (!actor) return false;
-      auto* kw = RE::TESForm::LookupByID<RE::BGSKeyword>(kActorTypeNpcKeywordId);
-      return kw ? actor->HasKeyword(kw) : false;
-    }
+    constexpr float kFovDecayDurationSec  = 0.22f;
+    constexpr float kHitstopScale         = 0.03f;
+    constexpr float kRecoveryExitDelaySec = 0.18f;
+    constexpr float kBackstabTimeoutSec   = 0.85f;
+    constexpr float kFaceTrackDurationSec = 0.14f;
+    constexpr auto  kShadowAmbushGraphVar = "bSITD_ShadowAmbush";
+    constexpr auto  kShadowDashSoundEdid  = "MAGPerkShadowWarriorFire2D";
 
     struct SlashVfxEntry
     {
@@ -252,54 +107,6 @@ namespace SITD::Engine
       (void)handle.Play();
     }
 
-    void PlayBlinkOriginEffects(RE::PlayerCharacter* player, const RE::NiPoint3& /*originPos*/, bool playSound)
-    {
-      if (!player) return;
-      auto* data = RE::TESDataHandler::GetSingleton();
-
-      const bool hasWizarding = data && data->LookupModByName(kWizardingPlugin) != nullptr;
-      if (hasWizarding) {
-        // Use ApplyArtObject (ModelReferenceEffect) ONLY — never BSTempEffectParticle::Spawn on IdleOnLoad.hkx NIFs,
-        // which otherwise never receive EndAnim and stay frozen in mid-air!
-        if (auto* summonArt = data->LookupForm<RE::BGSArtObject>(kApparitionSummonArtId, kWizardingPlugin)) {
-          player->ApplyArtObject(summonArt, 0.35f);
-        }
-        if (auto* imadIn = data->LookupForm<RE::TESImageSpaceModifier>(kApparitionImadInId, kWizardingPlugin)) {
-          (void)RE::ImageSpaceModifierInstanceForm::Trigger(imadIn, 0.85f, nullptr);
-        }
-      } else {
-        // Built-in vanilla Skyrim.esm shadow/teleport vanish fallback when WizardingTraversal.esl is disabled in MO2.
-        if (auto* fadeOut = RE::TESForm::LookupByID<RE::TESEffectShader>(kVanillaFadeOutShaderId)) {
-          player->ApplyEffectShader(fadeOut, 0.30f);
-        }
-        if (auto* tpArt = RE::TESForm::LookupByID<RE::BGSArtObject>(kVanillaTeleportArtId)) {
-          player->ApplyArtObject(tpArt, 0.35f);
-        }
-      }
-
-      if (playSound) {
-        RE::PlaySound(kShadowDashSoundEdid);
-      }
-    }
-
-    void PlayBlinkArrivalEffects(RE::PlayerCharacter* player, const RE::NiPoint3& /*arrivalPos*/, bool /*playSound*/)
-    {
-      if (!player) return;
-      auto* data = RE::TESDataHandler::GetSingleton();
-
-      const bool hasWizarding = data && data->LookupModByName(kWizardingPlugin) != nullptr;
-      if (hasWizarding) {
-        // Clean arrival warp only (no lingering world particle meshes or attached mist after the backstab).
-        if (auto* imadOut = data->LookupForm<RE::TESImageSpaceModifier>(kApparitionImadOutId, kWizardingPlugin)) {
-          (void)RE::ImageSpaceModifierInstanceForm::Trigger(imadOut, 0.75f, nullptr);
-        }
-      } else {
-        if (auto* fadeIn = RE::TESForm::LookupByID<RE::TESEffectShader>(kVanillaFadeInShaderId)) {
-          player->ApplyEffectShader(fadeIn, 0.25f);
-        }
-      }
-    }
-
     void PlaySlashSoundAt(RE::TESObjectREFR* at)
     {
       auto* data = RE::TESDataHandler::GetSingleton();
@@ -318,7 +125,7 @@ namespace SITD::Engine
       auto* data = RE::TESDataHandler::GetSingleton();
       if (!data) return;
 
-      // Vanilla VOCShoutFXSlowTimeIn.
+      // Vanilla VOCShoutFXSlowTimeIn (subtle bass slow-time dip, same sound used by IssenFramework).
       if (auto* sound = data->LookupForm<RE::BGSSoundDescriptorForm>(0x0ADE24, "Skyrim.esm")) {
         PlaySoundDescriptorAt(sound, at);
       }
@@ -494,51 +301,6 @@ namespace SITD::Engine
     }
   }  // namespace
 
-  bool ShadowDash::InstallHooks()
-  {
-    if (g_killActorHookInstalled) {
-      return true;
-    }
-    if (!REL::Module::IsSE()) {
-      logger::warn("ShadowDash: KillActorHandler vtable hook is currently verified for Skyrim SE 1.5.97 only");
-      return false;
-    }
-
-    // Verified directly from SkyrimSE.exe 1.5.97:
-    //   KillActorHandler vtable = REL::ID(263323) (+0x1672170), slot 1 ExecuteHandler = REL::ID(41757) (+0x07217B0).
-    REL::Relocation<std::uintptr_t> vtbl{REL::ID(263323)};
-    const std::uintptr_t            expectedSlot1 = REL::ID(41757).address();
-    const std::uintptr_t            actualSlot1   = *reinterpret_cast<const std::uintptr_t*>(vtbl.address() + sizeof(std::uintptr_t));
-    if (actualSlot1 != expectedSlot1) {
-      logger::error(
-        "ShadowDash: KillActorHandler vtable slot 1 mismatch (expected {:X}, got {:X}); non-lethal paired backstab disabled",
-        expectedSlot1,
-        actualSlot1);
-      return false;
-    }
-
-    g_origKillActorExecute   = vtbl.write_vfunc(1, KillActorExecuteThunk);
-    g_killActorHookInstalled = true;
-    logger::info("Installed non-lethal paired backstab hook on KillActorHandler (SE ID 263323/41757)");
-
-    if (!g_animSpeedHooksInstalled) {
-      REL::Relocation<std::uintptr_t> playerVtbl{RE::VTABLE_PlayerCharacter[0]};
-      REL::Relocation<std::uintptr_t> charVtbl{RE::VTABLE_Character[0]};
-      g_origPlayerModifyAnimUpdate = playerVtbl.write_vfunc(0x79, PlayerModifyAnimUpdateThunk);
-      g_origCharModifyAnimUpdate   = charVtbl.write_vfunc(0x79, CharModifyAnimUpdateThunk);
-      g_animSpeedHooksInstalled    = true;
-      logger::info("Installed synchronized paired animation speed hooks on ModifyAnimationUpdateData (slot 0x79)");
-    }
-
-    auto* data = RE::TESDataHandler::GetSingleton();
-    if (data && data->LookupModByName(kWizardingPlugin) != nullptr) {
-      logger::info("ShadowBlink VFX: WizardingTraversal.esl detected (Flash Apparation smoke & warp enabled)");
-    } else {
-      logger::info("ShadowBlink VFX: WizardingTraversal.esl not enabled in MO2; using vanilla Skyrim.esm shadow/teleport fallback");
-    }
-    return true;
-  }
-
   void ShadowDash::SetCollisions(RE::PlayerCharacter* player, bool off) noexcept
   {
     if (off == collisionsOff_ || !player) {
@@ -663,7 +425,7 @@ namespace SITD::Engine
       (void)player->SetGraphVariableFloat("weaponSpeedMult", weaponSpeedGraphVal_);
     }
 
-    logger::debug("ShadowDash fallback strike event '{}' {}", eventName, started ? "started" : "rejected");
+    logger::debug("ShadowDash backstab strike event '{}' {}", eventName, started ? "started" : "rejected");
   }
 
   void ShadowDash::StartSlowMo(RE::PlayerCharacter* player, const Domain::OpenStealthConfig& config) noexcept
@@ -689,12 +451,18 @@ namespace SITD::Engine
     if (config.shadowDashSound) {
       PlaySlowMoSoundAt(player);
     }
+    logger::debug(
+      "ShadowDash cinematic slow-mo started (world={:.2f}x, player={:.2f}x, hold={:.2f}s, easeOut={:.2f}s)",
+      slowWorldTarget_,
+      slowPlayerTarget_,
+      slowHoldSec_,
+      slowEaseOutSec_);
   }
 
   void ShadowDash::UpdateSlowMo(bool holding) noexcept
   {
-    auto*      vats = RE::VATS::GetSingleton();
-    const auto now  = Clock::now();
+    auto* vats = RE::VATS::GetSingleton();
+    const auto now = Clock::now();
 
     if (hitstopActive_) {
       if (now >= hitstopUntil_) {
@@ -723,9 +491,11 @@ namespace SITD::Engine
       return;
     }
 
-    if (std::fabs(vats->magicTimeSlowdown - slowLastWorld_) > 2e-3f && !holding) {
-      slowActive_ = false;
-      return;
+    if (std::fabs(vats->magicTimeSlowdown - slowLastWorld_) > 2e-3f) {
+      if (!holding) {
+        slowActive_ = false;
+        return;
+      }
     }
 
     if (holding) {
@@ -773,38 +543,18 @@ namespace SITD::Engine
 
   void ShadowDash::Reset(RE::PlayerCharacter* player) noexcept
   {
-    g_speedBoostVictimFormId.store(0u, std::memory_order_release);
-    g_speedBoostMult.store(1.0f, std::memory_order_relaxed);
-    const RE::FormID prevPaired = g_pairedVictimFormId.exchange(0u, std::memory_order_acq_rel);
-    if (prevPaired != 0u) {
-      if (auto* prevTarget = RE::TESForm::LookupByID<RE::Actor>(prevPaired)) {
-        NeutralizeKillMoveDeathState(prevTarget);
-      }
-    }
-    g_onPairedStabFrame = {};
-
-    active_               = false;
-    blinkDelayActive_     = false;
-    blinkDelayElapsed_    = 0.0f;
-    blinkDelayDuration_   = 0.22f;
-    suppressMidDashHit_   = false;
-    pendingArrivalStrike_ = false;
-    targetFormId_         = 0u;
-    startPos_             = {};
-    prevPos_              = {};
-    offsetFromTarget_     = {};
-    elapsed_              = 0.0f;
-    duration_             = 0.14f;
-    pairedActive_         = false;
-    pairedDamageDealt_    = false;
-    pairedBeforeHP_       = 0.0f;
-    pairedBeforeStbPts_   = -1.0f;
-    pendingBackstab_      = false;
+    active_             = false;
+    suppressMidDashHit_ = false;
+    targetFormId_       = 0u;
+    startPos_           = {};
+    prevPos_            = {};
+    offsetFromTarget_   = {};
+    elapsed_            = 0.0f;
+    duration_           = 0.14f;
+    pendingBackstab_    = false;
     deferredBackstabEvent_.clear();
-    guaranteedHitTimer_ = -1.0f;
-    impactLanded_       = false;
-    faceTrackTimer_     = 0.0f;
-    recoveryExitTimer_  = -1.0f;
+    faceTrackTimer_    = 0.0f;
+    recoveryExitTimer_ = -1.0f;
 
     EndSlowMoAndHitstop();
     RestoreWeaponSpeed(player);
@@ -819,223 +569,6 @@ namespace SITD::Engine
       (void)player->SetGraphVariableBool(kShadowAmbushGraphVar, false);
     }
     graphVarActive_ = false;
-  }
-
-  void ShadowDash::ResolvePairedBackstabStab(RE::ActorHandle victimHandle, const Domain::OpenStealthConfig& config)
-  {
-    auto* player    = RE::PlayerCharacter::GetSingleton();
-    auto  victimPtr = victimHandle.get();
-    auto* victim    = victimPtr.get();
-
-    g_speedBoostVictimFormId.store(0u, std::memory_order_release);
-    pairedActive_      = false;
-    pairedDamageDealt_ = true;
-    pendingBackstab_   = false;
-
-    if (!player || !victim) {
-      return;
-    }
-
-    NeutralizeKillMoveDeathState(victim);
-    // Critical (SkyrimSE.exe+0x5D6336): Actor::DoDamage returns false (0 HP damage) whenever target has kIsInKillMove!
-    // Clearing kIsInKillMove on victim while keeping it on player prevents 10x killmove mult AND allows full real HP damage.
-    victim->GetActorRuntimeData().boolFlags.reset(RE::Actor::BOOL_FLAGS::kIsInKillMove);
-
-    auto*       av         = victim->AsActorValueOwner();
-    const float currentHP  = av ? av->GetActorValue(RE::ActorValue::kHealth) : 0.0f;
-    const float beforeHP   = (pairedBeforeHP_ > 0.0f) ? pairedBeforeHP_ : currentHP;
-    const float stbBefore  = (pairedBeforeStbPts_ >= 0.0f) ? pairedBeforeStbPts_ : ReadStbStealthPoints();
-
-    // If pa_1HMKillMoveBackStab's own HitFrame didn't already land real damage on the stab, deliver real MeleeHit now!
-    if (!impactLanded_ || (currentHP >= beforeHP - 0.5f && !victim->IsDead())) {
-      TriggerRealMeleeHit(player, victim);
-    }
-
-    const float afterHP  = av ? av->GetActorValue(RE::ActorValue::kHealth) : 0.0f;
-    const float dealt    = std::max(0.0f, beforeHP - afterHP);
-    const float stbAfter = ReadStbStealthPoints();
-    const bool  lethal   = victim->IsDead() || afterHP <= 0.0f;
-
-    if (lethal) {
-      if (!victim->IsDead() && !victim->IsEssential()) {
-        victim->KillImpl(player, std::max(1.0f, dealt), true, false);
-      }
-      logger::info(
-        "Paired backstab LETHAL on '{}' (0x{:08X}): HP {:.0f} -> {:.0f} (dealt {:.1f}, stbStealthPts={:.1f}->{:.1f})",
-        victim->GetName(),
-        victim->GetFormID(),
-        beforeHP,
-        afterHP,
-        dealt,
-        stbBefore,
-        stbAfter);
-    } else {
-      // Survived! Cleanly release both actors from the paired killmove BEFORE Ragdoll fires, and stagger the victim!
-      ForceExitPairedIdle(player, victim, /*staggerVictim=*/true);
-      logger::info(
-        "Paired backstab NON-LETHAL on '{}' (0x{:08X}): HP {:.0f} -> {:.0f} (dealt {:.1f}, stbStealthPts={:.1f}->{:.1f})",
-        victim->GetName(),
-        victim->GetFormID(),
-        beforeHP,
-        afterHP,
-        dealt,
-        stbBefore,
-        stbAfter);
-    }
-
-    if (!impactLanded_) {
-      OnAmbushImpact(player, victim, config);
-    }
-  }
-
-  bool ShadowDash::TryStartPairedBackstab(
-    RE::PlayerCharacter*             player,
-    RE::Actor*                       target,
-    const Domain::OpenStealthConfig& config)
-  {
-    if (!config.ambushPairedBackstab || !g_killActorHookInstalled || !player || !target) {
-      return false;
-    }
-    if (!IsHumanoidNpc(target) || target->IsDead() || target->IsInKillMove() || player->IsInKillMove()) {
-      return false;
-    }
-    const auto* state = player->AsActorState();
-    if (!state || !state->IsWeaponDrawn()) {
-      return false;
-    }
-
-    auto* proc = player->GetActorRuntimeData().currentProcess;
-    auto* idle = RE::TESForm::LookupByID<RE::TESIdleForm>(kPairedBackstabIdleId);
-    if (!proc || !idle) {
-      return false;
-    }
-
-    if (target->GetOccupiedFurniture()) {
-      target->StopInteractingQuick(true);
-      target->EvaluatePackage(true, true);
-    }
-
-    const Domain::OpenStealthConfig configCopy = config;
-    g_onPairedStabFrame                        = [this, configCopy](RE::ActorHandle h) {
-      ResolvePairedBackstabStab(h, configCopy);
-    };
-    g_pairedVictimFormId.store(target->GetFormID(), std::memory_order_release);
-
-    const bool started = proc->PlayIdle(player, idle, target);
-    if (!started) {
-      g_pairedVictimFormId.store(0u, std::memory_order_release);
-      g_onPairedStabFrame = {};
-      logger::debug(
-        "Paired backstab (0x{:08X}) refused by Havok graph for '{}' (0x{:08X}); using fallback strike",
-        kPairedBackstabIdleId,
-        target->GetName(),
-        target->GetFormID());
-      return false;
-    }
-
-    pairedActive_       = true;
-    pairedDamageDealt_  = false;
-    pairedBeforeHP_     = target->AsActorValueOwner() ? target->AsActorValueOwner()->GetActorValue(RE::ActorValue::kHealth) : 0.0f;
-    pairedBeforeStbPts_ = ReadStbStealthPoints();
-    pairedStartedAt_    = Clock::now();
-    pairedDeadline_     = pairedStartedAt_ + std::chrono::duration_cast<Clock::duration>(
-                                               std::chrono::duration<float>(kPairedTimeoutSec));
-    pendingBackstab_    = true;
-    backstabDeadline_   = pairedDeadline_;
-
-    // Unlock real HP damage on victim right away (clear kIsInKillMove & failsafe kill state on victim while
-    // keeping kIsInKillMove SET on player so nested killcams & hit-stagger stay suppressed during the stab!).
-    // This makes the animation's own HitFrame deal real non-10x damage + STB.dll 3.2x+ Stealth Strike on contact!
-    NeutralizeKillMoveDeathState(target);
-    target->GetActorRuntimeData().boolFlags.reset(RE::Actor::BOOL_FLAGS::kIsInKillMove);
-
-    // Engage synchronized animation speed boost (default 2.0x) for BOTH player and target via ModifyAnimationUpdateData.
-    g_speedBoostMult.store(std::clamp(config.ambushPairedSpeed, 0.5f, 4.0f), std::memory_order_relaxed);
-    g_speedBoostVictimFormId.store(target->GetFormID(), std::memory_order_release);
-
-    if (config.ambushSlowMo) {
-      StartSlowMo(player, config);
-    }
-
-    logger::info(
-      "Paired dagger backstab (pa_1HMKillMoveBackStab) started on '{}' (0x{:08X}) at {:.2f}x speed (HP={:.0f}, stbStealthPts={:.1f})",
-      target->GetName(),
-      target->GetFormID(),
-      config.ambushPairedSpeed,
-      pairedBeforeHP_,
-      pairedBeforeStbPts_);
-    return true;
-  }
-
-  void ShadowDash::StartFallbackMeleeStrike(
-    RE::PlayerCharacter*             player,
-    RE::Actor*                       target,
-    const Domain::OpenStealthConfig& config)
-  {
-    if (!player || !target) return;
-
-    if (config.ambushSlowMo) {
-      StartSlowMo(player, config);
-    }
-
-    if (config.ambushBackstabAnim) {
-      ApplyWeaponSpeed(player, config.ambushAnimSpeed);
-      pendingBackstab_    = true;
-      backstabDeadline_   = Clock::now() + std::chrono::duration_cast<Clock::duration>(
-                                             std::chrono::duration<float>(kBackstabTimeoutSec));
-      faceTrackTimer_     = kFaceTrackDurationSec;
-      guaranteedHitTimer_ = kGuaranteedHitDelaySec;
-
-      const auto* state     = player->AsActorState();
-      const bool  attacking = state && state->GetAttackState() != RE::ATTACK_STATE_ENUM::kNone;
-      if (attacking && player->NotifyAnimationGraph("attackStop")) {
-        deferredBackstabEvent_ = config.ambushAnimEvent;
-      } else {
-        SendBackstabEvent(player, config.ambushAnimEvent);
-      }
-    } else {
-      guaranteedHitTimer_ = 0.05f;
-      if (const auto* state = player->AsActorState()) {
-        const auto atkState = state->GetAttackState();
-        if (atkState == RE::ATTACK_STATE_ENUM::kNone || atkState == RE::ATTACK_STATE_ENUM::kFollowThrough) {
-          (void)player->NotifyAnimationGraph("attackStart");
-        }
-      }
-    }
-  }
-
-  void ShadowDash::ExecuteArrival(
-    RE::PlayerCharacter*             player,
-    RE::Actor*                       target,
-    const RE::NiPoint3&              arrivalPos,
-    const Domain::OpenStealthConfig& config)
-  {
-    if (!player || !target) return;
-
-    const auto targetPos = target->GetPosition();
-    const float facingYaw = Domain::ComputeHeadingYaw(
-      Domain::Vec3{arrivalPos.x, arrivalPos.y, arrivalPos.z}, Domain::Vec3{targetPos.x, targetPos.y, targetPos.z});
-    ApplyPlayerYawAndCamera(player, facingYaw);
-
-    SetCollisions(player, false);
-    if (vanished_) {
-      SetFade(player, 1.0f);
-      vanished_ = false;
-    }
-
-    PlayBlinkArrivalEffects(player, arrivalPos, config.shadowDashSound);
-    RE::ShakeCamera(0.12f, arrivalPos, 0.12f);
-
-    if (fovPeak_ > 0.01f) {
-      SetFovOffset(fovPeak_);
-      fovDecaying_     = true;
-      fovDecayStart_   = fovApplied_;
-      fovDecayElapsed_ = 0.0f;
-    }
-
-    // Defer paired backstab / fallback strike by 1 frame so Havok & 3D transforms reflect the new behind-the-back pose
-    // and attackStop from Start() has cleanly finished.
-    pendingArrivalStrike_ = true;
   }
 
   bool ShadowDash::Start(
@@ -1112,6 +645,8 @@ namespace SITD::Engine
     const float dashDist = playerPos.GetDistance(dest);
     const float safeSpd  = std::max(400.0f, config.shadowDashSpeed);
 
+    active_             = true;
+    suppressMidDashHit_ = config.ambushBackstabAnim;
     targetFormId_       = cmd.dashTargetFormId;
     startPos_           = playerPos;
     prevPos_            = playerPos;
@@ -1120,77 +655,45 @@ namespace SITD::Engine
     duration_           = std::clamp(dashDist / safeSpd, 0.09f, 0.22f);
     fovPeak_            = config.shadowDashFovBoost;
     fovDecaying_        = false;
-    impactLanded_       = false;
-    suppressMidDashHit_ = (config.ambushPairedBackstab || config.ambushBackstabAnim);
 
-    // 1. Cancel premature far-away swing immediately so we don't clip mid-flight or trigger power-attack rejection in STB.
-    if (suppressMidDashHit_) {
+    // 1. Cancel premature far-away swing so we don't invisibly clip the enemy mid-flight;
+    //    we will deliver a clean cinematic backstab animation right after arriving behind them!
+    if (config.ambushBackstabAnim) {
       (void)player->NotifyAnimationGraph("attackStop");
     }
 
-    // 2. Expose OAR-ready graph variable for custom ambush animations.
-    (void)player->SetGraphVariableBool(kShadowAmbushGraphVar, true);
-    graphVarActive_ = true;
-
-    // 3. Origin Flash Apparation smoke poof & sound (WizardingTraversal.esl if installed, vanilla fallback).
-    PlayBlinkOriginEffects(player, playerPos, config.shadowDashSound);
-
-    if (config.shadowBlink) {
-      active_ = false;
-      if (config.shadowBlinkDelay > 0.01f) {
-        // Pre-blink vanish anticipation beat: player stays visible for a split second as Flash Apparation smoke
-        // wraps around them, vanishes into shadow, and then blinks behind the enemy's live position!
-        blinkDelayActive_   = true;
-        blinkDelayElapsed_  = 0.0f;
-        blinkDelayDuration_ = std::clamp(config.shadowBlinkDelay, 0.02f, 0.80f);
-        SetCollisions(player, true);
-        RE::ShakeCamera(0.10f, playerPos, 0.12f);
-
-        logger::info(
-          "ShadowBlink vanish started toward '{}' (0x{:08X}): dist={:.0f}, delay={:.2f}s, usedPrimary={}, pairedBackstab={}",
-          target->GetName(),
-          target->GetFormID(),
-          dashDist,
-          blinkDelayDuration_,
-          usedPrimary,
-          config.ambushPairedBackstab);
-        return true;
-      }
-
-      // Zero-delay instant Shadow Blink behind target's back.
-      player->SetPosition(dest, true);
-      prevPos_ = dest;
-      ExecuteArrival(player, target, dest, config);
-
-      logger::info(
-        "ShadowBlink behind '{}' (0x{:08X}): dist={:.0f}, usedPrimary={}, pairedBackstab={}",
-        target->GetName(),
-        target->GetFormID(),
-        dashDist,
-        usedPrimary,
-        config.ambushPairedBackstab);
-      return true;
-    }
-
-    // Classic rapid through-rush mode (ShadowBlink=0).
-    active_ = true;
+    // 2. Disable character-to-character collisions so the player slices cleanly THROUGH the enemy.
     SetCollisions(player, true);
-    if (phantom && config.enableDashGhosts) {
+
+    // 3. Spawn single-request GhostTrails burst at full world speed (1.0x) so all silhouettes lay evenly along the dash.
+    if (phantom) {
       phantom->SpawnDashTrail(player, config);
     }
+
+    // 4. Vanish player via BSFadeNode::currentFade = 0.0f (GhostTrails clones stay crisp & luminous!).
     if (config.shadowDashDissolveAlpha < 0.99f) {
       vanished_ = true;
       SetFade(player, config.shadowDashDissolveAlpha <= 0.05f ? 0.0f : config.shadowDashDissolveAlpha);
     }
 
+    // 5. Play vanilla Shadow Warrior vanish sound effect.
+    if (config.shadowDashSound) {
+      RE::PlaySound(kShadowDashSoundEdid);
+    }
+
+    // 6. Expose OAR-ready graph variable for custom lunge/backstab animations.
+    (void)player->SetGraphVariableBool(kShadowAmbushGraphVar, true);
+    graphVarActive_ = true;
+
     logger::info(
-      "ShadowDash through-rush started toward '{}' (0x{:08X}): dist={:.0f}, duration={:.2f}s, usedPrimary={}, pairedBackstab={}",
+      "ShadowDash through-rush started toward '{}' (0x{:08X}): dist={:.0f}, duration={:.2f}s, usedPrimary={}, slowMo={}, backstabAnim={}",
       target->GetName(),
       target->GetFormID(),
       dashDist,
       duration_,
       usedPrimary,
-      config.ambushPairedBackstab);
+      config.ambushSlowMo,
+      config.ambushBackstabAnim);
     return true;
   }
 
@@ -1201,23 +704,24 @@ namespace SITD::Engine
   {
     if (!player || !target) return;
 
-    impactLanded_       = true;
-    guaranteedHitTimer_ = -1.0f;
-    pendingBackstab_    = false;
-    faceTrackTimer_     = 0.0f;
+    // Release slow-mo hold so post-impact hold + smooth ease-out now begins.
+    pendingBackstab_ = false;
+    faceTrackTimer_  = 0.0f;
 
-    // 1. Optional separated Slash Effects X burst & slash sound (both disabled when AmbushSlashVfx=0).
+    // 1. Separated Slash Effects X multi-layer slash burst (no-op if mod is absent).
     if (config.ambushSlashVfx) {
       SpawnSlashVfx(player, target);
-      if (config.shadowDashSound) {
-        PlaySlashSoundAt(target);
-      }
+    }
+
+    // 2. Crisp slash impact sound.
+    if (config.shadowDashSound) {
+      PlaySlashSoundAt(target);
     }
 
     // 3. Visceral impact camera shake.
     RE::ShakeCamera(0.22f, target->GetPosition(), 0.16f);
 
-    // 4. Issen-style real-time hitstop micro-freeze on impact.
+    // 4. Issen-style real-time hitstop micro-freeze on impact (pauses both world & player cleanly, then resumes slow-mo hold).
     if (config.ambushHitstop > 0.005f) {
       if (auto* vats = RE::VATS::GetSingleton(); vats && vats->mode == RE::VATS::VATS_MODE::kNone) {
         hitstopActive_ = true;
@@ -1233,10 +737,8 @@ namespace SITD::Engine
       slowReleaseStart_ = Clock::now();
     }
 
-    // 5. Trim trailing swing recovery on non-paired strikes.
-    if (!pairedActive_) {
-      recoveryExitTimer_ = kRecoveryExitDelaySec;
-    }
+    // 5. Trim trailing swing recovery shortly after impact (IssenFramework ReleasePlayer pattern).
+    recoveryExitTimer_ = kRecoveryExitDelaySec;
   }
 
   void ShadowDash::Tick(
@@ -1246,172 +748,26 @@ namespace SITD::Engine
     PhantomVisualAdapter*            /*phantom*/,
     bool                             isAmbushWindowOpen)
   {
-    const auto now = Clock::now();
-
-    // Failsafe watchdog for active paired backstab (if animation exits early or KillActor never arrives).
-    if (pairedActive_) {
-      auto*      target    = RE::TESForm::LookupByID<RE::Actor>(targetFormId_);
-      const float elapsedP = std::chrono::duration<float>(now - pairedStartedAt_).count();
-      const bool  timedOut = now >= pairedDeadline_;
-      const bool  exitedEarly =
-        (elapsedP > 0.45f) && player && !player->IsInKillMove() && (!target || !target->IsInKillMove());
-
-      if (timedOut || exitedEarly || !target) {
-        g_speedBoostVictimFormId.store(0u, std::memory_order_release);
-        const RE::FormID prev = g_pairedVictimFormId.exchange(0u, std::memory_order_acq_rel);
-        g_onPairedStabFrame   = {};
-        pairedActive_         = false;
-        pendingBackstab_      = false;
-
-        if (target) {
-          NeutralizeKillMoveDeathState(target);
-          target->GetActorRuntimeData().boolFlags.reset(RE::Actor::BOOL_FLAGS::kIsInKillMove);
-        }
-        if (timedOut && player && target) {
-          ForceExitPairedIdle(player, target, /*staggerVictim=*/false);
-        }
-        // If paired animation ended without landing stab damage, deliver fallback hit now!
-        if (!pairedDamageDealt_ && !impactLanded_ && prev != 0u && player && target && !target->IsDead()) {
-          logger::debug("Paired backstab ended before HitFrame/KillActor; applying fallback MeleeHit on '{}' (0x{:08X})",
-            target->GetName(), target->GetFormID());
-          TriggerRealMeleeHit(player, target);
-          pairedDamageDealt_ = true;
-        }
-      }
-    }
-
-    if (pendingBackstab_ && !pairedActive_ && (now >= backstabDeadline_ || !isAmbushWindowOpen)) {
+    // Safety timeout on pending arrival backstab so slow-mo never hangs if target teleports or player whiffs.
+    if (pendingBackstab_ && (Clock::now() >= backstabDeadline_ || !isAmbushWindowOpen)) {
       pendingBackstab_ = false;
     }
 
     // Real-time VATS slow-motion & hitstop envelope MUST run on steady_clock regardless of tiny game dt!
-    UpdateSlowMo(/*holding=*/pendingBackstab_ || pairedActive_);
+    UpdateSlowMo(/*holding=*/pendingBackstab_);
 
     if (!std::isfinite(dt) || dt <= 0.0f) {
       return;
     }
 
-    // Pre-blink Flash Apparation vanish anticipation beat (smoke wraps player -> vanishes -> teleports behind target).
-    if (blinkDelayActive_) {
-      if (!player || player->IsDead()) {
-        Reset(player);
-        return;
-      }
-      auto* target = RE::TESForm::LookupByID<RE::Actor>(targetFormId_);
-      if (!target || target->IsDead() || target->IsDisabled() || !target->Is3DLoaded()) {
-        Reset(player);
-        return;
-      }
-      auto* playerCell = player->GetParentCell();
-      auto* targetCell = target->GetParentCell();
-      if (!playerCell || !targetCell || (playerCell->IsInteriorCell() && playerCell != targetCell)) {
-        Reset(player);
-        return;
-      }
-
-      blinkDelayElapsed_ += dt;
-      const float u = std::clamp(blinkDelayElapsed_ / std::max(0.02f, blinkDelayDuration_), 0.0f, 1.0f);
-
-      if (fovPeak_ > 0.01f) {
-        SetFovOffset(fovPeak_ * std::sin(std::numbers::pi_v<float> * 0.5f * u));
-      }
-
-      // Let the Apparation smoke wrap the player for the first ~30% (~0.06s), then vanish body into shadow!
-      if (u >= 0.30f && config.shadowDashDissolveAlpha < 0.99f) {
-        vanished_ = true;
-        SetFade(player, config.shadowDashDissolveAlpha <= 0.05f ? 0.0f : config.shadowDashDissolveAlpha);
-      }
-
-      if (u >= 1.0f) {
-        blinkDelayActive_ = false;
-
-        // Re-probe target's LIVE behind-the-back spot in case they walked during the vanish beat.
-        const RE::NiPoint3 livePlayerPos = player->GetPosition();
-        const RE::NiPoint3 liveTargetPos = target->GetPosition();
-        const float        targetYaw     = target->GetAngleZ();
-        const float        fwdX          = std::sin(targetYaw);
-        const float        fwdY          = std::cos(targetYaw);
-
-        const Domain::Vec3 liveBehind{
-          liveTargetPos.x - fwdX * config.shadowDashStopOffset,
-          liveTargetPos.y - fwdY * config.shadowDashStopOffset,
-          liveTargetPos.z,
-        };
-        const Domain::Vec3 liveFallback{
-          liveTargetPos.x + offsetFromTarget_.x,
-          liveTargetPos.y + offsetFromTarget_.y,
-          liveTargetPos.z + offsetFromTarget_.z,
-        };
-
-        RE::bhkWorld* world = playerCell->GetbhkWorld();
-        RE::NiPoint3  dest  = RE::NiPoint3{liveFallback.x, liveFallback.y, liveFallback.z};
-        if (config.shadowDashBehindTarget) {
-          if (!ProbeSafeDestination(world, livePlayerPos, liveTargetPos, liveBehind, player, target, dest)) {
-            (void)ProbeSafeDestination(world, livePlayerPos, liveTargetPos, liveFallback, player, target, dest);
-          }
-        } else {
-          (void)ProbeSafeDestination(world, livePlayerPos, liveTargetPos, liveFallback, player, target, dest);
-        }
-
-        player->SetPosition(dest, true);
-        prevPos_ = dest;
-        ExecuteArrival(player, target, dest, config);
-      }
-      return;
-    }
-
-    // 1-frame deferred arrival strike (paired backstab on NPCs -> automatic non-power melee fallback on creatures).
-    if (pendingArrivalStrike_ && player) {
-      pendingArrivalStrike_ = false;
-      suppressMidDashHit_   = false;
-      auto* target          = RE::TESForm::LookupByID<RE::Actor>(targetFormId_);
-      if (target && !target->IsDead() && target->Is3DLoaded()) {
-        // Re-align facing cleanly onto the target's back right before starting paired idle / strike.
-        const auto p = player->GetPosition();
-        const auto t = target->GetPosition();
-        ApplyPlayerYawAndCamera(
-          player, Domain::ComputeHeadingYaw(Domain::Vec3{p.x, p.y, p.z}, Domain::Vec3{t.x, t.y, t.z}));
-
-        if (!TryStartPairedBackstab(player, target, config)) {
-          StartFallbackMeleeStrike(player, target, config);
-        }
-      }
-    }
-
-    // Dispatch a fallback animation event deferred 1 frame past attackStop.
+    // Dispatch a backstab animation event deferred 1 frame past attackStop.
     if (!deferredBackstabEvent_.empty() && player) {
       const std::string ev = std::move(deferredBackstabEvent_);
       deferredBackstabEvent_.clear();
       SendBackstabEvent(player, ev);
     }
 
-    // Guaranteed-hit safety net for non-paired strikes: if Precision/vanilla swing missed at apex, land real MeleeHit!
-    if (guaranteedHitTimer_ >= 0.0f) {
-      guaranteedHitTimer_ -= dt;
-      if (guaranteedHitTimer_ <= 0.0f) {
-        guaranteedHitTimer_ = -1.0f;
-        if (!impactLanded_ && player) {
-          if (auto* target = RE::TESForm::LookupByID<RE::Actor>(targetFormId_);
-              target && !target->IsDead() && target->Is3DLoaded() &&
-              player->GetPosition().GetDistance(target->GetPosition()) <= 185.0f) {
-            auto*       av       = target->AsActorValueOwner();
-            const float beforeHP = av ? av->GetActorValue(RE::ActorValue::kHealth) : 0.0f;
-            TriggerRealMeleeHit(player, target);
-            const float afterHP = av ? av->GetActorValue(RE::ActorValue::kHealth) : 0.0f;
-            logger::info(
-              "Fallback Ambush MeleeHit on '{}' (0x{:08X}): HP {:.0f} -> {:.0f} (dealt {:.1f}, stbStealthPts={:.1f})",
-              target->GetName(),
-              target->GetFormID(),
-              beforeHP,
-              afterHP,
-              std::max(0.0f, beforeHP - afterHP),
-              ReadStbStealthPoints());
-          }
-        }
-      }
-    }
-
-    // Keep temporary WeaponSpeedMult active only for the arrival fallback animation.
+    // Keep temporary WeaponSpeedMult active only for the arrival backstab animation.
     if (weaponSpeedTimer_ > 0.0f) {
       weaponSpeedTimer_ -= dt;
       if (weaponSpeedTimer_ <= 0.0f) {
@@ -1419,14 +775,14 @@ namespace SITD::Engine
       }
     }
 
-    // Brief target-facing lock during non-paired backstab windup.
-    if (faceTrackTimer_ > 0.0f && player && !active_ && !pairedActive_) {
+    // Brief target-facing lock during backstab windup so the arrival dagger slash reliably connects.
+    if (faceTrackTimer_ > 0.0f && player && !active_) {
       faceTrackTimer_ -= dt;
       if (auto* target = RE::TESForm::LookupByID<RE::Actor>(targetFormId_); target && !target->IsDead() && target->Is3DLoaded()) {
         const auto p = player->GetPosition();
         const auto t = target->GetPosition();
-        ApplyPlayerYawAndCamera(
-          player, Domain::ComputeHeadingYaw(Domain::Vec3{p.x, p.y, p.z}, Domain::Vec3{t.x, t.y, t.z}));
+        const float yaw = Domain::ComputeHeadingYaw(Domain::Vec3{p.x, p.y, p.z}, Domain::Vec3{t.x, t.y, t.z});
+        ApplyPlayerYawAndCamera(player, yaw);
       }
     }
 
@@ -1436,7 +792,7 @@ namespace SITD::Engine
       if (recoveryExitTimer_ <= 0.0f) {
         recoveryExitTimer_ = -1.0f;
         RestoreWeaponSpeed(player);
-        if (player && !pairedActive_) {
+        if (player) {
           if (const auto* state = player->AsActorState();
               state && state->GetAttackState() != RE::ATTACK_STATE_ENUM::kNone) {
             (void)player->NotifyAnimationGraph("attackStop");
@@ -1457,7 +813,7 @@ namespace SITD::Engine
           RestoreFovOffset();
         }
       }
-      if (graphVarActive_ && !isAmbushWindowOpen && !pendingBackstab_ && !pairedActive_ && player) {
+      if (graphVarActive_ && !isAmbushWindowOpen && !pendingBackstab_ && player) {
         (void)player->SetGraphVariableBool(kShadowAmbushGraphVar, false);
         graphVarActive_ = false;
       }
@@ -1503,6 +859,7 @@ namespace SITD::Engine
       targetPos.z + offsetFromTarget_.z,
     };
 
+    // Straight-line Issen through-rush directly through the target's space to behind their back!
     float desX = startPos_.x + (endPos.x - startPos_.x) * eased;
     float desY = startPos_.y + (endPos.y - startPos_.y) * eased;
     float desZ = startPos_.z + (endPos.z - startPos_.z) * eased;
@@ -1530,8 +887,58 @@ namespace SITD::Engine
 
     const bool finished = (t >= 1.0f) || hitObstacle;
     if (finished) {
-      active_ = false;
-      ExecuteArrival(player, target, stepPos, config);
+      active_             = false;
+      suppressMidDashHit_ = false;
+
+      // Turn to face target's back cleanly (looking straight through the target at our suspended GhostTrails streak!).
+      const Domain::Vec3 stepVec{stepPos.x, stepPos.y, stepPos.z};
+      const Domain::Vec3 targetVec{targetPos.x, targetPos.y, targetPos.z};
+      const float        facingYaw = Domain::ComputeHeadingYaw(stepVec, targetVec);
+      ApplyPlayerYawAndCamera(player, facingYaw);
+
+      // Restore collisions & sharply rematerialize player behind the target.
+      SetCollisions(player, false);
+      if (vanished_) {
+        SetFade(player, 1.0f);
+        vanished_ = false;
+      }
+
+      RE::ShakeCamera(0.10f, stepPos, 0.10f);
+
+      if (fovApplied_ > 0.01f) {
+        fovDecaying_     = true;
+        fovDecayStart_   = fovApplied_;
+        fovDecayElapsed_ = 0.0f;
+      }
+
+      // Engage cinematic VATS slow-motion right on arrival behind the enemy (freezes both enemy & GhostTrails streak!).
+      if (config.ambushSlowMo) {
+        StartSlowMo(player, config);
+      }
+
+      // Deliver fast cinematic backstab strike animation from behind (no instant killmove; real Skyrim/Requiem damage!).
+      if (isAmbushWindowOpen && config.ambushBackstabAnim) {
+        ApplyWeaponSpeed(player, config.ambushAnimSpeed);
+        pendingBackstab_  = true;
+        backstabDeadline_ = Clock::now() + std::chrono::duration_cast<Clock::duration>(
+                                             std::chrono::duration<float>(kBackstabTimeoutSec));
+        faceTrackTimer_   = kFaceTrackDurationSec;
+
+        const auto* state     = player->AsActorState();
+        const bool  attacking = state && state->GetAttackState() != RE::ATTACK_STATE_ENUM::kNone;
+        if (attacking && player->NotifyAnimationGraph("attackStop")) {
+          deferredBackstabEvent_ = config.ambushAnimEvent;
+        } else {
+          SendBackstabEvent(player, config.ambushAnimEvent);
+        }
+      } else if (isAmbushWindowOpen) {
+        if (const auto* state = player->AsActorState()) {
+          const auto atkState = state->GetAttackState();
+          if (atkState == RE::ATTACK_STATE_ENUM::kNone || atkState == RE::ATTACK_STATE_ENUM::kFollowThrough) {
+            (void)player->NotifyAnimationGraph("attackStart");
+          }
+        }
+      }
     }
   }
 }  // namespace SITD::Engine

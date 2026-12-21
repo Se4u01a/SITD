@@ -32,7 +32,7 @@ namespace SITD::Engine
       RE::PlayerCharacter*             player,
       const Domain::OpenStealthConfig& config);
 
-    void Tick(float deltaSeconds, RE::PlayerCharacter* player, bool allowWarmup);
+    void Tick(float deltaSeconds, RE::PlayerCharacter* player);
     void Reset();
 
   private:
