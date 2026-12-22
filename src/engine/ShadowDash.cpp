@@ -632,7 +632,13 @@ namespace SITD::Engine
     if (!audio || !sound) {
       return;
     }
-    if (audio->GetSoundHandle(g_shroudEnterSoundHandle, sound)) {
+    // MAGPerkShadowWarriorFire2D (0x0010F720) uses ONAM=SOMStereoRad02100_verb (3D radial output model!),
+    // so it MUST be positioned at the player and follow player's 3D node (identical to ShaderReferenceEffect::Init at 0x55EFD8).
+    if (audio->GetSoundHandle(g_shroudEnterSoundHandle, sound, 0x10u)) {
+      g_shroudEnterSoundHandle.SetPosition(player->GetPosition());
+      if (auto* node = player->Get3D()) {
+        g_shroudEnterSoundHandle.SetObjectToFollow(node);
+      }
       (void)g_shroudEnterSoundHandle.Play();
     }
   }
