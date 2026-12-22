@@ -210,6 +210,7 @@ namespace SITD::Engine
         changed |= api.sliderFloat("High-Level Threshold (k)", &g_uiConfig.highLevelThreshold, -50.0f, 50.0f, "%.0f", 0);
         changed |= api.sliderFloat("High-Level Radius Mult", &g_uiConfig.highLevelRadiusMult, 1.0f, 2.5f, "%.2f", 0);
         changed |= api.sliderFloat("High Alert Radius Mult", &g_uiConfig.highAlertRadiusMult, 1.0f, 2.5f, "%.2f", 0);
+        changed |= api.sliderFloat("Combat Radius Mult", &g_uiConfig.combatRadiusMult, 1.0f, 4.0f, "%.2fx", 0);
         changed |= api.sliderFloat("Hard Max Multiplier", &g_uiConfig.hardMaxMultiplier, 1.0f, 3.0f, "%.2f", 0);
         changed |= api.sliderFloat("Close Activation Ratio", &g_uiConfig.closeActivationRatio, 0.0f, 2.0f, "%.2f", 0);
         changed |= api.sliderFloat("Scan Radius", &g_uiConfig.scanRadius, 500.0f, 6000.0f, "%.0f", 0);

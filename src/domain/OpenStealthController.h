@@ -103,6 +103,7 @@ namespace SITD::Domain
     float         level{1.0f};
     bool          hasLOS{false};
     bool          isHostileOrInCombat{false};
+    bool          isInCombat{false};
   };
 
   struct CrosshairTargetSample
@@ -113,6 +114,7 @@ namespace SITD::Domain
     float         facingYawRad{0.0f};
     float         level{1.0f};
     bool          hasLOS{false};
+    bool          isInCombat{false};
     bool          isValidTarget{false};
   };
 

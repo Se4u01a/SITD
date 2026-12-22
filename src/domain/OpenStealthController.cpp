@@ -250,14 +250,15 @@ namespace SITD::Domain
       if (runCloseCheck && canSeeZone && enemy.hasLOS && config_.highAlertDuration > 0.0f &&
           config_.closeActivationRatio > 0.0f) {
         const auto baseRadii = ComputeVisionDetectionRadius(
-          input.playerSneak, enemy.level, zone, track.highAlertRemaining > 0.0f, config_);
+          input.playerSneak, enemy.level, zone, track.highAlertRemaining > 0.0f, config_, enemy.isInCombat);
         if (baseRadii.effectiveRadius > 0.0f && dist <= (baseRadii.effectiveRadius * config_.closeActivationRatio)) {
           track.highAlertRemaining = std::max(track.highAlertRemaining, config_.highAlertDuration);
         }
       }
 
       const bool isHighAlert = track.highAlertRemaining > 0.0f;
-      const auto radii       = ComputeVisionDetectionRadius(input.playerSneak, enemy.level, zone, isHighAlert, config_);
+      const auto radii =
+        ComputeVisionDetectionRadius(input.playerSneak, enemy.level, zone, isHighAlert, config_, enemy.isInCombat);
 
       if (canSeeZone && radii.effectiveRadius > 0.0f && dist <= radii.effectiveRadius && enemy.hasLOS) {
         track.coneYawRad = ComputeHeadingYaw(enemy.position, input.playerPosition);
@@ -291,6 +292,7 @@ namespace SITD::Domain
         .isHighAlert         = isHighAlert,
         .isHighLevel         = radii.isHighLevel,
         .isHostileOrInCombat = enemy.isHostileOrInCombat,
+        .isInCombat          = enemy.isInCombat,
         .isBehindEnemy       = isBehind,
       });
     }
@@ -322,7 +324,8 @@ namespace SITD::Domain
                                input.crosshairTarget.level,
                                false,
                                IsEnemyHighAlert(input.crosshairTarget.actorFormId),
-                               config_)
+                               config_,
+                               input.crosshairTarget.isInCombat)
                                .visualRadius;
       }
 
@@ -408,7 +411,8 @@ namespace SITD::Domain
                                  intent.crosshairTarget.level,
                                  false,
                                  IsEnemyHighAlert(intent.crosshairTarget.actorFormId),
-                                 config_)
+                                 config_,
+                                 intent.crosshairTarget.isInCombat)
                                  .visualRadius;
         }
 

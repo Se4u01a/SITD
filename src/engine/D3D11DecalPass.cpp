@@ -155,7 +155,7 @@ float4 PSMain(VSOut input) : SV_Target
                     float3 delta    = relPos - enemyRel;
 
                     float r = length(delta.xy);
-                    if (r > radius + 24.0 || abs(delta.z) > 200.0) {
+                    if (r > radius + 24.0 || abs(delta.z) > max(200.0, radius * 0.45)) {
                         continue;
                     }
 

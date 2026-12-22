@@ -71,6 +71,7 @@ namespace
     EXPECT(NearlyEqual(defaults.peripheralAngleDeg, 30.0f));
     EXPECT(NearlyEqual(defaults.peripheralRadiusMult, 1.0f));
     EXPECT(NearlyEqual(defaults.highLevelThreshold, 0.0f));
+    EXPECT(NearlyEqual(defaults.combatRadiusMult, 2.0f));
     EXPECT(NearlyEqual(defaults.peripheralSpeedMult, 0.45f));
     EXPECT(NearlyEqual(defaults.backSpeedMult, 0.50f));
     EXPECT(NearlyEqual(defaults.maxProximityMult, 1.60f));
@@ -149,6 +150,7 @@ BackRadiusMult=0.65
 HighLevelThreshold=-5.0
 HighLevelRadiusMult=1.40
 HighAlertRadiusMult=1.35
+CombatRadiusMult=2.50
 HardMaxMultiplier=1.60
 CloseActivationRatio=0.9
 ScanRadius=3000.0
@@ -261,6 +263,7 @@ LogLevel=debug
     EXPECT(NearlyEqual(cfg.highLevelThreshold, -5.0f));
     EXPECT(NearlyEqual(cfg.highLevelRadiusMult, 1.40f));
     EXPECT(NearlyEqual(cfg.highAlertRadiusMult, 1.35f));
+    EXPECT(NearlyEqual(cfg.combatRadiusMult, 2.50f));
     EXPECT(NearlyEqual(cfg.hardMaxMultiplier, 1.60f));
     EXPECT(NearlyEqual(cfg.closeActivationRatio, 0.9f));
     EXPECT(NearlyEqual(cfg.scanRadius, 3000.0f));
@@ -351,6 +354,7 @@ MaxRadius=200
 MainVisionAngleDeg=500
 PeripheralAngleDeg=-10
 PeripheralRadiusMult=0.05
+CombatRadiusMult=0.2
 HighLevelThreshold=-999
 [AlertCone]
 PeripheralSpeedMult=2.5
@@ -375,6 +379,7 @@ LogLevel=nonsense
     EXPECT(NearlyEqual(cfg.mainVisionAngleDeg, 180.0f));
     EXPECT(NearlyEqual(cfg.peripheralAngleDeg, 0.0f));
     EXPECT(NearlyEqual(cfg.peripheralRadiusMult, 0.30f));
+    EXPECT(NearlyEqual(cfg.combatRadiusMult, 1.0f));
     EXPECT(NearlyEqual(cfg.highLevelThreshold, -50.0f));
     EXPECT(NearlyEqual(cfg.peripheralSpeedMult, 1.0f));
     EXPECT(NearlyEqual(cfg.maxProximityMult, 1.0f));
@@ -990,6 +995,9 @@ LogLevel=nonsense
     EXPECT(NearlyEqual(ComputeMaxCrosshairQueryDistance(cfg), 550.0f));
 
     cfg.shadowDashCircleRatio = 1.20f;
+    cfg.combatRadiusMult      = 2.0f;
+    EXPECT(NearlyEqual(ComputeMaxCrosshairQueryDistance(cfg), 700.0f * 1.50f * 2.0f * 1.20f));
+    cfg.combatRadiusMult = 1.0f;
     EXPECT(NearlyEqual(ComputeMaxCrosshairQueryDistance(cfg), 700.0f * 1.50f * 1.20f));
 
     cfg.shadowDashMaxDistance = 1400.0f;
@@ -1226,6 +1234,44 @@ LogLevel=nonsense
     input.deltaSeconds = 1.0f;
     ctrl.Tick(input, cmds);
     EXPECT(NearlyEqual(ctrl.GetEnemyConeProgress(501u), 0.0f));
+
+    // 6. CombatRadiusMult doubles detection radius ONLY when enemy is actively in combat (not hostile patrol).
+    cfg.combatRadiusMult     = 2.0f;
+    cfg.closeActivationRatio = 0.0f;
+    const auto rCalm         = ComputeVisionDetectionRadius(15.0f, 10.0f, VisionZone::Main, false, cfg, /*isInCombat=*/false);
+    const auto rCombatMain   = ComputeVisionDetectionRadius(15.0f, 10.0f, VisionZone::Main, false, cfg, /*isInCombat=*/true);
+    const auto rCombatPeriph = ComputeVisionDetectionRadius(15.0f, 10.0f, VisionZone::Peripheral, false, cfg, /*isInCombat=*/true);
+    const auto rCombatOut    = ComputeVisionDetectionRadius(15.0f, 10.0f, VisionZone::Outside, false, cfg, /*isInCombat=*/true);
+    EXPECT(NearlyEqual(rCombatMain.visualRadius, rCalm.visualRadius * 2.0f));
+    EXPECT(NearlyEqual(rCombatMain.effectiveRadius, rCalm.effectiveRadius * 2.0f));
+    EXPECT(NearlyEqual(rCombatPeriph.effectiveRadius, rCombatMain.visualRadius));
+    EXPECT(NearlyEqual(rCombatOut.effectiveRadius, 0.0f));  // Blind spot behind remains 0 even in combat!
+
+    // MaxRadius=700 base doubles to 1400 in combat (not clamped at 1050).
+    const auto rMaxCalm   = ComputeVisionDetectionRadius(0.0f, 100.0f, VisionZone::Main, false, cfg, false);
+    const auto rMaxCombat = ComputeVisionDetectionRadius(0.0f, 100.0f, VisionZone::Main, false, cfg, true);
+    EXPECT(NearlyEqual(rMaxCalm.visualRadius, 700.0f * cfg.highLevelRadiusMult));
+    EXPECT(NearlyEqual(rMaxCombat.visualRadius, rMaxCalm.visualRadius * 2.0f));
+
+    // Controller Tick: at 1.8x calm radius, hostile patrol (isInCombat=false) misses, active combat enemy detects.
+    const float testDist = rCalm.effectiveRadius * 1.8f;
+    std::vector<EnemySample> hostilePatrol{
+      EnemySample{601u, 0u, origin, 0.0f, 10.0f, true, true, /*isInCombat=*/false},
+    };
+    ctrl.SetConfig(cfg);
+    cmds.clear();
+    ctrl.Reset(cmds);
+    cmds.clear();
+    EXPECT(ctrl.ToggleHotkey(cmds) == StartResult::Accepted);
+    input.playerPosition = posAtDeg(0.0f, testDist);
+    input.deltaSeconds   = 0.25f;
+    input.enemies        = hostilePatrol;
+    ctrl.Tick(input, cmds);
+    EXPECT(NearlyEqual(ctrl.GetEnemyConeProgress(601u), 0.0f));
+
+    hostilePatrol[0].isInCombat = true;
+    ctrl.Tick(input, cmds);
+    EXPECT(ctrl.GetEnemyConeProgress(601u) > 0.0f);
   }
 }  // namespace
 

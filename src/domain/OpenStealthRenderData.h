@@ -28,6 +28,7 @@ namespace SITD::Domain
     bool  isHighAlert{false};
     bool  isHighLevel{false};
     bool  isHostileOrInCombat{false};
+    bool  isInCombat{false};
     bool  isBehindEnemy{false};
   };
 

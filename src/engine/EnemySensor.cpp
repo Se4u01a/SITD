@@ -149,7 +149,8 @@ namespace SITD::Engine
       }
       hasLOS = cacheIt->second.hasLOS;
 
-      const bool isHostileOrInCombat = actor->IsInCombat() || actor->IsHostileToActor(player);
+      const bool isInCombat          = actor->IsInCombat();
+      const bool isHostileOrInCombat = isInCombat || actor->IsHostileToActor(player);
 
       outSamples.push_back(Domain::EnemySample{
         .actorFormId         = formId,
@@ -159,6 +160,7 @@ namespace SITD::Engine
         .level               = static_cast<float>(actor->GetLevel()),
         .hasLOS              = hasLOS,
         .isHostileOrInCombat = isHostileOrInCombat,
+        .isInCombat          = isInCombat,
       });
     }
 
@@ -189,6 +191,7 @@ namespace SITD::Engine
       result.facingYawRad  = GetActorFacingYaw(candidate);
       result.level         = static_cast<float>(candidate->GetLevel());
       result.hasLOS        = hasPrecomputedLOS ? knownLOS : (world ? HasGeometricLOS(world, player, candidate) : true);
+      result.isInCombat    = candidate->IsInCombat();
       result.isValidTarget = (result.actorFormId != 0u);
       return result.isValidTarget;
     };

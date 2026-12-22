@@ -96,7 +96,8 @@ namespace SITD::Domain
     float                    enemyLevel,
     bool                     isBehindEnemy,
     bool                     isHighAlert,
-    const OpenStealthConfig& cfg) noexcept
+    const OpenStealthConfig& cfg,
+    bool                     isInCombat) noexcept
   {
     const float safeSneak = std::isfinite(playerSneak) ? std::max(0.0f, playerSneak) : 0.0f;
     const float safeLevel = std::isfinite(enemyLevel) ? std::max(0.0f, enemyLevel) : 0.0f;
@@ -107,9 +108,10 @@ namespace SITD::Domain
     const bool  isHighLevel = IsHighLevelEnemy(safeLevel, safeSneak, cfg);
     const float mHighLevel  = isHighLevel ? cfg.highLevelRadiusMult : 1.0f;
     const float mAlert      = isHighAlert ? cfg.highAlertRadiusMult : 1.0f;
-    const float hardMax     = cfg.maxRadius * cfg.hardMaxMultiplier;
+    const float mCombat     = isInCombat ? cfg.combatRadiusMult : 1.0f;
+    const float hardMax     = cfg.maxRadius * cfg.hardMaxMultiplier * mCombat;
 
-    const float visualRadius    = std::clamp(clampedRadius * mHighLevel * mAlert, cfg.minRadius, hardMax);
+    const float visualRadius    = std::clamp(clampedRadius * mHighLevel * mAlert * mCombat, cfg.minRadius, hardMax);
     const float mFacing         = isBehindEnemy ? cfg.backRadiusMult : 1.0f;
     const float effectiveRadius = std::clamp(visualRadius * mFacing, cfg.minRadius, hardMax);
 
@@ -125,10 +127,12 @@ namespace SITD::Domain
     float                    enemyLevel,
     VisionZone               zone,
     bool                     isHighAlert,
-    const OpenStealthConfig& cfg) noexcept
+    const OpenStealthConfig& cfg,
+    bool                     isInCombat) noexcept
   {
-    auto        result  = ComputeDetectionRadius(playerSneak, enemyLevel, false, isHighAlert, cfg);
-    const float hardMax = cfg.maxRadius * cfg.hardMaxMultiplier;
+    auto        result  = ComputeDetectionRadius(playerSneak, enemyLevel, false, isHighAlert, cfg, isInCombat);
+    const float mCombat = isInCombat ? cfg.combatRadiusMult : 1.0f;
+    const float hardMax = cfg.maxRadius * cfg.hardMaxMultiplier * mCombat;
 
     switch (zone) {
       case VisionZone::Main:
@@ -202,8 +206,10 @@ namespace SITD::Domain
 
   float ComputeMaxCrosshairQueryDistance(const OpenStealthConfig& cfg) noexcept
   {
-    const float maxCircleDash =
-      (cfg.shadowDashCircleRatio > 0.0f) ? (cfg.maxRadius * cfg.hardMaxMultiplier * cfg.shadowDashCircleRatio) : 0.0f;
+    const float mCombat       = std::max(1.0f, cfg.combatRadiusMult);
+    const float maxCircleDash = (cfg.shadowDashCircleRatio > 0.0f)
+                                  ? (cfg.maxRadius * cfg.hardMaxMultiplier * mCombat * cfg.shadowDashCircleRatio)
+                                  : 0.0f;
     return std::max(cfg.shadowDashMaxDistance, maxCircleDash);
   }
 

@@ -60,9 +60,11 @@ $$\text{clampedRadius} = \text{clamp}(\text{rawRadius},\ \text{MinRadius},\ \tex
 $$\text{isHighLevel} = \big(\text{EnemyLevel} \ge \text{PlayerSneak} + \text{HighLevelThreshold}\big)$$
 $$M_{\text{highLevel}} = \text{isHighLevel}\ ?\ \text{HighLevelRadiusMult}\ :\ 1.0$$
 $$M_{\text{alert}} = \text{isHighAlert}\ ?\ \text{HighAlertRadiusMult}\ :\ 1.0$$
+$$M_{\text{combat}} = \text{isInCombat}\ ?\ \text{CombatRadiusMult}\ :\ 1.0$$
 
 - **Визуальный (передний) радиус круга:**
-  $$\text{visualRadius} = \text{clamp}\big(\text{clampedRadius} \cdot M_{\text{highLevel}} \cdot M_{\text{alert}},\ \text{MinRadius},\ \text{MaxRadius} \cdot \text{HardMaxMultiplier}\big)$$
+  $$\text{visualRadius} = \text{clamp}\big(\text{clampedRadius} \cdot M_{\text{highLevel}} \cdot M_{\text{alert}} \cdot M_{\text{combat}},\ \text{MinRadius},\ \text{MaxRadius} \cdot \text{HardMaxMultiplier} \cdot M_{\text{combat}}\big)$$
+  где `CombatRadiusMult = 2.0` по умолчанию (действует только при фактическом бое `actor->IsInCombat()`, не для спокойного враждебного патруля).
 - **Эффективный логический радиус обнаружения (по зоне видимости `VisionZone`):**
   - При `VisionConeOnly = 1` (по умолчанию):
     - **Основная зона (`Main`):** $|\Delta\theta| \le \text{MainVisionAngleDeg} / 2$ (дефолт `±45°`, ширина `90°`) → `effectiveRadius = visualRadius`;
@@ -122,7 +124,7 @@ $$M_{\text{alert}} = \text{isHighAlert}\ ?\ \text{HighAlertRadiusMult}\ :\ 1.0$$
 - `[Timings]`: `Duration`, `Cooldown`, `PauseCooldownWhileActive`, `ResetCooldownOnKill`, `AmbushWindow`, `HighAlertDuration`
 - `[Shroud]`: `SpeedBonus`, `PlayerStealthAlpha`, `ShadowEffectShader`, `ShroudEnterSound`, `ShroudAmbientVolume`, `RequireDaggerToEnter`, `BreakOnEquipNonDagger`, `BreakOnSprint`, `BreakOnSpellCast`, `BreakOnNonDaggerAttack`, `BreakOnActivate`, `BreakOnDamageTaken`
 - `[Phantom]`: `EnableEntryPhantom`, `EntryPhantomDuration`, `UseGhostTrailsDefault`, `PhantomColorRGBA`, `PhantomIntensity`, `PhantomRimPower`, `EnableDashGhosts`, `DashGhostCount`, `DashGhostInterval`, `DashGhostLifetime`, `DashGhostColorRGBA`, `DashGhostIntensity`, `DashGhostRimPower`
-- `[DetectionCircle]`: `MinRadius`, `MaxRadius`, `BaseRadius`, `SneakWeight`, `LevelWeight`, `VisionConeOnly`, `MainVisionAngleDeg`, `PeripheralAngleDeg`, `PeripheralRadiusMult`, `BackRadiusMult`, `HighLevelThreshold`, `HighLevelRadiusMult`, `HighAlertRadiusMult`, `HardMaxMultiplier`, `CloseActivationRatio`, `ScanRadius`
+- `[DetectionCircle]`: `MinRadius`, `MaxRadius`, `BaseRadius`, `SneakWeight`, `LevelWeight`, `VisionConeOnly`, `MainVisionAngleDeg`, `PeripheralAngleDeg`, `PeripheralRadiusMult`, `BackRadiusMult`, `HighLevelThreshold`, `HighLevelRadiusMult`, `HighAlertRadiusMult`, `CombatRadiusMult`, `HardMaxMultiplier`, `CloseActivationRatio`, `ScanRadius`
 - `[AlertCone]`: `ConeHalfAngleDeg`, `BaseFillSpeed`, `DecaySpeed`, `HighAlertSpeedMult`, `PeripheralSpeedMult`, `BackSpeedMult`, `SneakSlowdownFactor`, `MaxProximityMult`
 - `[Ambush]`: `ApplySneakAttack`, `RequireDagger`, `EnableShadowDash`, `ShadowBlink`, `ShadowBlinkDelay`, `AmbushPairedBackstab`, `AmbushPairedSpeed`, `ShadowDashMaxDistance`, `ShadowDashCircleRatio`, `ShadowDashStopOffset`, `ShadowDashSpeed`, `ShadowDashDissolveAlpha`, `ShadowDashFovBoost`, `ShadowDashSound`, `AmbushHitSound`, `AmbushMuteAmbient`, `AmbushMuteKillMoveSound`, `AmbushSlowMo`, `AmbushSlowWorld`, `AmbushSlowPlayer`, `AmbushSlowHold`, `AmbushSlowEaseOut`, `AmbushBackstabAnim`, `AmbushAnimSpeed`, `AmbushAnimEvent`, `AmbushDamageMult`, `AmbushHitstop`, `AmbushSlashVfx`, `ShadowDashBehindTarget`, `AmbushSpell`, `AmbushBackstabStagger`, `AmbushStaggerMagnitude`, `AmbushStaggerBypassImmunity`
 - `[ShadowMark]`: `EnableTurnSlowMark`, `MarkOnlyFromBehind`, `MarkDuration`, `MarkTurnSpeedMult`, `MarkMaxTurnDegPerSec`, `EnableMarkVisual`
@@ -144,6 +146,7 @@ $$M_{\text{alert}} = \text{isHighAlert}\ ?\ \text{HighAlertRadiusMult}\ :\ 1.0$$
    - *Given* `MinRadius = 180`, `MaxRadius = 700`, `BaseRadius = 420`, `SneakWeight = 3.0`, `LevelWeight = 6.0`, `HighLevelThreshold = 0.0`, `HighLevelRadiusMult = 1.25`, `VisionConeOnly = 1`, `MainVisionAngleDeg = 90.0`, `PeripheralAngleDeg = 30.0`, `PeripheralSpeedMult = 0.45`.
    - *When* `Sneak = 100`, `EnemyLevel = 1` → `visualRadius = 180`, в `Main` (`±45°`) `effectiveRadius = 180`.
    - *When* `Sneak = 30`, `EnemyLevel = 35` (`35 >= 30 + 0`) → применяется `HighLevelRadiusMult = 1.25`.
+   - *When* враг находится в бою (`IsInCombat = true`, `CombatRadiusMult = 2.0`) → `visualRadius` и `effectiveRadius` в `Main`/`Peripheral` удваиваются (в том числе от `MaxRadius = 700` до `1400`), а слепая зона сзади остаётся `0`.
    - *When* игрок стоит сзади врага (`|Δθ| > 75°`) → `effectiveRadius = 0`, конус не растёт, `HighAlert` при близкой активации не срабатывает.
    - *When* игрок стоит в периферийном крыле (`45° < |Δθ| <= 75°`) → конус растёт в `PeripheralSpeedMult = 0.45` раза медленнее, чем в основном секторе `±45°`.
 3. **Спринт не ломает режим, каст и не-кинжал сбрасывают:**

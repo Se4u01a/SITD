@@ -129,6 +129,7 @@ namespace SITD::Domain
     config.highLevelThreshold   = ClampFinite(config.highLevelThreshold, -50.0f, 100.0f, 0.0f);
     config.highLevelRadiusMult  = ClampFinite(config.highLevelRadiusMult, 1.0f, 2.5f, 1.25f);
     config.highAlertRadiusMult  = ClampFinite(config.highAlertRadiusMult, 1.0f, 2.5f, 1.30f);
+    config.combatRadiusMult     = ClampFinite(config.combatRadiusMult, 1.0f, 4.0f, 2.0f);
     config.hardMaxMultiplier    = ClampFinite(config.hardMaxMultiplier, 1.0f, 3.0f, 1.50f);
     config.closeActivationRatio = ClampFinite(config.closeActivationRatio, 0.0f, 2.0f, 0.60f);
     config.scanRadius           = ClampFinite(config.scanRadius, 500.0f, 6000.0f, 2600.0f);
@@ -272,6 +273,7 @@ namespace SITD::Domain
         else if (key == "highlevelthreshold") cfg.highLevelThreshold = ParseFloat(val, cfg.highLevelThreshold);
         else if (key == "highlevelradiusmult") cfg.highLevelRadiusMult = ParseFloat(val, cfg.highLevelRadiusMult);
         else if (key == "highalertradiusmult") cfg.highAlertRadiusMult = ParseFloat(val, cfg.highAlertRadiusMult);
+        else if (key == "combatradiusmult") cfg.combatRadiusMult = ParseFloat(val, cfg.combatRadiusMult);
         else if (key == "hardmaxmultiplier") cfg.hardMaxMultiplier = ParseFloat(val, cfg.hardMaxMultiplier);
         else if (key == "closeactivationratio") cfg.closeActivationRatio = ParseFloat(val, cfg.closeActivationRatio);
         else if (key == "scanradius") cfg.scanRadius = ParseFloat(val, cfg.scanRadius);

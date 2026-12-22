@@ -49,14 +49,16 @@ namespace SITD::Domain
     float                    enemyLevel,
     bool                     isBehindEnemy,
     bool                     isHighAlert,
-    const OpenStealthConfig& cfg) noexcept;
+    const OpenStealthConfig& cfg,
+    bool                     isInCombat = false) noexcept;
 
   [[nodiscard]] DetectionRadiusResult ComputeVisionDetectionRadius(
     float                    playerSneak,
     float                    enemyLevel,
     VisionZone               zone,
     bool                     isHighAlert,
-    const OpenStealthConfig& cfg) noexcept;
+    const OpenStealthConfig& cfg,
+    bool                     isInCombat = false) noexcept;
 
   [[nodiscard]] float ComputeConeFillRate(
     float                    playerSneak,

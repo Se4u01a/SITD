@@ -62,6 +62,7 @@ namespace SITD::Domain
     float highLevelThreshold{0.0f};
     float highLevelRadiusMult{1.25f};
     float highAlertRadiusMult{1.30f};
+    float combatRadiusMult{2.0f};
     float hardMaxMultiplier{1.50f};
     float closeActivationRatio{0.60f};
     float scanRadius{2600.0f};
