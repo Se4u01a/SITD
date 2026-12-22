@@ -114,11 +114,17 @@
 ### 5.1. Заморозка `IVSITD_1` и Papyrus (`ShadowsInTheDarkness.psc/.pex`)
 - **Статус:** `DONE`
 - **Зависимости:** `3.1`, `4.1`
-- **Цель:** открыть стабильный API для перков и сторонних модов (без ESP/ESL в v0.1).
+- **Цель:** открыть стабильный API для перков и сторонних модов.
 - **Изменения:**
   - финализация `include/ShadowsInTheDarknessAPI.h` (`IVSITD_1`);
   - `scripts/Source/ShadowsInTheDarkness.psc` + компиляция `scripts/ShadowsInTheDarkness.pex` + проверка `papyrus_sync` в `VerifyInvariants.py`.
 - **Критерии приёмки:** `ShadowsInTheDarkness.SDKCheck` собирается без CommonLibSSE, `VerifyInvariants.py` подтверждает синхронность Papyrus и чистоту ABI.
+
+### 5.2. Внутренний Flash Apparation VFX ESL, декомпозиция `src/engine/` и исправления ревью
+- **Статус:** `DONE`
+- **Зависимости:** `5.1`
+- **Цель:** сделать `Shadow Blink` полностью автономным (вшитый `ShadowsInTheDarkness.esl` на 3 записи VFX + `ApparitionArtSummonFXB.nif` + `ShadowBlink*.wav`), разбить переросший `ShadowDash.cpp` на `StealthForms` / `HavokRayQueries` / `StealthAudio` / `BlinkVfx`, устранить найденные при ревью проблемы безопасности/поддерживаемости и повысить надёжность парного бэкстаба `pa_1HMKillMoveBackStab`.
+- **Критерии приёмки:** `.\tools\Dev.ps1 check` (`5/5` инвариантов, `/W4 /WX`, unit-тесты) и `.\tools\Dev.ps1 deploy` зелёные; `*ShadowsInTheDarkness.esl` включён в профиле `SBORKA`, а `Wizarding Traversal Magic` остаётся отключённым.
 
 ---
 
@@ -126,7 +132,7 @@
 
 ### 6.1. Прогон ручной матрицы `OS-01..OS-09`
 - **Статус:** `TODO`
-- **Зависимости:** `5.1`
+- **Зависимости:** `5.2`
 - **Цель:** подтвердить работу всей механики в реальной игре (`Skyrim SE 1.5.97`, MO2 `SBORKA`, **`SOF9` отключён**, `Requiem`, `Community Shaders`, `Precision`, `SKSE Menu Framework`) и зафиксировать первый прототип тегом.
 - **Критерии приёмки:** пройдены все кейсы `OS-01..OS-09` из `docs/TESTING.md`, 0 крашей и 0 ошибок в `ShadowsInTheDarkness.log`.
 

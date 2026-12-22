@@ -38,10 +38,11 @@ $pluginsDir = Join-Path $stageRoot "SKSE\Plugins"
 $scriptsDir = Join-Path $stageRoot "Scripts"
 $sourceDir  = Join-Path $scriptsDir "Source"
 $soundDir   = Join-Path $stageRoot "Sound\fx\ShadowsInTheDarkness"
+$meshDir    = Join-Path $stageRoot "Meshes\ShadowsInTheDarkness"
 $sdkDir     = Join-Path $stageRoot "SDK\include"
 $docsDir    = Join-Path $stageRoot "Docs"
 
-foreach ($dir in @($stageRoot, $pluginsDir, $scriptsDir, $sourceDir, $soundDir, $sdkDir, $docsDir)) {
+foreach ($dir in @($stageRoot, $pluginsDir, $scriptsDir, $sourceDir, $soundDir, $meshDir, $sdkDir, $docsDir)) {
     [System.IO.Directory]::CreateDirectory($dir) | Out-Null
 }
 
@@ -62,6 +63,16 @@ $soundSource = Join-Path $repoRoot "sound\fx\ShadowsInTheDarkness"
 if (Test-Path -LiteralPath $soundSource) {
     Get-ChildItem -LiteralPath $soundSource -Filter "*.wav" -File | ForEach-Object {
         Copy-Item -LiteralPath $_.FullName -Destination (Join-Path $soundDir $_.Name) -Force
+    }
+}
+$eslSource = Join-Path $repoRoot "ShadowsInTheDarkness.esl"
+if (Test-Path -LiteralPath $eslSource) {
+    Copy-Item -LiteralPath $eslSource -Destination (Join-Path $stageRoot "ShadowsInTheDarkness.esl") -Force
+}
+$meshSource = Join-Path $repoRoot "meshes\ShadowsInTheDarkness"
+if (Test-Path -LiteralPath $meshSource) {
+    Get-ChildItem -LiteralPath $meshSource -Filter "*.nif" -File | ForEach-Object {
+        Copy-Item -LiteralPath $_.FullName -Destination (Join-Path $meshDir $_.Name) -Force
     }
 }
 Copy-Item -LiteralPath (Join-Path $repoRoot "include\ShadowsInTheDarknessAPI.h") -Destination (Join-Path $sdkDir "ShadowsInTheDarknessAPI.h") -Force

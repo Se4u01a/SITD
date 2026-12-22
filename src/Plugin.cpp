@@ -1,6 +1,7 @@
 #include "PCH.h"
 
 #include "ShadowsInTheDarknessAPI.h"
+#include "domain/DetectionFormula.h"
 #include "domain/DetectionSnapshot.h"
 #include "domain/OpenStealthConfig.h"
 #include "domain/OpenStealthController.h"
@@ -16,6 +17,8 @@
 #include "engine/PhantomVisualAdapter.h"
 #include "engine/PlayerVisualController.h"
 #include "engine/ShadowDash.h"
+#include "engine/StealthAudio.h"
+#include "engine/StealthForms.h"
 
 #include <spdlog/sinks/basic_file_sink.h>
 
@@ -23,9 +26,12 @@ namespace
 {
   using namespace SITD;
 
-  constexpr std::uint32_t kSerUniqueId      = 0x53495444;  // 'SITD'
-  constexpr std::uint32_t kSerSpeedRecord   = 0x53504442;  // 'SPDB'
-  constexpr std::uint32_t kSerRecordVersion = 1;
+  constexpr std::uint32_t kSerUniqueId       = 0x53495444;  // 'SITD'
+  constexpr std::uint32_t kSerSpeedRecord    = 0x53504442;  // 'SPDB'
+  constexpr std::uint32_t kSerWeaponSpdRec   = 0x57535044;  // 'WSPD'
+  constexpr std::uint32_t kSerFovDeltaRecord = 0x464F5644;  // 'FOVD'
+  constexpr std::uint32_t kSerShadowShaderRc = 0x53484457;  // 'SHDW'
+  constexpr std::uint32_t kSerRecordVersion  = 1;
 
   struct RegisteredAmbushHandler
   {
@@ -42,6 +48,7 @@ namespace
     Domain::AnchorPose                         activeAnchor{};
     Engine::EnemySensor                           sensor{};
     Engine::PhantomVisualAdapter                  phantom{};
+    Engine::StealthAudio                          audio{};
     Engine::ShadowDash                            dash{};
     std::unique_ptr<Engine::IOpenStealthRenderer> renderer{};
     std::vector<Domain::EnemySample>           scratchSamples{};
@@ -49,6 +56,9 @@ namespace
     std::uint64_t                              nextSessionId{1};
     bool                                       hooksInstalled{false};
     bool                                       dataLoaded{false};
+    bool                                       pendingSnapshotClear{false};
+    bool                                       pendingShaderCleanup{false};
+    std::uint32_t                              pendingShaderCleanupId{0};
 
     std::atomic<bool>          isActive{false};
     std::atomic<float>         remainingDuration{0.0f};
@@ -62,7 +72,8 @@ namespace
     std::vector<RegisteredAmbushHandler> ambushHandlers;
   };
 
-  std::unique_ptr<RuntimeState> g_runtime;
+  // Intentionally leaked heap allocation so DLL_PROCESS_DETACH never executes cross-DLL SMF/D3D11/NiPointer destructors.
+  RuntimeState* g_runtime{nullptr};
 
   spdlog::level::level_enum ParseLogLevel(std::string_view lvl) noexcept
   {
@@ -137,8 +148,9 @@ namespace
     for (const auto& cmd : commands) {
       switch (cmd.type) {
         case Domain::CommandType::EnableStealth: {
-          const auto sessionId    = g_runtime->nextSessionId++;
-          g_runtime->activeAnchor = Engine::DetectionOverrides::CaptureAnchorPose(player);
+          g_runtime->pendingSnapshotClear = false;
+          const auto sessionId            = g_runtime->nextSessionId++;
+          g_runtime->activeAnchor         = Engine::DetectionOverrides::CaptureAnchorPose(player);
           Domain::DetectionStateView view{};
           view.stealthActive = true;
           view.sessionId     = sessionId;
@@ -153,7 +165,7 @@ namespace
           }
 
           const float shaderDuration = cmd.isUnlimited ? -1.0f : cmd.durationSeconds;
-          Engine::ShadowDash::PlayShroudEnterSound(player, g_runtime->config);
+          g_runtime->audio.PlayShroudEnterSound(player, g_runtime->config);
           visuals.ApplyStealthVisuals(player, cmd.playerStealthAlpha, cmd.shadowEffectShader, shaderDuration);
           visuals.ApplySpeedBonus(player, cmd.speedBonus);
           logger::info(
@@ -166,19 +178,27 @@ namespace
         }
         case Domain::CommandType::RevealToEnemy: {
           // Clear detection suppression BEFORE revealing so StartCombat / DoDetect immediately sees the player.
+          g_runtime->pendingSnapshotClear = false;
           g_runtime->snapshot.Clear();
           Engine::DetectionReveal::RevealPlayerToEnemy(player, cmd);
           break;
         }
         case Domain::CommandType::DisableStealth: {
-          g_runtime->snapshot.Clear();
+          // Keep DetectionSnapshot suppression alive across ShadowBlinkDelay/transit so enemies don't spot or
+          // stagger the player and drain STB Stealth Points before teleport arrival!
+          if (cmd.breakReason == Domain::BreakReason::DaggerAttack && g_runtime->dash.IsInPreStrikeTransit()) {
+            g_runtime->pendingSnapshotClear = true;
+          } else {
+            g_runtime->pendingSnapshotClear = false;
+            g_runtime->snapshot.Clear();
+          }
           visuals.RestoreVisuals(player);
           visuals.RemoveSpeedBonus(player);
           logger::info("Shroud of Shadow ended (reason={})", BreakReasonName(cmd.breakReason));
           break;
         }
         case Domain::CommandType::ExecuteShadowDash: {
-          (void)g_runtime->dash.Start(player, cmd, g_runtime->config, &g_runtime->phantom);
+          (void)g_runtime->dash.Start(player, cmd, g_runtime->config, &g_runtime->phantom, &g_runtime->audio);
           break;
         }
       }
@@ -192,10 +212,11 @@ namespace
     if (!g_runtime) return;
     std::vector<Domain::Command> cmds;
     g_runtime->controller.Reset(cmds);
+    g_runtime->pendingSnapshotClear = false;
     g_runtime->snapshot.Clear();
     g_runtime->sensor.Reset();
     g_runtime->phantom.Reset();
-    g_runtime->dash.Reset(player);
+    g_runtime->dash.Reset(player, &g_runtime->audio);
     if (g_runtime->renderer) {
       g_runtime->renderer->Reset();
     }
@@ -223,8 +244,18 @@ namespace
       dt,
       g_runtime->config,
       &g_runtime->phantom,
-      g_runtime->controller.IsAmbushWindowOpen(),
-      g_runtime->controller.IsActive());
+      &g_runtime->audio,
+      g_runtime->controller.IsAmbushWindowOpen());
+    if (g_runtime->pendingSnapshotClear && !g_runtime->dash.IsInPreStrikeTransit()) {
+      g_runtime->pendingSnapshotClear = false;
+      g_runtime->snapshot.Clear();
+    }
+    g_runtime->audio.UpdateDucking(
+      dt,
+      g_runtime->config,
+      g_runtime->controller.IsActive(),
+      g_runtime->dash.IsInPreStrikeTransit() || g_runtime->dash.IsPairedOrPendingStrike(),
+      g_runtime->dash.IsPairedOrPendingStrike());
 
     Domain::CrosshairTargetSample liveCrosshair{};
     if (g_runtime->controller.IsActive()) {
@@ -232,11 +263,7 @@ namespace
         player, g_runtime->activeAnchor, g_runtime->config.scanRadius);
       g_runtime->sensor.Scan(player, dt, g_runtime->config.scanRadius, g_runtime->scratchSamples);
       if (g_runtime->config.enableShadowDash && g_runtime->config.enableAmbushMark) {
-        const float maxCircleDash =
-          (g_runtime->config.shadowDashCircleRatio > 0.0f)
-            ? (g_runtime->config.maxRadius * g_runtime->config.hardMaxMultiplier * g_runtime->config.shadowDashCircleRatio)
-            : 0.0f;
-        const float queryMaxDist = std::max(g_runtime->config.shadowDashMaxDistance, maxCircleDash);
+        const float queryMaxDist = Domain::ComputeMaxCrosshairQueryDistance(g_runtime->config);
         liveCrosshair            = Engine::EnemySensor::QueryCrosshairTarget(player, queryMaxDist);
       }
     } else {
@@ -285,6 +312,10 @@ namespace
     {
       if (!g_runtime || !g_runtime->dataLoaded || !g_runtime->hooksInstalled) {
         return SITDAPI::ActivateResult::NotReady;
+      }
+      if (g_runtime->isActive.load(std::memory_order_acquire)) {
+        // IVSITD_1 ActivateResult is ABI-frozen (no AlreadyActive enumerator in V1); treat as idempotent no-op.
+        return SITDAPI::ActivateResult::Accepted;
       }
 
       const SITDAPI::OpenStealthOptions opts = options ? *options : SITDAPI::OpenStealthOptions{};
@@ -444,27 +475,63 @@ namespace
   void OnSave(SKSE::SerializationInterface* a_intfc)
   {
     if (!a_intfc) return;
-    if (g_runtime) {
-      g_runtime->dash.RestoreWeaponSpeed(RE::PlayerCharacter::GetSingleton());
-    }
-    const float activeSpeed = Engine::GetPlayerVisualController().AppliedSpeedBonus();
+    // Never mutate live game objects inside OnSave (.ess is already serialized before SKSE cosave runs).
+    // Record any active temporary modifiers so OnLoad/kPostLoadGame cleanly reverses them on reload.
+    const auto& visuals     = Engine::GetPlayerVisualController();
+    const float activeSpeed = visuals.AppliedSpeedBonus();
     if (activeSpeed > 0.0f && a_intfc->OpenRecord(kSerSpeedRecord, kSerRecordVersion)) {
       a_intfc->WriteRecordData(activeSpeed);
+    }
+    if (g_runtime) {
+      const float weapSpdDelta = g_runtime->dash.AppliedWeaponSpeedDelta();
+      if (std::fabs(weapSpdDelta) > 1e-4f && a_intfc->OpenRecord(kSerWeaponSpdRec, kSerRecordVersion)) {
+        a_intfc->WriteRecordData(weapSpdDelta);
+      }
+      const float fovDelta = g_runtime->dash.AppliedFovOffset();
+      if (std::fabs(fovDelta) > 1e-4f && a_intfc->OpenRecord(kSerFovDeltaRecord, kSerRecordVersion)) {
+        a_intfc->WriteRecordData(fovDelta);
+      }
+    }
+    if (visuals.HasAppliedShadowShader() && a_intfc->OpenRecord(kSerShadowShaderRc, kSerRecordVersion)) {
+      const std::uint32_t shaderId = visuals.TrackedShadowShaderId();
+      a_intfc->WriteRecordData(shaderId);
     }
   }
 
   void OnLoad(SKSE::SerializationInterface* a_intfc)
   {
     if (!a_intfc) return;
+    auto*         player = RE::PlayerCharacter::GetSingleton();
     std::uint32_t type{};
     std::uint32_t version{};
     std::uint32_t length{};
     while (a_intfc->GetNextRecordInfo(type, version, length)) {
-      if (type == kSerSpeedRecord && version == kSerRecordVersion && length == sizeof(float)) {
+      if (version != kSerRecordVersion) {
+        continue;
+      }
+      if (type == kSerSpeedRecord && length == sizeof(float)) {
         float leakedSpeed = 0.0f;
         if (a_intfc->ReadRecordData(leakedSpeed) && leakedSpeed > 0.0f) {
-          Engine::GetPlayerVisualController().CleanupLeakedSpeedBonus(
-            RE::PlayerCharacter::GetSingleton(), leakedSpeed);
+          Engine::GetPlayerVisualController().CleanupLeakedSpeedBonus(player, leakedSpeed);
+        }
+      } else if (type == kSerWeaponSpdRec && length == sizeof(float)) {
+        float leakedWeapSpd = 0.0f;
+        if (a_intfc->ReadRecordData(leakedWeapSpd)) {
+          Engine::ShadowDash::CleanupLeakedWeaponSpeed(player, leakedWeapSpd);
+        }
+      } else if (type == kSerFovDeltaRecord && length == sizeof(float)) {
+        float leakedFov = 0.0f;
+        if (a_intfc->ReadRecordData(leakedFov)) {
+          Engine::ShadowDash::CleanupLeakedFovOffset(leakedFov);
+        }
+      } else if (type == kSerShadowShaderRc && length == sizeof(std::uint32_t)) {
+        std::uint32_t savedShaderId = 0u;
+        if (a_intfc->ReadRecordData(savedShaderId)) {
+          if (g_runtime) {
+            g_runtime->pendingShaderCleanup   = true;
+            g_runtime->pendingShaderCleanupId = savedShaderId;
+          }
+          Engine::PlayerVisualController::CleanupLeakedShadowShader(player, savedShaderId);
         }
       }
     }
@@ -486,11 +553,15 @@ namespace
         break;
       }
       case SKSE::MessagingInterface::kDataLoaded: {
+        Engine::StealthForms::Initialize();
+        g_runtime->audio.Initialize();
         g_runtime->phantom.AcquireAPI();
         if (!g_runtime->hooksInstalled) {
-          const bool detOk    = Engine::DetectionOverrides::Install(&g_runtime->snapshot);
-          const bool visOk    = Engine::PlayerVisualController::InstallHooks();
-          const bool frameOk  = Engine::InstallFrameHook(OnFrameTick);
+          const bool detOk   = Engine::DetectionOverrides::Install(&g_runtime->snapshot);
+          const bool visOk   = Engine::PlayerVisualController::InstallHooks();
+          const bool frameOk = Engine::InstallFrameHook(
+            OnFrameTick,
+            []() { ResetSession(RE::PlayerCharacter::GetSingleton(), "MainMenu"); });
           (void)Engine::ShadowDash::InstallHooks();
           const bool ambOk    = Engine::AmbushSystem::Install(Engine::AmbushSystemHooks{
               .config            = &g_runtime->config,
@@ -527,7 +598,7 @@ namespace
               },
               .onAmbushImpact = [](RE::PlayerCharacter* impactPlayer, RE::Actor* impactTarget) {
                 if (!g_runtime) return;
-                g_runtime->dash.OnAmbushImpact(impactPlayer, impactTarget, g_runtime->config);
+                g_runtime->dash.OnAmbushImpact(impactPlayer, impactTarget, g_runtime->config, &g_runtime->audio);
               },
           });
           g_runtime->hooksInstalled = detOk && visOk && frameOk;
@@ -559,8 +630,9 @@ namespace
                   if (auto* player = RE::PlayerCharacter::GetSingleton()) {
                     auto& visuals = Engine::GetPlayerVisualController();
                     if (prevConfig.shadowEffectShader != updated.shadowEffectShader) {
-                      const float rem = g_runtime->controller.GetRemainingDuration();
-                      const float dur = (updated.duration <= 0.0f) ? -1.0f : std::max(0.1f, rem);
+                      const float dur = g_runtime->controller.IsUnlimited()
+                                          ? -1.0f
+                                          : std::max(0.1f, g_runtime->controller.GetRemainingDuration());
                       visuals.ApplyStealthVisuals(player, updated.playerStealthAlpha, updated.shadowEffectShader, dur);
                     } else if (std::fabs(prevConfig.playerStealthAlpha - updated.playerStealthAlpha) > 1e-4f) {
                       visuals.UpdateLiveAlpha(player, updated.playerStealthAlpha);
@@ -614,6 +686,11 @@ namespace
         Engine::GameEvents::ResetAnimSinkTracking();
         if (auto* player = RE::PlayerCharacter::GetSingleton()) {
           Engine::GameEvents::EnsurePlayerAnimSinkAttached(player);
+          if (g_runtime->pendingShaderCleanup) {
+            g_runtime->pendingShaderCleanup = false;
+            Engine::PlayerVisualController::CleanupLeakedShadowShader(player, g_runtime->pendingShaderCleanupId);
+            g_runtime->pendingShaderCleanupId = 0u;
+          }
         }
         break;
       }
@@ -636,7 +713,14 @@ SKSEPluginLoad(const SKSE::LoadInterface* skse)
   (void)SetupLog();
   SKSE::Init(skse, SKSE::InitInfo{.log = false, .trampoline = true, .trampolineSize = 256});
 
-  g_runtime = std::make_unique<RuntimeState>();
+  if (!REL::Module::IsSE()) {
+    logger::error(
+      "ShadowsInTheDarkness requires Skyrim SE 1.5.97 (detected runtime {}); aborting load",
+      skse->RuntimeVersion().string());
+    return false;
+  }
+
+  g_runtime = new RuntimeState();
 
   const auto iniPath = std::filesystem::path{"Data/SKSE/Plugins/ShadowsInTheDarkness.ini"};
   g_runtime->config  = Domain::LoadConfigFromFile(iniPath);
@@ -656,6 +740,9 @@ SKSEPluginLoad(const SKSE::LoadInterface* skse)
     Engine::GameEventCallbacks{
       .onToggleHotkey = []() {
         if (!g_runtime || !g_runtime->dataLoaded || !g_runtime->hooksInstalled) return;
+        if (g_runtime->dash.IsBusyWithAmbush()) {
+          return;
+        }
         auto* player = RE::PlayerCharacter::GetSingleton();
         if (!player || player->IsDead()) return;
 
@@ -688,11 +775,7 @@ SKSEPluginLoad(const SKSE::LoadInterface* skse)
         intent.playerPosition = Domain::Vec3{pos.x, pos.y, pos.z};
         intent.playerSneak    = sneakVal;
         if (g_runtime->config.enableShadowDash) {
-          const float maxCircleDash =
-            (g_runtime->config.shadowDashCircleRatio > 0.0f)
-              ? (g_runtime->config.maxRadius * g_runtime->config.hardMaxMultiplier * g_runtime->config.shadowDashCircleRatio)
-              : 0.0f;
-          const float queryMaxDist  = std::max(g_runtime->config.shadowDashMaxDistance, maxCircleDash);
+          const float queryMaxDist  = Domain::ComputeMaxCrosshairQueryDistance(g_runtime->config);
           intent.crosshairTarget    = Engine::EnemySensor::QueryCrosshairTarget(player, queryMaxDist);
           intent.hasCrosshairTarget = intent.crosshairTarget.isValidTarget;
         }

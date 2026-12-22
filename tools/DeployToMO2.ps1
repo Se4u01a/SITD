@@ -13,6 +13,8 @@ $iniSource = Join-Path $repoRoot "config\ShadowsInTheDarkness.ini"
 $pexSource   = Join-Path $repoRoot "scripts\ShadowsInTheDarkness.pex"
 $pscSource   = Join-Path $repoRoot "scripts\Source\ShadowsInTheDarkness.psc"
 $soundSource = Join-Path $repoRoot "sound\fx\ShadowsInTheDarkness"
+$eslSource   = Join-Path $repoRoot "ShadowsInTheDarkness.esl"
+$meshSource  = Join-Path $repoRoot "meshes\ShadowsInTheDarkness"
 
 if (-not (Test-Path -LiteralPath $dllSource)) {
     throw "ShadowsInTheDarkness.dll not found at '$dllSource'. Build with '.\tools\Dev.ps1 build' first."
@@ -23,8 +25,9 @@ $pluginsDir = Join-Path $modRoot "SKSE\Plugins"
 $scriptsDir = Join-Path $modRoot "Scripts"
 $sourceDir  = Join-Path $scriptsDir "Source"
 $soundDir   = Join-Path $modRoot "Sound\fx\ShadowsInTheDarkness"
+$meshDir    = Join-Path $modRoot "Meshes\ShadowsInTheDarkness"
 
-foreach ($dir in @($modRoot, $pluginsDir, $scriptsDir, $sourceDir, $soundDir)) {
+foreach ($dir in @($modRoot, $pluginsDir, $scriptsDir, $sourceDir, $soundDir, $meshDir)) {
     [System.IO.Directory]::CreateDirectory($dir) | Out-Null
 }
 
@@ -44,6 +47,85 @@ if (Test-Path -LiteralPath $pscSource) {
 if (Test-Path -LiteralPath $soundSource) {
     Get-ChildItem -LiteralPath $soundSource -Filter "*.wav" -File | ForEach-Object {
         Copy-Item -LiteralPath $_.FullName -Destination (Join-Path $soundDir $_.Name) -Force
+    }
+}
+if (Test-Path -LiteralPath $eslSource) {
+    Copy-Item -LiteralPath $eslSource -Destination (Join-Path $modRoot "ShadowsInTheDarkness.esl") -Force
+}
+if (Test-Path -LiteralPath $meshSource) {
+    Get-ChildItem -LiteralPath $meshSource -Filter "*.nif" -File | ForEach-Object {
+        Copy-Item -LiteralPath $_.FullName -Destination (Join-Path $meshDir $_.Name) -Force
+    }
+}
+
+function Enable-PluginInListFile {
+    param(
+        [string]$FilePath,
+        [string]$PluginName,
+        [bool]$PrefixStar
+    )
+    if (-not (Test-Path -LiteralPath $FilePath)) {
+        return
+    }
+    $utf8NoBom = [System.Text.UTF8Encoding]::new($false)
+    $rawLines = [System.IO.File]::ReadAllLines($FilePath)
+    $lines = [System.Collections.Generic.List[string]]::new()
+    foreach ($ln in $rawLines) {
+        $lines.Add($ln)
+    }
+
+    $entry = if ($PrefixStar) { "*$PluginName" } else { $PluginName }
+    $foundIdx = -1
+    for ($i = 0; $i -lt $lines.Count; $i++) {
+        $trimmed = $lines[$i].Trim()
+        if ($trimmed -ieq $PluginName -or $trimmed -ieq "*$PluginName") {
+            $foundIdx = $i
+            break
+        }
+    }
+
+    $changed = $false
+    if ($foundIdx -ge 0) {
+        if ($lines[$foundIdx].Trim() -cne $entry) {
+            $lines[$foundIdx] = $entry
+            $changed = $true
+        }
+    } else {
+        # Append at end so new light plugin takes the next free 0xFExxx slot without shifting existing save indices.
+        $lines.Add($entry)
+        $changed = $true
+    }
+
+    if ($changed) {
+        $content = [string]::Join("`r`n", $lines) + "`r`n"
+        [System.IO.File]::WriteAllText($FilePath, $content, $utf8NoBom)
+        Write-Host "Enabled $PluginName in: $FilePath"
+    }
+}
+
+$mo2Root = Split-Path -Parent $MO2ModsDir
+$profilesRoot = Join-Path $mo2Root "profiles"
+if ((Test-Path -LiteralPath $eslSource) -and (Test-Path -LiteralPath $profilesRoot)) {
+    Get-ChildItem -LiteralPath $profilesRoot -Directory | ForEach-Object {
+        $modlistFile = Join-Path $_.FullName "modlist.txt"
+        $modEnabled = $false
+        if (Test-Path -LiteralPath $modlistFile) {
+            foreach ($ml in [System.IO.File]::ReadAllLines($modlistFile)) {
+                if ($ml.Trim() -ieq "+$ModName") {
+                    $modEnabled = $true
+                    break
+                }
+            }
+        }
+        if (-not $modEnabled) {
+            return
+        }
+        $pluginsFile = Join-Path $_.FullName "plugins.txt"
+        $loadOrderFile = Join-Path $_.FullName "loadorder.txt"
+        if (Test-Path -LiteralPath $pluginsFile) {
+            Enable-PluginInListFile -FilePath $pluginsFile -PluginName "ShadowsInTheDarkness.esl" -PrefixStar $true
+            Enable-PluginInListFile -FilePath $loadOrderFile -PluginName "ShadowsInTheDarkness.esl" -PrefixStar $false
+        }
     }
 }
 

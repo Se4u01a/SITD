@@ -58,7 +58,6 @@ namespace SITD::Engine
     std::vector<ActiveRequest>               requests_{};
     std::optional<GhostTrailsAPI::RequestID> warmupRequest_{};
     float                                    warmupCooldown_{0.0f};
-    bool                                     wasInCombat_{false};
     RE::NiPointer<RE::NiSourceTexture>       blackTexture_{};
     bool                                     triedLoadBlackTexture_{false};
   };

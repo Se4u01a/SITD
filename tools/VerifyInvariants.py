@@ -104,6 +104,7 @@ def check_ini_sync(errors: list[str]) -> None:
     cfg_cpp_path = ROOT / "src" / "domain" / "OpenStealthConfig.cpp"
 
     cfg_text = cfg_cpp_path.read_text(encoding="utf-8").lower()
+    ini_keys: set[str] = set()
     for idx, raw in enumerate(ini_path.read_text(encoding="utf-8").splitlines(), 1):
         line = raw.strip()
         if not line or line.startswith(";") or line.startswith("#") or line.startswith("["):
@@ -111,6 +112,7 @@ def check_ini_sync(errors: list[str]) -> None:
         if "=" not in line:
             continue
         key = line.split("=", 1)[0].strip().lower()
+        ini_keys.add(key)
         if f'"{key}"' not in cfg_text:
             fail(
                 errors,
@@ -118,10 +120,18 @@ def check_ini_sync(errors: list[str]) -> None:
                 f"config/ShadowsInTheDarkness.ini:{idx}: key '{key}' is not referenced in OpenStealthConfig.cpp",
             )
 
+    cpp_keys = set(re.findall(r'key\s*==\s*"([a-z0-9_]+)"', cfg_text))
+    for missing in sorted(cpp_keys - ini_keys):
+        fail(
+            errors,
+            "ini_sync",
+            f"src/domain/OpenStealthConfig.cpp: parsed key '{missing}' is missing from config/ShadowsInTheDarkness.ini",
+        )
+
 
 def check_encoding_hygiene(errors: list[str]) -> None:
     skip_dirs = {".git", ".xmake", "build", "dist", "__pycache__", ".vscode"}
-    binary_exts = {".esp", ".esm", ".esl", ".pex", ".dll", ".pdb", ".lib", ".obj", ".zip", ".exe", ".wav", ".xwm", ".fuz"}
+    binary_exts = {".esp", ".esm", ".esl", ".pex", ".dll", ".pdb", ".lib", ".obj", ".zip", ".exe", ".wav", ".xwm", ".fuz", ".nif", ".dds", ".hkx"}
 
     for p in sorted(ROOT.rglob("*")):
         if not p.is_file():

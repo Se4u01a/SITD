@@ -74,9 +74,7 @@ namespace SITD::Engine
   {
     originalUpdateAlpha_(self);
     if (!self) return;
-    if (g_visualController.dashCloakActive_.load(std::memory_order_acquire)) {
-      self->SetAlpha(g_visualController.dashAlpha_.load(std::memory_order_acquire));
-    } else if (g_visualController.active_.load(std::memory_order_acquire)) {
+    if (g_visualController.active_.load(std::memory_order_acquire)) {
       self->SetAlpha(g_visualController.targetAlpha_.load(std::memory_order_acquire));
     }
   }
@@ -104,13 +102,13 @@ namespace SITD::Engine
     auto*      processLists = RE::ProcessLists::GetSingleton();
     const auto playerHandle = player->GetHandle();
 
-    // Snapshot pre-existing DA02ArmorShadow effects on the player (e.g., worn Ebony Mail)
+    // Snapshot pre-existing DA02ArmorShadow effect IDs on the player (e.g., worn Ebony Mail)
     // so we only stop the ShaderReferenceEffect created by ShadowsInTheDarkness.
-    std::vector<RE::ShaderReferenceEffect*> existing;
+    std::vector<std::uint32_t> existingIds;
     if (processLists && playerHandle) {
       processLists->ForEachShaderEffect([&](RE::ShaderReferenceEffect* effect) {
         if (IsPlayerShadowShader(effect, playerHandle)) {
-          existing.push_back(effect);
+          existingIds.push_back(effect->effectID);
         }
         return RE::BSContainer::ForEachResult::kContinue;
       });
@@ -129,8 +127,7 @@ namespace SITD::Engine
         if (!IsPlayerShadowShader(effect, playerHandle) || !effect->ownController || effect->finished) {
           return RE::BSContainer::ForEachResult::kContinue;
         }
-        if (std::find(existing.begin(), existing.end(), effect) == existing.end()) {
-          trackedShader_   = effect;
+        if (std::find(existingIds.begin(), existingIds.end(), effect->effectID) == existingIds.end()) {
           trackedShaderId_ = effect->effectID;
           return RE::BSContainer::ForEachResult::kStop;
         }
@@ -143,22 +140,20 @@ namespace SITD::Engine
   {
     const float clamped = std::clamp(alpha, 0.05f, 1.0f);
     targetAlpha_.store(clamped, std::memory_order_release);
-    if (player && active_.load(std::memory_order_acquire) && !dashCloakActive_.load(std::memory_order_acquire)) {
+    if (player && active_.load(std::memory_order_acquire)) {
       player->SetAlpha(clamped);
     }
   }
 
   void PlayerVisualController::StopTrackedShadowShader(RE::PlayerCharacter* player)
   {
-    if (!hasAppliedShadowShader_ && !trackedShader_ && trackedShaderId_ == 0) {
+    if (!hasAppliedShadowShader_ && trackedShaderId_ == 0) {
       return;
     }
 
-    auto*               targetPtr = trackedShader_;
-    const std::uint32_t targetId  = trackedShaderId_;
-    const bool          hadAny    = hasAppliedShadowShader_;
+    const std::uint32_t targetId = trackedShaderId_;
+    const bool          hadAny   = hasAppliedShadowShader_;
 
-    trackedShader_          = nullptr;
     trackedShaderId_        = 0;
     hasAppliedShadowShader_ = false;
 
@@ -166,13 +161,13 @@ namespace SITD::Engine
     if (!processLists) return;
 
     const auto playerHandle = player ? player->GetHandle() : RE::ObjectRefHandle{};
-    processLists->ForEachShaderEffect([targetPtr, targetId, hadAny, playerHandle](RE::ShaderReferenceEffect* effect) {
+    processLists->ForEachShaderEffect([targetId, hadAny, playerHandle](RE::ShaderReferenceEffect* effect) {
       if (!IsPlayerShadowShader(effect, playerHandle)) {
         return RE::BSContainer::ForEachResult::kContinue;
       }
 
-      const bool exactMatch = (targetPtr && effect == targetPtr) || (targetId != 0 && effect->effectID == targetId);
-      const bool ownedMatch = hadAny && effect->ownController;
+      const bool exactMatch = (targetId != 0 && effect->effectID == targetId);
+      const bool ownedMatch = (targetId == 0 && hadAny && effect->ownController);
       if (exactMatch || ownedMatch) {
         if (effect->soundHandle.IsPlaying()) {
           (void)effect->soundHandle.Stop();
@@ -186,59 +181,48 @@ namespace SITD::Engine
     });
   }
 
+  void PlayerVisualController::CleanupLeakedShadowShader(
+    RE::PlayerCharacter* player,
+    std::uint32_t        savedEffectId) noexcept
+  {
+    auto* targetPlayer = player ? player : RE::PlayerCharacter::GetSingleton();
+    auto* processLists = RE::ProcessLists::GetSingleton();
+    if (!targetPlayer || !processLists) return;
+
+    const auto playerHandle = targetPlayer->GetHandle();
+    if (!playerHandle) return;
+
+    int stopped = 0;
+    processLists->ForEachShaderEffect([savedEffectId, playerHandle, &stopped](RE::ShaderReferenceEffect* effect) {
+      if (!IsPlayerShadowShader(effect, playerHandle)) {
+        return RE::BSContainer::ForEachResult::kContinue;
+      }
+      const bool match = (savedEffectId != 0 && effect->effectID == savedEffectId) || effect->ownController;
+      if (match) {
+        if (effect->soundHandle.IsPlaying()) {
+          (void)effect->soundHandle.Stop();
+        }
+        effect->finished        = true;
+        effect->lifetime        = 0.0f;
+        effect->age             = 1.0f;
+        effect->effectShaderAge = 100.0f;
+        ++stopped;
+      }
+      return RE::BSContainer::ForEachResult::kContinue;
+    });
+
+    if (stopped > 0) {
+      logger::info("Cleaned up {} leaked DA02ArmorShadow effect(s) from loaded save", stopped);
+    }
+  }
+
   void PlayerVisualController::RestoreVisuals(RE::PlayerCharacter* player)
   {
     const bool wasActive = active_.exchange(false, std::memory_order_acq_rel);
     targetAlpha_.store(1.0f, std::memory_order_release);
 
-    // If Shadow Dash dissolve cloak is active, defer visual restoration until EndDashCloak().
-    if (dashCloakActive_.load(std::memory_order_acquire)) {
-      return;
-    }
-
     StopTrackedShadowShader(player);
     if (wasActive && player) {
-      player->SetAlpha(1.0f);
-      player->UpdateAlpha();
-    }
-  }
-
-  void PlayerVisualController::BeginDashCloak(RE::PlayerCharacter* player, float dashAlpha, bool enableShadowShader)
-  {
-    const float clamped = std::clamp(dashAlpha, 0.02f, 1.0f);
-    dashAlpha_.store(clamped, std::memory_order_release);
-    dashCloakActive_.store(true, std::memory_order_release);
-
-    if (!player) return;
-
-    player->SetAlpha(clamped);
-
-    if (enableShadowShader && !hasAppliedShadowShader_) {
-      if (auto* shader = RE::TESForm::LookupByID<RE::TESEffectShader>(kVanillaShadowShaderFormId)) {
-        ScopedSilenceEffectShaderSound silence{shader};
-        (void)player->ApplyEffectShader(shader, 0.5f);
-        hasAppliedShadowShader_ = true;
-      }
-    }
-  }
-
-  void PlayerVisualController::EndDashCloak(RE::PlayerCharacter* player)
-  {
-    const bool wasCloaked = dashCloakActive_.exchange(false, std::memory_order_acq_rel);
-    dashAlpha_.store(1.0f, std::memory_order_release);
-    if (!wasCloaked) {
-      return;
-    }
-
-    if (active_.load(std::memory_order_acquire)) {
-      if (player) {
-        player->SetAlpha(targetAlpha_.load(std::memory_order_acquire));
-      }
-      return;
-    }
-
-    StopTrackedShadowShader(player);
-    if (player) {
       player->SetAlpha(1.0f);
       player->UpdateAlpha();
     }
@@ -268,8 +252,9 @@ namespace SITD::Engine
     const float delta  = appliedSpeedBonus_;
     appliedSpeedBonus_ = 0.0f;
 
-    if (player) {
-      if (auto* avOwner = player->AsActorValueOwner()) {
+    auto* targetPlayer = player ? player : RE::PlayerCharacter::GetSingleton();
+    if (targetPlayer) {
+      if (auto* avOwner = targetPlayer->AsActorValueOwner()) {
         avOwner->ModActorValue(RE::ACTOR_VALUE_MODIFIER::kTemporary, RE::ActorValue::kSpeedMult, -delta);
         RefreshMovementSpeed(avOwner);
       }
@@ -290,15 +275,14 @@ namespace SITD::Engine
 
   void PlayerVisualController::Reset(RE::PlayerCharacter* player)
   {
+    auto* targetPlayer = player ? player : RE::PlayerCharacter::GetSingleton();
     active_.store(false, std::memory_order_release);
     targetAlpha_.store(1.0f, std::memory_order_release);
-    dashCloakActive_.store(false, std::memory_order_release);
-    dashAlpha_.store(1.0f, std::memory_order_release);
-    StopTrackedShadowShader(player);
-    RemoveSpeedBonus(player);
-    if (player) {
-      player->SetAlpha(1.0f);
-      player->UpdateAlpha();
+    StopTrackedShadowShader(targetPlayer);
+    RemoveSpeedBonus(targetPlayer);
+    if (targetPlayer) {
+      targetPlayer->SetAlpha(1.0f);
+      targetPlayer->UpdateAlpha();
     }
   }
 }  // namespace SITD::Engine

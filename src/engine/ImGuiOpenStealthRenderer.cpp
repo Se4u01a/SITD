@@ -1,6 +1,7 @@
 #include "PCH.h"
 #include "engine/ImGuiOpenStealthRenderer.h"
 
+#include "engine/HavokRayQueries.h"
 #include "engine/SMFBridge.h"
 
 #include <algorithm>
@@ -14,7 +15,7 @@ namespace SITD::Engine
 {
   namespace
   {
-    ImGuiOpenStealthRenderer* g_activeRenderer{nullptr};
+    std::atomic<ImGuiOpenStealthRenderer*> g_activeRenderer{nullptr};
 
     constexpr float kTwoPi = 2.0f * std::numbers::pi_v<float>;
     constexpr float kDegToRad = std::numbers::pi_v<float> / 180.0f;
@@ -144,17 +145,19 @@ namespace SITD::Engine
       return false;
     }
 
-    g_activeRenderer = this;
-    hudHandle_       = api.registerHudElement(&ImGuiOpenStealthRenderer::OnHudRenderThunk);
-    initialized_     = (hudHandle_ >= 0);
+    // Initialize D3D11 pass and publish active pointer BEFORE registering the render-thread HUD callback.
+    (void)d3d11Pass_.Initialize();
+    g_activeRenderer.store(this, std::memory_order_release);
+    hudHandle_   = api.registerHudElement(&ImGuiOpenStealthRenderer::OnHudRenderThunk);
+    initialized_ = (hudHandle_ >= 0);
     if (initialized_) {
-      (void)d3d11Pass_.Initialize();
       logger::info(
         "Registered ImGuiOpenStealthRenderer HUD element (handle={}, d3d11Decals={})",
         hudHandle_,
         d3d11Pass_.IsReady());
     } else {
-      g_activeRenderer = nullptr;
+      g_activeRenderer.store(nullptr, std::memory_order_release);
+      d3d11Pass_.Shutdown();
       logger::warn("SKSEMenuFramework::RegisterHudElement returned invalid handle {}", hudHandle_);
     }
     return initialized_;
@@ -172,9 +175,8 @@ namespace SITD::Engine
     d3d11Pass_.Shutdown();
     hudHandle_   = -1;
     initialized_ = false;
-    if (g_activeRenderer == this) {
-      g_activeRenderer = nullptr;
-    }
+    ImGuiOpenStealthRenderer* expected = this;
+    (void)g_activeRenderer.compare_exchange_strong(expected, nullptr, std::memory_order_acq_rel);
     Reset();
   }
 
@@ -188,30 +190,10 @@ namespace SITD::Engine
 
   float ImGuiOpenStealthRenderer::SampleGroundHeight(RE::bhkWorld* world, float x, float y, float baseZ) const
   {
-    if (!world) {
+    float hitZ = baseZ;
+    if (!HavokRayQueries::SampleGroundZ(world, x, y, baseZ, 55.0f, 75.0f, 1000.0f, hitZ)) {
       return baseZ;
     }
-
-    const float worldScale = RE::bhkWorld::GetWorldScale();
-    const float fromZ      = baseZ + 55.0f;
-    const float toZ        = baseZ - 75.0f;
-
-    RE::bhkPickData pick{};
-    pick.rayInput.from = RE::hkVector4(x * worldScale, y * worldScale, fromZ * worldScale, 0.0f);
-    pick.rayInput.to   = RE::hkVector4(x * worldScale, y * worldScale, toZ * worldScale, 0.0f);
-    pick.rayInput.filterInfo.SetCollisionLayer(RE::COL_LAYER::kLOS);
-    pick.ray = pick.rayInput.to - pick.rayInput.from;
-
-    {
-      RE::BSReadLockGuard lock(world->worldLock);
-      world->PickObject(pick);
-    }
-
-    if (!pick.rayOutput.HasHit()) {
-      return baseZ;
-    }
-
-    const float hitZ = fromZ + (toZ - fromZ) * pick.rayOutput.hitFraction;
     return std::clamp(hitZ, baseZ - 65.0f, baseZ + 50.0f);
   }
 
@@ -262,6 +244,7 @@ namespace SITD::Engine
 
     RenderSnapshot next{};
     next.hasFrame          = true;
+    next.suppressHud       = ShouldSuppressHud();
     next.isActive          = frame.isActive;
     next.isUnlimited       = frame.isUnlimited;
     next.remainingDuration = frame.remainingDuration;
@@ -463,15 +446,15 @@ namespace SITD::Engine
 
   void ImGuiOpenStealthRenderer::OnHudRenderThunk()
   {
-    if (g_activeRenderer) {
-      g_activeRenderer->RenderHud();
+    if (auto* renderer = g_activeRenderer.load(std::memory_order_acquire)) {
+      renderer->RenderHud();
     }
   }
 
   void ImGuiOpenStealthRenderer::OnD3D11CallbackThunk(const SMF::ImDrawList*, const void*)
   {
-    if (g_activeRenderer) {
-      g_activeRenderer->RenderD3D11Callback();
+    if (auto* renderer = g_activeRenderer.load(std::memory_order_acquire)) {
+      renderer->RenderD3D11Callback();
     }
   }
 
@@ -488,7 +471,7 @@ namespace SITD::Engine
   void ImGuiOpenStealthRenderer::RenderHud()
   {
     const auto& api = SMF::GetApi();
-    if (!api.available || ShouldSuppressHud()) {
+    if (!api.available) {
       return;
     }
 
@@ -498,7 +481,7 @@ namespace SITD::Engine
       snap = snapshot_;
     }
 
-    if (!snap.hasFrame || !snap.config.enableRenderer) {
+    if (!snap.hasFrame || snap.suppressHud || !snap.config.enableRenderer) {
       return;
     }
 

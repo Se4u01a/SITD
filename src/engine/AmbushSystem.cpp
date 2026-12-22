@@ -40,16 +40,10 @@ namespace SITD::Engine
 
         // Temporarily suppress detection for target -> player during BGSEntryPoint::kModSneakAttackMult
         // so Requiem perk conditions checking GetDetected == 0 evaluate identically to undetected crouched backstabs
-        // while keeping all Requiem undead/automaton/dragon immunities 100% intact!
-        if (snapshot_) {
-          prevSnapshot_ = snapshot_->Read();
-          if (!prevSnapshot_.stealthActive) {
-            Domain::DetectionStateView tmp = prevSnapshot_;
-            tmp.stealthActive              = true;
-            snapshot_->Publish(tmp);
-            publishedTempSnapshot_ = true;
-          }
-        }
+        // while keeping all Requiem undead/automaton/dragon immunities 100% intact.
+        // Note: ActorKnowledge & CombatGroup are cleared below; we do NOT publish to the single-writer
+        // DetectionSnapshot seqlock here to avoid multi-writer races with the main thread.
+        (void)snapshot_;
 
         const auto playerHandle = player_ ? player_->GetHandle() : RE::ActorHandle{};
         if (target_ && playerHandle) {
@@ -59,7 +53,7 @@ namespace SITD::Engine
               auto* know = entry.second.get();
               if (!know || know->target != playerHandle) continue;
               if (auto* det = know->detectionState.get()) {
-                savedDetState_ = det;
+                savedDetState_.reset(det);
                 prevDetLevel_  = det->level;
                 prevDetHasLOS_ = det->hasLOS;
                 det->level     = -100;
@@ -88,13 +82,16 @@ namespace SITD::Engine
 
       ~ScopedAmbushSneakContext()
       {
-        if (savedGroup_ && savedPlayerHandle_) {
-          RE::BSWriteLockGuard lock(savedGroup_->lock);
-          for (auto& ct : savedGroup_->targets) {
-            if (ct.targetHandle == savedPlayerHandle_) {
-              ct.detectLevel = prevGroupDetectLevel_;
-              ct.flags       = static_cast<RE::CombatTarget::Flags>(prevGroupFlags_);
-              break;
+        if (savedGroup_ && savedPlayerHandle_ && target_) {
+          auto* curGroup = target_->GetCombatGroup();
+          if (curGroup && curGroup == savedGroup_) {
+            RE::BSWriteLockGuard lock(curGroup->lock);
+            for (auto& ct : curGroup->targets) {
+              if (ct.targetHandle == savedPlayerHandle_) {
+                ct.detectLevel = prevGroupDetectLevel_;
+                ct.flags       = static_cast<RE::CombatTarget::Flags>(prevGroupFlags_);
+                break;
+              }
             }
           }
         }
@@ -104,9 +101,6 @@ namespace SITD::Engine
             savedDetState_->level  = prevDetLevel_;
             savedDetState_->hasLOS = prevDetHasLOS_;
           }
-        }
-        if (publishedTempSnapshot_ && snapshot_) {
-          snapshot_->Publish(prevSnapshot_);
         }
         if (hadGraphVar_ && player_) {
           (void)player_->SetGraphVariableInt("iIsInSneak", prevGraphSneak_);
@@ -125,12 +119,10 @@ namespace SITD::Engine
       RE::Actor*                 target_{nullptr};
       Domain::DetectionSnapshot* snapshot_{nullptr};
       std::uint32_t              prevSneaking_{0u};
-      bool                       hadGraphVar_{false};
-      std::int32_t               prevGraphSneak_{0};
-      Domain::DetectionStateView prevSnapshot_{};
-      bool                       publishedTempSnapshot_{false};
-      RE::DetectionState*        savedDetState_{nullptr};
-      std::int32_t               prevDetLevel_{0};
+      bool                           hadGraphVar_{false};
+      std::int32_t                   prevGraphSneak_{0};
+      RE::NiPointer<RE::DetectionState> savedDetState_{};
+      std::int32_t                   prevDetLevel_{0};
       std::uint8_t               prevDetHasLOS_{0};
       RE::CombatGroup*           savedGroup_{nullptr};
       RE::ActorHandle            savedPlayerHandle_{};

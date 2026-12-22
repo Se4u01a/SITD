@@ -39,6 +39,22 @@ namespace SITD::Domain
     config_            = std::move(config);
     maxCooldown_       = config_.cooldown;
     remainingCooldown_ = std::min(remainingCooldown_, config_.cooldown);
+
+    if (active_) {
+      if (config_.duration <= 0.0f) {
+        unlimited_         = true;
+        maxDuration_       = 0.0f;
+        remainingDuration_ = 0.0f;
+      } else if (unlimited_) {
+        unlimited_         = false;
+        maxDuration_       = config_.duration;
+        remainingDuration_ = config_.duration;
+      } else {
+        maxDuration_       = config_.duration;
+        remainingDuration_ = std::min(remainingDuration_, config_.duration);
+      }
+      SyncRenderFrameMetadata(renderFrame_.playerPosition, renderFrame_.playerYawRad);
+    }
   }
 
   StartResult OpenStealthController::TryStart(const StartRequest& request, std::vector<Command>& outCommands)

@@ -120,6 +120,13 @@ namespace SITD::Domain
     return cfg.baseFillSpeed * mAlertSpeed * mBackSpeed * sneakFactor * proximityFactor;
   }
 
+  float ComputeMaxCrosshairQueryDistance(const OpenStealthConfig& cfg) noexcept
+  {
+    const float maxCircleDash =
+      (cfg.shadowDashCircleRatio > 0.0f) ? (cfg.maxRadius * cfg.hardMaxMultiplier * cfg.shadowDashCircleRatio) : 0.0f;
+    return std::max(cfg.shadowDashMaxDistance, maxCircleDash);
+  }
+
   ShadowDashPlan ComputeShadowDashPlan(
     Vec3                     playerPos,
     Vec3                     targetPos,

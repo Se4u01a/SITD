@@ -70,10 +70,15 @@ function Ensure-XmakeConfigured {
         }
         return
     }
-    if ($BuildMode -ne "releasedbg") {
-        Invoke-Step "Switching xmake mode to $BuildMode" {
-            xmake f -m $BuildMode --commonlib="$CommonLib"
+    $confText = Get-Content -LiteralPath $xmakeConf -Raw
+    if ($confText -match 'mode\s*=\s*"([^"]+)"') {
+        $currentMode = $Matches[1]
+        if ($currentMode -eq $BuildMode) {
+            return
         }
+    }
+    Invoke-Step "Switching xmake mode to $BuildMode" {
+        xmake f -m $BuildMode --commonlib="$CommonLib"
     }
 }
 

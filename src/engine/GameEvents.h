@@ -30,6 +30,15 @@ namespace SITD::Engine
   class GameEvents
   {
   public:
+    // Suppresses PlayerAnimEventSink from interpreting synthetic ShadowDash attackStart/attackStop calls as player input.
+    struct ScopedIgnoreSyntheticAnim
+    {
+      ScopedIgnoreSyntheticAnim() noexcept;
+      ~ScopedIgnoreSyntheticAnim() noexcept;
+      ScopedIgnoreSyntheticAnim(const ScopedIgnoreSyntheticAnim&)            = delete;
+      ScopedIgnoreSyntheticAnim& operator=(const ScopedIgnoreSyntheticAnim&) = delete;
+    };
+
     static void Configure(const Domain::OpenStealthConfig* config, GameEventCallbacks callbacks);
 
     // Returns true if the player has a dagger equipped and no disallowed non-dagger weapon (sword/axe/mace/2H/bow/staff).

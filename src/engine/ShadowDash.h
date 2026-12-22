@@ -2,6 +2,7 @@
 
 #include "domain/OpenStealthConfig.h"
 #include "domain/OpenStealthController.h"
+#include "engine/BlinkVfx.h"
 
 #include <chrono>
 #include <cstdint>
@@ -10,57 +11,80 @@
 namespace SITD::Engine
 {
   class PhantomVisualAdapter;
+  class StealthAudio;
 
   // Shadow Blink / Through-Rush & Non-Lethal Paired Backstab controller:
-  //   1. Instant Shadow Blink behind target (WizardingTraversal.esl Flash Apparation VFX + sounds if installed,
-  //      graceful vanilla fallback) OR classic rapid through-rush when ShadowBlink=0.
+  //   1. Instant Shadow Blink behind target using internal ShadowsInTheDarkness.esl Flash Apparation VFX
+  //      (graceful vanilla dark-smoke fallback if the internal ESL is disabled), OR rapid through-rush (ShadowBlink=0).
   //   2. On humanoid targets (ActorTypeNPC) when AmbushPairedBackstab=1: plays vanilla dagger-in-the-back paired
   //      killmove (0x000F465A pa_1HMKillMoveBackStab) with KillActorHandler intercepted so it NEVER instant-kills;
   //      instead delivers a real non-power MeleeHit (REL::ID(37673) -> STB.dll Stealth Strike + AmbushSystem) at the
-  //      exact stab frame! If lethal -> natural death; if target survives -> exits paired idle cleanly + staggers.
-  //   3. Automatic rock-solid fallback for non-NPC creatures (wolves/spiders/dragons) or busy targets: crisp
-  //      non-power attackStart + guaranteed MeleeHit fallback so Ambush damage never whiffs.
+  //      exact stab frame. If lethal -> natural death; if target survives -> exits paired idle cleanly + staggers.
+  //   3. Automatic fallback for non-NPC creatures or busy targets: non-power attackStart + guaranteed MeleeHit.
   class ShadowDash
   {
   public:
     static bool InstallHooks();
-    static void PlayShroudEnterSound(RE::PlayerCharacter* player, const Domain::OpenStealthConfig& config) noexcept;
+
+    static void CleanupLeakedWeaponSpeed(RE::PlayerCharacter* player, float leakedDelta) noexcept;
+    static void CleanupLeakedFovOffset(float leakedFov) noexcept;
 
     bool Start(
       RE::PlayerCharacter*             player,
       const Domain::Command&           cmd,
       const Domain::OpenStealthConfig& config,
-      PhantomVisualAdapter*            phantom);
+      PhantomVisualAdapter*            phantom,
+      StealthAudio*                    audio);
 
     void OnAmbushImpact(
       RE::PlayerCharacter*             player,
       RE::Actor*                       target,
-      const Domain::OpenStealthConfig& config);
+      const Domain::OpenStealthConfig& config,
+      StealthAudio*                    audio);
 
     void Tick(
       RE::PlayerCharacter*             player,
       float                            dt,
       const Domain::OpenStealthConfig& config,
       PhantomVisualAdapter*            phantom,
-      bool                             isAmbushWindowOpen,
-      bool                             isShroudActive);
+      StealthAudio*                    audio,
+      bool                             isAmbushWindowOpen);
 
     void RestoreWeaponSpeed(RE::PlayerCharacter* player) noexcept;
-    void Reset(RE::PlayerCharacter* player = nullptr, bool restoreAudio = true) noexcept;
+    void Reset(RE::PlayerCharacter* player = nullptr, StealthAudio* audio = nullptr) noexcept;
 
     [[nodiscard]] bool IsActive() const noexcept { return active_ || blinkDelayActive_; }
+    [[nodiscard]] bool IsInPreStrikeTransit() const noexcept { return blinkDelayActive_ || active_ || pendingArrivalStrike_; }
+    [[nodiscard]] bool IsBusyWithAmbush() const noexcept { return IsInPreStrikeTransit() || pairedActive_; }
+    [[nodiscard]] bool IsPairedOrPendingStrike() const noexcept { return pairedActive_ || pendingArrivalStrike_; }
     [[nodiscard]] bool IsSuppressingMidDashHit() const noexcept
     {
-      return (active_ || blinkDelayActive_ || pendingArrivalStrike_) && suppressMidDashHit_;
+      return IsInPreStrikeTransit() && suppressMidDashHit_;
     }
+
+    [[nodiscard]] float AppliedWeaponSpeedDelta() const noexcept { return weaponSpeedDelta_; }
+    [[nodiscard]] float AppliedFovOffset() const noexcept { return fovApplied_; }
 
   private:
     using Clock = std::chrono::steady_clock;
 
-    void ExecuteArrival(RE::PlayerCharacter* player, RE::Actor* target, const RE::NiPoint3& arrivalPos, const Domain::OpenStealthConfig& config);
-    bool TryStartPairedBackstab(RE::PlayerCharacter* player, RE::Actor* target, const Domain::OpenStealthConfig& config);
-    void StartFallbackMeleeStrike(RE::PlayerCharacter* player, RE::Actor* target, const Domain::OpenStealthConfig& config);
-    void ResolvePairedBackstabStab(RE::ActorHandle victimHandle, const Domain::OpenStealthConfig& config);
+    void ExecuteArrival(
+      RE::PlayerCharacter*             player,
+      RE::Actor*                       target,
+      const RE::NiPoint3&              arrivalPos,
+      const Domain::OpenStealthConfig& config,
+      StealthAudio*                    audio);
+    bool TryStartPairedBackstab(
+      RE::PlayerCharacter*             player,
+      RE::Actor*                       target,
+      const Domain::OpenStealthConfig& config,
+      StealthAudio*                    audio);
+    void StartFallbackMeleeStrike(
+      RE::PlayerCharacter*             player,
+      RE::Actor*                       target,
+      const Domain::OpenStealthConfig& config,
+      StealthAudio*                    audio);
+    void ResolvePairedBackstabStab(std::uint64_t generation, RE::ActorHandle victimHandle, StealthAudio* audio);
 
     void SetCollisions(RE::PlayerCharacter* player, bool off) noexcept;
     void SetFade(RE::PlayerCharacter* player, float fade) noexcept;
@@ -68,12 +92,11 @@ namespace SITD::Engine
     void RestoreFovOffset() noexcept;
     void ApplyWeaponSpeed(RE::PlayerCharacter* player, float mult) noexcept;
     void SendBackstabEvent(RE::PlayerCharacter* player, const std::string& eventName) noexcept;
-    void StartSlowMo(RE::PlayerCharacter* player, const Domain::OpenStealthConfig& config) noexcept;
+    void StartSlowMo(RE::PlayerCharacter* player, const Domain::OpenStealthConfig& config, StealthAudio* audio) noexcept;
     void UpdateSlowMo(bool holding) noexcept;
     void EndSlowMoAndHitstop() noexcept;
-    void UpdateAudioDucking(float dt, const Domain::OpenStealthConfig& config, bool isShroudActive) noexcept;
-    void RestoreAudioDuckingNow() noexcept;
 
+    BlinkVfx      blinkVfx_{};
     bool          active_{false};
     bool          blinkDelayActive_{false};
     float         blinkDelayElapsed_{0.0f};
@@ -101,12 +124,16 @@ namespace SITD::Engine
     bool          graphVarActive_{false};
 
     // Paired backstab tracking & guaranteed-hit fallback.
-    bool              pairedActive_{false};
-    bool              pairedDamageDealt_{false};
-    float             pairedBeforeHP_{0.0f};
-    float             pairedBeforeStbPts_{-1.0f};
-    Clock::time_point pairedStartedAt_{};
-    Clock::time_point pairedDeadline_{};
+    bool                      pairedActive_{false};
+    bool                      pairedDamageDealt_{false};
+    bool                      ownsPlayerKillMove_{false};
+    std::uint64_t             activePairedGen_{0};
+    Domain::OpenStealthConfig activePairedConfig_{};
+    float                     pairedBeforeHP_{0.0f};
+    float                     pairedBeforeStbPts_{-1.0f};
+    float                     postLethalKillMoveWatchdog_{-1.0f};
+    Clock::time_point         pairedStartedAt_{};
+    Clock::time_point         pairedDeadline_{};
 
     bool              pendingBackstab_{false};
     Clock::time_point backstabDeadline_{};
@@ -118,7 +145,6 @@ namespace SITD::Engine
     float             weaponSpeedGraphVal_{1.0f};
     float             weaponSpeedTimer_{0.0f};
     float             recoveryExitTimer_{-1.0f};
-    float             blinkSmokeCleanupTimer_{-1.0f};
 
     // Real-time VATS slow-motion & hitstop envelope (steady_clock so slow-mo never stretches itself).
     bool              slowActive_{false};
@@ -131,19 +157,5 @@ namespace SITD::Engine
     bool              hitstopActive_{false};
     bool              hitstopUsesVats_{false};
     Clock::time_point hitstopUntil_{};
-
-    // Smooth native BGSSoundCategory ducking (AMB / AMBr / optional NPCKillMove) with guaranteed restore.
-    struct CategoryDuckState
-    {
-      RE::FormID formId{0u};
-      bool       captured{false};
-      float      savedVolume{1.0f};
-      float      currentMult{1.0f};
-    };
-
-    CategoryDuckState duckAmb_{0x0007F80Bu};       // AudioCategoryAMB
-    CategoryDuckState duckAmbr_{0x00071E63u};      // AudioCategoryAMBr
-    CategoryDuckState duckKillMove_{0x000EA51Fu};  // AudioCategoryNPCKillMove
-    float             ambushAudioDuckTimer_{0.0f};
   };
 }  // namespace SITD::Engine

@@ -1,6 +1,8 @@
 #include "PCH.h"
 #include "engine/EnemySensor.h"
 
+#include "engine/HavokRayQueries.h"
+
 #include <algorithm>
 #include <cmath>
 #include <unordered_map>
@@ -59,35 +61,7 @@ namespace SITD::Engine
 
   bool EnemySensor::HasGeometricLOS(RE::bhkWorld* world, RE::Actor* source, RE::Actor* target)
   {
-    if (!world || !source || !target) {
-      return false;
-    }
-
-    const float        worldScale = RE::bhkWorld::GetWorldScale();
-    const RE::NiPoint3 fromWorld  = ComputeEyePoint(source, 0.78f);
-    const RE::NiPoint3 toWorld    = ComputeEyePoint(target, 0.65f);
-
-    RE::bhkPickData pick{};
-    pick.rayInput.from = RE::hkVector4(fromWorld.x * worldScale, fromWorld.y * worldScale, fromWorld.z * worldScale, 0.0f);
-    pick.rayInput.to   = RE::hkVector4(toWorld.x * worldScale, toWorld.y * worldScale, toWorld.z * worldScale, 0.0f);
-    pick.rayInput.filterInfo.SetCollisionLayer(RE::COL_LAYER::kLOS);
-    pick.ray = pick.rayInput.to - pick.rayInput.from;
-
-    {
-      RE::BSReadLockGuard lock(world->worldLock);
-      world->PickObject(pick);
-    }
-
-    if (!pick.rayOutput.HasHit() || !pick.rayOutput.rootCollidable) {
-      return true;
-    }
-
-    if (const auto* hitRef = RE::TESHavokUtilities::FindCollidableRef(*pick.rayOutput.rootCollidable)) {
-      if (hitRef == source || hitRef == target) {
-        return true;
-      }
-    }
-    return false;
+    return HavokRayQueries::HasActorLOS(world, source, target);
   }
 
   void EnemySensor::Scan(
@@ -191,7 +165,7 @@ namespace SITD::Engine
     auto*         parentCell = player->GetParentCell();
     RE::bhkWorld* world      = parentCell ? parentCell->GetbhkWorld() : nullptr;
 
-    auto populateFromActor = [&](RE::Actor* candidate) -> bool {
+    auto populateFromActor = [&](RE::Actor* candidate, bool knownLOS, bool hasPrecomputedLOS) -> bool {
       if (IsExcludedActor(candidate, player)) {
         return false;
       }
@@ -204,7 +178,7 @@ namespace SITD::Engine
       result.torsoPosition = ToVec3(ComputeEyePoint(candidate, 0.58f));
       result.facingYawRad  = candidate->GetAngleZ();
       result.level         = static_cast<float>(candidate->GetLevel());
-      result.hasLOS        = world ? HasGeometricLOS(world, player, candidate) : true;
+      result.hasLOS        = hasPrecomputedLOS ? knownLOS : (world ? HasGeometricLOS(world, player, candidate) : true);
       result.isValidTarget = (result.actorFormId != 0u);
       return result.isValidTarget;
     };
@@ -213,7 +187,7 @@ namespace SITD::Engine
     if (const auto* pickData = RE::CrosshairPickData::GetSingleton()) {
       if (const auto activeRef = pickData->GetActiveTarget().get()) {
         if (auto* actor = activeRef->As<RE::Actor>()) {
-          if (populateFromActor(actor)) {
+          if (populateFromActor(actor, false, false)) {
             return result;
           }
         }
@@ -262,13 +236,17 @@ namespace SITD::Engine
       const float dy       = sy - 0.5f;
       const float centerSq = dx * dx + dy * dy;
       if (centerSq < bestCenterSq) {
+        // Check LOS inside selection so an occluded enemy behind a wall never hides a visible enemy near the reticle.
+        if (world && !HasGeometricLOS(world, player, actor)) {
+          continue;
+        }
         bestCenterSq = centerSq;
         bestActor    = actor;
       }
     }
 
     if (bestActor) {
-      (void)populateFromActor(bestActor);
+      (void)populateFromActor(bestActor, true, true);
     }
 
     return result;

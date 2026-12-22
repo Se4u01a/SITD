@@ -4,6 +4,7 @@
 #include "engine/IOpenStealthRenderer.h"
 #include "engine/SMFBridge.h"
 
+#include <atomic>
 #include <cstdint>
 #include <mutex>
 #include <unordered_map>
@@ -63,6 +64,7 @@ namespace SITD::Engine
     struct RenderSnapshot
     {
       bool                             hasFrame{false};
+      bool                             suppressHud{false};
       bool                             isActive{false};
       bool                             isUnlimited{false};
       float                            remainingDuration{0.0f};

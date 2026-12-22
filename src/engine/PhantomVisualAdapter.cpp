@@ -317,7 +317,6 @@ namespace SITD::Engine
         }
       }
     }
-    wasInCombat_ = inCombat;
   }
 
   void PhantomVisualAdapter::Reset()
@@ -335,7 +334,6 @@ namespace SITD::Engine
     requests_.clear();
     warmupRequest_.reset();
     warmupCooldown_ = 0.0f;
-    wasInCombat_    = false;
   }
 
   void PhantomVisualAdapter::PollWarmup()

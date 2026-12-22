@@ -951,6 +951,55 @@ LogLevel=nonsense
     EXPECT(!snapshot.Read().stealthActive);
     EXPECT(snapshot.Read().sessionId == 0u);
   }
+
+  void TestCrosshairQueryDistanceAndLiveDurationUpdate()
+  {
+    using namespace SITD::Domain;
+
+    // 1. ComputeMaxCrosshairQueryDistance: fixed distance vs circle ratio.
+    OpenStealthConfig cfg{};
+    cfg.shadowDashMaxDistance = 550.0f;
+    cfg.shadowDashCircleRatio = 0.0f;
+    cfg.maxRadius             = 700.0f;
+    cfg.hardMaxMultiplier     = 1.50f;
+    EXPECT(NearlyEqual(ComputeMaxCrosshairQueryDistance(cfg), 550.0f));
+
+    cfg.shadowDashCircleRatio = 1.20f;
+    EXPECT(NearlyEqual(ComputeMaxCrosshairQueryDistance(cfg), 700.0f * 1.50f * 1.20f));
+
+    cfg.shadowDashMaxDistance = 1400.0f;
+    EXPECT(NearlyEqual(ComputeMaxCrosshairQueryDistance(cfg), 1400.0f));
+
+    // 2. Live SetConfig duration transitions while Shroud is active.
+    cfg.duration = 0.0f;
+    OpenStealthController ctrl(cfg);
+    std::vector<Command>  cmds;
+    EXPECT(ctrl.ToggleHotkey(cmds) == StartResult::Accepted);
+    EXPECT(ctrl.IsActive());
+    EXPECT(ctrl.IsUnlimited());
+
+    // Unlimited -> timed
+    cfg.duration = 15.0f;
+    ctrl.SetConfig(cfg);
+    EXPECT(!ctrl.IsUnlimited());
+    EXPECT(NearlyEqual(ctrl.GetRemainingDuration(), 15.0f));
+    EXPECT(!ctrl.GetRenderFrame().isUnlimited);
+    EXPECT(NearlyEqual(ctrl.GetRenderFrame().maxDuration, 15.0f));
+
+    // Timed -> shorter timed (clamps remaining duration)
+    cfg.duration = 6.0f;
+    ctrl.SetConfig(cfg);
+    EXPECT(!ctrl.IsUnlimited());
+    EXPECT(NearlyEqual(ctrl.GetRemainingDuration(), 6.0f));
+    EXPECT(NearlyEqual(ctrl.GetRenderFrame().maxDuration, 6.0f));
+
+    // Timed -> unlimited
+    cfg.duration = 0.0f;
+    ctrl.SetConfig(cfg);
+    EXPECT(ctrl.IsUnlimited());
+    EXPECT(NearlyEqual(ctrl.GetRemainingDuration(), 0.0f));
+    EXPECT(ctrl.GetRenderFrame().isUnlimited);
+  }
 }  // namespace
 
 int main()
@@ -966,6 +1015,7 @@ int main()
   TestDaggerAmbushAndShadowDash();
   TestLifecycleReset();
   TestDetectionSnapshotSeqlock();
+  TestCrosshairQueryDistanceAndLiveDurationUpdate();
 
   std::cout << "ShadowsInTheDarkness.Tests: " << g_passed << " assertions passed, " << g_failed << " failed\n";
   return g_failed == 0 ? 0 : 1;

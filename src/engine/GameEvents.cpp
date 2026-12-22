@@ -2,6 +2,7 @@
 #include "engine/GameEvents.h"
 
 #include <array>
+#include <atomic>
 #include <cctype>
 
 namespace SITD::Engine
@@ -13,6 +14,7 @@ namespace SITD::Engine
     bool                             g_dataSinksRegistered{false};
     bool                             g_inputSinkRegistered{false};
     void*                            g_attachedGraphMgr{nullptr};
+    std::atomic<int>                 g_ignoreSyntheticAnimDepth{0};
 
     bool EqualsIgnoreCase(std::string_view a, std::string_view b) noexcept
     {
@@ -225,6 +227,17 @@ namespace SITD::Engine
         }
 
         if (a_event->target && a_event->target->IsPlayerRef()) {
+          // Ignore null/self hits and non-hostile magic items (buffs, potions, passive cloaks).
+          if (!a_event->cause || a_event->cause->IsPlayerRef()) {
+            return RE::BSEventNotifyControl::kContinue;
+          }
+          if (a_event->source != 0u) {
+            if (const auto* srcForm = RE::TESForm::LookupByID(a_event->source)) {
+              if (const auto* magic = srcForm->As<RE::MagicItem>(); magic && !magic->IsHostile()) {
+                return RE::BSEventNotifyControl::kContinue;
+              }
+            }
+          }
           QueueOnMainThread([]() {
             if (g_callbacks.onDamageTaken) {
               g_callbacks.onDamageTaken();
@@ -278,27 +291,31 @@ namespace SITD::Engine
         if (!a_event || !a_event->cell || !g_callbacks.isStealthActive || !g_callbacks.isStealthActive()) {
           return RE::BSEventNotifyControl::kContinue;
         }
-        auto* player = RE::PlayerCharacter::GetSingleton();
-        if (!player || !g_callbacks.getActiveAnchor) {
+        if (!g_callbacks.getActiveAnchor) {
           return RE::BSEventNotifyControl::kContinue;
         }
 
-        const auto  anchor     = g_callbacks.getActiveAnchor();
-        const auto* parentCell = player->GetParentCell();
-        const auto* worldspace = player->GetWorldspace();
-        const auto  curCellId  = parentCell ? parentCell->GetFormID() : 0u;
-        const auto  curWorldId = worldspace ? worldspace->GetFormID() : 0u;
+        QueueOnMainThread([]() {
+          if (!g_callbacks.isStealthActive || !g_callbacks.isStealthActive() || !g_callbacks.getActiveAnchor) {
+            return;
+          }
+          auto* player = RE::PlayerCharacter::GetSingleton();
+          if (!player) {
+            return;
+          }
+          const auto  anchor     = g_callbacks.getActiveAnchor();
+          const auto* parentCell = player->GetParentCell();
+          const auto* worldspace = player->GetWorldspace();
+          const auto  curCellId  = parentCell ? parentCell->GetFormID() : 0u;
+          const auto  curWorldId = worldspace ? worldspace->GetFormID() : 0u;
 
-        // Ignore exterior grid streaming within the same worldspace; reset only on real interior/worldspace transitions.
-        const bool worldChanged    = (curWorldId != anchor.worldspaceFormId);
-        const bool interiorChanged = (parentCell && parentCell->IsInteriorCell() && curCellId != anchor.cellFormId);
-        if (worldChanged || interiorChanged) {
-          QueueOnMainThread([]() {
-            if (g_callbacks.onLifecycleReset) {
-              g_callbacks.onLifecycleReset("CellChanged");
-            }
-          });
-        }
+          // Ignore exterior grid streaming within the same worldspace; reset only on real interior/worldspace transitions.
+          const bool worldChanged    = (curWorldId != anchor.worldspaceFormId);
+          const bool interiorChanged = (parentCell && parentCell->IsInteriorCell() && curCellId != anchor.cellFormId);
+          if ((worldChanged || interiorChanged) && g_callbacks.onLifecycleReset) {
+            g_callbacks.onLifecycleReset("CellChanged");
+          }
+        });
         return RE::BSEventNotifyControl::kContinue;
       }
     };
@@ -409,9 +426,22 @@ namespace SITD::Engine
           return RE::BSEventNotifyControl::kContinue;
         }
 
+        if (g_ignoreSyntheticAnimDepth.load(std::memory_order_acquire) > 0) {
+          return RE::BSEventNotifyControl::kContinue;
+        }
+
         auto dispatchAttack = [](Domain::WeaponKind weapon) {
           QueueOnMainThread([weapon]() {
             if (g_callbacks.onPlayerAttack) {
+              g_callbacks.onPlayerAttack(weapon);
+            }
+          });
+        };
+
+        auto dispatchEquippedAttack = [](bool preferLeftHand) {
+          QueueOnMainThread([preferLeftHand]() {
+            if (g_callbacks.onPlayerAttack) {
+              const auto weapon = ClassifyEquippedAttackWeapon(RE::PlayerCharacter::GetSingleton(), preferLeftHand);
               g_callbacks.onPlayerAttack(weapon);
             }
           });
@@ -424,19 +454,27 @@ namespace SITD::Engine
         } else if (EqualsIgnoreCase(tag, "SoundPlay.WPNSwingUnarmed")) {
           dispatchAttack(Domain::WeaponKind::Unarmed);
         } else if (EqualsIgnoreCase(tag, "attackStartLeft") || EqualsIgnoreCase(tag, "weaponLeftSwing")) {
-          const auto weapon = ClassifyEquippedAttackWeapon(RE::PlayerCharacter::GetSingleton(), true);
-          dispatchAttack(weapon);
+          dispatchEquippedAttack(true);
         } else if (
           EqualsIgnoreCase(tag, "attackStart") || EqualsIgnoreCase(tag, "weaponSwing") ||
           EqualsIgnoreCase(tag, "PowerAttack_Start")) {
-          const auto weapon = ClassifyEquippedAttackWeapon(RE::PlayerCharacter::GetSingleton(), false);
-          dispatchAttack(weapon);
+          dispatchEquippedAttack(false);
         }
 
         return RE::BSEventNotifyControl::kContinue;
       }
     };
   }  // namespace
+
+  GameEvents::ScopedIgnoreSyntheticAnim::ScopedIgnoreSyntheticAnim() noexcept
+  {
+    g_ignoreSyntheticAnimDepth.fetch_add(1, std::memory_order_acq_rel);
+  }
+
+  GameEvents::ScopedIgnoreSyntheticAnim::~ScopedIgnoreSyntheticAnim() noexcept
+  {
+    g_ignoreSyntheticAnimDepth.fetch_sub(1, std::memory_order_acq_rel);
+  }
 
   void GameEvents::Configure(const Domain::OpenStealthConfig* config, GameEventCallbacks callbacks)
   {

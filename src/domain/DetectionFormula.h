@@ -47,6 +47,8 @@ namespace SITD::Domain
     bool                     isHighAlert,
     const OpenStealthConfig& cfg) noexcept;
 
+  [[nodiscard]] float ComputeMaxCrosshairQueryDistance(const OpenStealthConfig& cfg) noexcept;
+
   [[nodiscard]] ShadowDashPlan ComputeShadowDashPlan(
     Vec3                     playerPos,
     Vec3                     targetPos,
