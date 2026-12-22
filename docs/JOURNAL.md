@@ -493,3 +493,20 @@
   - В `D3D11DecalFrameData` добавлены мировые позиции `playerWorldPos` и `enemyWorldPos` для пересчёта `invViewProjCamRel` по живому `RE::Main::WorldRootCamera()`.
 - [ImGuiOpenStealthRenderer.h](file:///D:/projects/ShadowsInTheDarkness/src/engine/ImGuiOpenStealthRenderer.h) / [ImGuiOpenStealthRenderer.cpp](file:///D:/projects/ShadowsInTheDarkness/src/engine/ImGuiOpenStealthRenderer.cpp):
   - Установлен `write_call<5>` хук `OnPreUIDrawThunk` на `REL::ID(35556) + 0x3AB` (с проверкой опкода `0xE8` и автоматическим fallback на старый SMF `addCallback` при несовпадении); все 2D-элементы HUD (ромб + кольцо `0.50 с`, `Shadow Mark`, внеэкранные дуги, таймер, ImGui fallback) оставлены в `SKSEMenuFramework::RenderHud()`.
+
+---
+
+## 2026-12-22 — Мягкие «теневые» конусы (`D3D11DecalPass`) и эмуляция скрытности в присяде (`[Shroud] CountAsSneaking`)
+
+### RE-диагностика эмуляции скрытности (`SkyrimSE.exe 1.5.97` + `STB.dll` + `OpenAnimationReplacer.dll`)
+- Проверено, что выставление `actorState1.sneaking = 1` (бит `0x200` по `[actor + 0xC0]`) **не подходит для сборки `STB`**: оно замедляет игрока до `NPC_Sneaking_MT` (`ID 36825`), триггерит OAR-анимации присяда (`+0x124E70`), блокирует спринт в `STB.dll` (`SprintDecision`), заставляет `TKDodge` приседать при попытке отменить несуществующий присяд и конфликтует с `PlayerVisualController::SetAlpha` в `Stealth::SneakVisual::Tick`.
+- Вместо этого выбраны **3 точечных `write_call<5>` хука** на вызовы `ActorState::DoGetMoveModeBits(rcx, 0x200)` (`SE ID 38030`), сохраняющих `actorState1.sneaking = 0` и проверки `!IsSwimming() && !IsOnMount()`:
+  - `ID 21118 + 0x30` (`GameFunc__native::IsSneaking` — `TESCondition` перков, заклинаний, магических эффектов, диалогов, AI-пакетов и консоли);
+  - `ID 54156 + 0x19` (`papyrus__Actor::IsSneaking` — Papyrus `Actor.IsSneaking()`);
+  - `ID 19632 + 0x19` (`Actor::IsSneaking` — карманная кража, сник-атаки, VATS, скрытность при преступлениях, LOS).
+
+### Реализация
+- [SPEC.md](file:///D:/projects/ShadowsInTheDarkness/docs/SPEC.md): зафиксированы требования и BDD-сценарий #8 для `CountAsSneaking`, обновлено описание мягких теневых конусов.
+- [ShadowsInTheDarkness.ini](file:///D:/projects/ShadowsInTheDarkness/config/ShadowsInTheDarkness.ini), [OpenStealthConfig.h](file:///D:/projects/ShadowsInTheDarkness/src/domain/OpenStealthConfig.h) / [OpenStealthConfig.cpp](file:///D:/projects/ShadowsInTheDarkness/src/domain/OpenStealthConfig.cpp), [DebugMenu.cpp](file:///D:/projects/ShadowsInTheDarkness/src/engine/DebugMenu.cpp), [MainTests.cpp](file:///D:/projects/ShadowsInTheDarkness/tests/MainTests.cpp): добавлен флаг `[Shroud] CountAsSneaking=1` и живой чекбокс `Count As Sneaking (Perks/Effects/Pickpocket)`.
+- [SneakStateEmulation.h](file:///D:/projects/ShadowsInTheDarkness/src/engine/SneakStateEmulation.h) / [SneakStateEmulation.cpp](file:///D:/projects/ShadowsInTheDarkness/src/engine/SneakStateEmulation.cpp) и [Plugin.cpp](file:///D:/projects/ShadowsInTheDarkness/src/Plugin.cpp): реализованы 3 хука (строгое сравнение указателей без разыменования `a_state` из-за `(ActorState*)0xB8` в `ID 21118`), мгновенный `ActiveEffect::EvaluateConditions(0.0f, true)` по снимку активных эффектов с `kHasConditions && !kDispelled`, и нулевой `CarryWeight`-толчок для пересчёта перков скорости.
+- [D3D11DecalPass.cpp](file:///D:/projects/ShadowsInTheDarkness/src/engine/D3D11DecalPass.cpp): расширен ранний выход (`radius * 1.15 + 48`), добавлено широкое размытие краёв секторов и конуса тревоги (двойной smoothstep/S-curve), медленная низкочастотная волновая диффузия, мягкое диффузное световое пятно направления взгляда вместо жёстких линий и дымчатый тёмно-багровый бленд конуса тревоги с сохранением контраста земли.

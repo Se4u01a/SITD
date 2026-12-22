@@ -159,7 +159,7 @@ float4 PSMain(VSOut input) : SV_Target
                     float3 delta    = relPos - enemyRel;
 
                     float r = length(delta.xy);
-                    if (r > radius + 24.0 || delta.z > radius * vUpRatio + 16.0 || -delta.z > radius * vDownRatio + 30.0) {
+                    if (r > radius * 1.15 + 48.0 || delta.z > radius * vUpRatio + 16.0 || -delta.z > radius * vDownRatio + 30.0) {
                         continue;
                     }
 
@@ -180,9 +180,7 @@ float4 PSMain(VSOut input) : SV_Target
                     bool  isHighLevel = (bits & 4u) != 0u;
                     float losAlpha    = hasLOS ? 1.0 : 0.35;
 
-                    float aa       = clamp(fwidth(r) * 1.25, 1.5, 16.0);
-                    float edgeSoft = max(aa, 12.0);
-                    float mainRad  = 1.0 - smoothstep(radius - edgeSoft, radius + max(aa, 4.0), r);
+                    float aa = clamp(fwidth(r) * 1.25, 1.5, 16.0);
 
                     // Enemy-local forward/right basis (Skyrim yaw: 0 = +Y North, +pi/2 = +X East).
                     float  facingYaw = g_Enemies[i].facingAndPad.x;
@@ -193,39 +191,52 @@ float4 PSMain(VSOut input) : SV_Target
                     float  lookDiff  = atan2(localSide, localFwd);  // [0, pi], symmetric & branch-cut free in front
                     float  lookAA    = clamp(aa / max(r, 12.0), 0.008, 0.08);
 
-                    // 90-degree primary vision cone (brighter near gaze centerline).
-                    float mainAng     = 1.0 - smoothstep(mainHalf - lookAA, mainHalf + lookAA, lookDiff);
-                    float mainMask    = mainAng * mainRad;
-                    float centerFocus = lerp(0.86, 1.08, cos(saturate(lookDiff / max(mainHalf, 0.05)) * 1.5707963));
+                    // Subtle low-frequency shadow-edge diffusion (slow organic wave, zero grainy noise).
+                    float softWave  = 0.5 * sin(lookDiff * 7.0 + r * 0.018 - g_Params.z * 0.85) +
+                                      0.5 * cos(lookDiff * 11.0 - r * 0.012 + g_Params.z * 0.55);
+                    float radJitter = softWave * radius * 0.040;
+                    float angJitter = softWave * 0.032;
 
-                    // 30-degree left + 30-degree right peripheral vision wings (softer illumination).
-                    float periphR    = max(radius * periphRadMult, 1.0);
-                    float periphRad  = 1.0 - smoothstep(periphR - edgeSoft, periphR + max(aa, 4.0), r);
-                    float outerAng   = 1.0 - smoothstep(totalHalf - lookAA, totalHalf + lookAA, lookDiff);
-                    float periphMask = saturate(outerAng - mainAng) * periphRad;
+                    float originSoft = smoothstep(8.0, 44.0, r);
+                    float radFeather = max(aa * 2.5, clamp(radius * 0.26, 40.0, 155.0));
+                    float mainRad    = 1.0 - smoothstep(radius - radFeather, radius + radFeather * 0.22, r + radJitter);
+                    mainRad          = mainRad * mainRad * (3.0 - 2.0 * mainRad) * originSoft;
+
+                    // 90-degree primary vision cone with wide shadow-soft angular penumbra.
+                    float mainAngFeather  = max(lookAA * 2.5, 0.22);
+                    float outerAngFeather = max(lookAA * 3.0, 0.28);
+                    float mainAng         = 1.0 - smoothstep(mainHalf - mainAngFeather * 0.65, mainHalf + mainAngFeather * 0.55, lookDiff + angJitter);
+                    mainAng               = mainAng * mainAng * (3.0 - 2.0 * mainAng);
+                    float mainMask        = mainAng * mainRad;
+                    float centerFocus     = lerp(0.68, 1.10, pow(cos(saturate(lookDiff / max(mainHalf, 0.05)) * 1.5707963), 1.4));
+
+                    // 30-degree left + 30-degree right peripheral wings melting smoothly into shadow.
+                    float periphR       = max(radius * periphRadMult, 1.0);
+                    float periphFeather = max(aa * 2.5, clamp(periphR * 0.28, 40.0, 155.0));
+                    float periphRad     = 1.0 - smoothstep(periphR - periphFeather, periphR + periphFeather * 0.22, r + radJitter);
+                    periphRad           = periphRad * periphRad * (3.0 - 2.0 * periphRad) * originSoft;
+                    float outerAng      = 1.0 - smoothstep(totalHalf - outerAngFeather * 0.70, totalHalf + outerAngFeather * 0.40, lookDiff + angJitter);
+                    outerAng            = outerAng * outerAng * (3.0 - 2.0 * outerAng);
+                    float periphMask    = saturate(outerAng - mainAng) * periphRad;
 
                     // Rear blind spot stays unlit when VisionConeOnly=1 (faint when legacy 360 mode).
                     float backMask = (1.0 - coneOnly) * saturate(1.0 - outerAng) * mainRad;
 
-                    // Crisp gaze direction cues: +/-45 deg wing dividers + center sightline + forward chevron.
-                    float dDiv    = abs(lookDiff - mainHalf) * r;
-                    float divLine = (1.0 - smoothstep(1.2, 3.6, dDiv)) * min(mainRad, periphRad) *
-                                    smoothstep(24.0, 56.0, r) * step(mainHalf + 0.02, totalHalf);
-
-                    float tipDist   = clamp(radius * 0.30, 55.0, 125.0);
-                    float chevHalfW = clamp(radius * 0.09, 18.0, 32.0);
-                    float chevDist  = abs((localFwd + localSide) - tipDist);
-                    float chevMask  = (1.0 - smoothstep(1.8, 5.2, chevDist)) *
-                                      (1.0 - smoothstep(chevHalfW - 4.0, chevHalfW + 4.0, localSide)) *
-                                      step(0.0, localFwd) * mainRad;
-                    float axisLine  = (1.0 - smoothstep(1.5, 4.8, localSide)) *
-                                      smoothstep(26.0, 52.0, localFwd) *
-                                      (1.0 - smoothstep(tipDist - 6.0, tipDist + 4.0, localFwd)) * mainRad;
-                    float gazeAccent = max(chevMask * 0.45, max(axisLine * 0.25, divLine * 0.20));
+                    // Soft diffused gaze bloom (replaces crisp wireframe dividers/chevron with shadow-mist cue).
+                    float tipDist    = clamp(radius * 0.28, 52.0, 118.0);
+                    float chevHalfW  = clamp(radius * 0.11, 22.0, 38.0);
+                    float chevDist   = abs((localFwd + localSide) - tipDist);
+                    float softChev   = (1.0 - smoothstep(3.0, 26.0, chevDist)) *
+                                       (1.0 - smoothstep(chevHalfW * 0.45, chevHalfW + 14.0, localSide)) *
+                                       smoothstep(10.0, 38.0, localFwd) * mainRad;
+                    float softBeam   = (1.0 - smoothstep(2.0, 24.0, localSide)) *
+                                       smoothstep(18.0, 56.0, localFwd) *
+                                       (1.0 - smoothstep(tipDist * 0.65, tipDist + 28.0, localFwd)) * mainRad;
+                    float gazeAccent = max(softChev * 0.26, softBeam * 0.18);
 
                     float zoneBrightness = max(mainMask * centerFocus, max(periphMask * 0.40, backMask * 0.22));
                     float normR          = saturate(r / max(radius, 1.0));
-                    float falloff        = lerp(1.0, 0.78, normR * normR);
+                    float falloff        = lerp(1.0, 0.52, pow(normR, 1.30));
                     float litWeight      = saturate(max(zoneBrightness, gazeAccent)) * groundMask * losAlpha;
 
                     float4 baseCol   = isHighAlert ? g_HighAlertColor : g_CircleColor;
@@ -240,22 +251,31 @@ float4 PSMain(VSOut input) : SV_Target
                         bestLitBoost    = boost;
                     }
 
-                    // Growing dark crimson Alert Cone on the ground.
+                    // Growing dark crimson Alert Cone (smoky blurred shadow plume).
                     float coneProg = g_Enemies[i].coneAndFlags.x;
                     if (coneProg > 0.005) {
-                        float coneLen = max(radius * saturate(coneProg), 4.0);
-                        if (r <= coneLen + aa + 4.0) {
-                            float coneYaw = g_Enemies[i].coneAndFlags.y;
-                            float halfAng = g_Enemies[i].coneAndFlags.z;
-                            float pxYaw   = atan2(delta.x, delta.y);
-                            float angDiff = abs(atan2(sin(pxYaw - coneYaw), cos(pxYaw - coneYaw)));
-                            float angAA   = clamp(fwidth(angDiff) * 1.25, 0.008, 0.08);
+                        float coneLen     = max(radius * saturate(coneProg), 8.0);
+                        float coneRadSoft = max(aa * 3.0, clamp(coneLen * 0.38, 24.0, 125.0));
+                        if (r <= coneLen + coneRadSoft * 0.45 + 8.0) {
+                            float coneYaw  = g_Enemies[i].coneAndFlags.y;
+                            float halfAng  = g_Enemies[i].coneAndFlags.z;
+                            float pxYaw    = atan2(delta.x, delta.y);
+                            float angDiff  = abs(atan2(sin(pxYaw - coneYaw), cos(pxYaw - coneYaw)));
+                            float angAA    = clamp(fwidth(angDiff) * 1.25, 0.008, 0.08);
+                            float coneWave = 0.5 * sin(pxYaw * 9.0 + r * 0.024 - g_Params.z * 2.0) +
+                                             0.5 * cos(pxYaw * 13.0 - r * 0.017 + g_Params.z * 1.3);
 
-                            float angMask    = 1.0 - smoothstep(halfAng - angAA, halfAng + angAA, angDiff);
-                            float radMask    = 1.0 - smoothstep(coneLen - aa, coneLen + aa, r);
-                            float coneMask   = angMask * radMask * groundMask * (hasLOS ? 1.0 : 0.42);
-                            float radialGrad = 0.78 + 0.22 * smoothstep(0.0, coneLen, r);
-                            float pulse      = 1.0 + 0.12 * smoothstep(0.65, 1.0, coneProg) * sin(g_Params.z * 10.0);
+                            float coneAngSoft = max(angAA * 3.0, halfAng * 0.58);
+                            float angMask     = 1.0 - smoothstep(halfAng * 0.48, halfAng + coneAngSoft * 0.48, angDiff + coneWave * 0.036);
+                            angMask           = angMask * angMask * (3.0 - 2.0 * angMask);
+
+                            float radMask     = 1.0 - smoothstep(max(0.0, coneLen - coneRadSoft), coneLen + coneRadSoft * 0.28, r + coneWave * coneRadSoft * 0.14);
+                            radMask           = radMask * radMask * (3.0 - 2.0 * radMask);
+                            float coneOrigin  = smoothstep(4.0, 28.0, r);
+
+                            float coneMask    = angMask * radMask * coneOrigin * groundMask * (hasLOS ? 1.0 : 0.40);
+                            float radialGrad  = lerp(0.95, 0.62, saturate(r / max(coneLen, 1.0)));
+                            float pulse       = 1.0 + 0.10 * smoothstep(0.65, 1.0, coneProg) * sin(g_Params.z * 8.0);
 
                             maxConeAlpha = max(maxConeAlpha, saturate(coneMask * radialGrad * g_ConeColor.a * pulse));
                         }
@@ -270,11 +290,11 @@ float4 PSMain(VSOut input) : SV_Target
                     col                = lerp(col, litGround, w);
                 }
 
-                // Apply deep dark crimson alert cone (multiplicative + crimson tint so terrain detail stays sharp).
+                // Apply deep diffused crimson alert shadow (preserves ground contrast without hard painted edges).
                 if (maxConeAlpha > 0.002) {
-                    float  cW      = saturate(maxConeAlpha * fade);
-                    float3 coneLit = lerp(sceneRGB * float3(1.10, 0.24, 0.24), g_ConeColor.rgb, 0.58) + g_ConeColor.rgb * 0.06;
-                    col            = lerp(col, coneLit, cW);
+                    float  cW         = smoothstep(0.0, 1.0, saturate(maxConeAlpha * fade));
+                    float3 coneShadow = lerp(col * float3(0.74, 0.16, 0.16), g_ConeColor.rgb * (0.36 + 0.92 * luma), 0.56) + g_ConeColor.rgb * 0.04;
+                    col               = lerp(col, coneShadow, cW);
                 }
             }
         }

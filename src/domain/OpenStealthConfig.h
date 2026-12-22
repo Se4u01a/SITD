@@ -25,6 +25,7 @@ namespace SITD::Domain
     bool  shadowEffectShader{true};
     bool  shroudEnterSound{true};
     float shroudAmbientVolume{1.0f};
+    bool  countAsSneaking{true};
     bool  requireDaggerToEnter{true};
     bool  breakOnEquipNonDagger{true};
     bool  breakOnSprint{false};

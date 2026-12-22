@@ -1,6 +1,6 @@
 # Архитектура системы — ShadowsInTheDarkness (`SITD`)
 
-> **Статус документа:** `Этап 5.5` — Pre-UI 3D-хук для совместимости с `MD's Graphics Lite` (`Community Shaders v2.0.6` FrameGen / DLSS / `Effects11`), деплой по умолчанию на `[STB] Mod Organizer` (`STB`), `CombatRadiusMult = 1.5`, вертикаль `±35%` и non-cancel `X` с удержанием `0.50 с` (эксперимент `[LightZones]` убран и отложен).
+> **Статус документа:** `Этап 5.5` — мягкие «теневые» размытые конусы в `D3D11DecalPass`, флаг `[Shroud] CountAsSneaking = 1` (`SneakStateEmulation`), Pre-UI 3D-хук для совместимости с `MD's Graphics Lite` (`Community Shaders v2.0.6`), деплой на `[STB] Mod Organizer` (`STB`), `CombatRadiusMult = 1.5`, вертикаль `±35%` и non-cancel `X` (`0.50 с`).
 
 ---
 
@@ -35,6 +35,7 @@
 | - BackstabDebuff         [OK] |             | - StealthForms + HavokRay      [OK] |
 |                               |             | - StealthAudio + BlinkVfx      [OK] |
 |                               |             | - BackstabDebuffController     [OK] |
+|                               |             | - SneakStateEmulation          [OK] |
 |                               |             | - AmbushSystem + ShadowDash    [OK] |
 | - OpenStealthRenderData  [OK] |---frame---->| - IOpenStealthRenderer         [OK] |
 |                               |             |   -> D3D11DecalPass (Z-buf)    [OK] |
@@ -77,6 +78,13 @@
    - **Замедление разворота NPC (`Shadow Mark`):** lock-free vtable-хук `VTABLE_Character[0]` (`REL::ID(261397)`) слот `0x11A` (`Character::ModifyMovementData`, `REL::ID(36965)`, не затрагивает `PlayerCharacter` и не конфликтует с `TrueDirectionalMovement`), перехватывает и AI `MovementControllerNPC`, и `AMR` root-motion поворот, масштабируя `a_deltaAngle.z` (`MarkTurnSpeedMult`, дефолт `0.70` = −30% от базовой) и опционально клампя по `MarkMaxTurnDegPerSec` (дефолт `0.0`). `middleHigh->rotationSpeed.z` намеренно **не** перезаписывается, т.к. `MovementHandlerAgentAngleController` (`ID 90085`) читает его как `v_prev` интегратора скорости. До `8` целей в фиксированных атомиках (`g_atomicMarks`), переживает выход из `Shroud`.
 8. **Трекинг удержания `X` (`Skyrim SE 1.5.97`, `[OK]`):**
    - `GameEvents` отслеживает состояние клавиши `X` (`g_hotkeyHeld` + `g_hotkeyBlockHoldUntilRelease`, очистка `IsUp()` выполняется до проверки открытых меню), предотвращая выход из `Shroud` при `HotkeyCanCancelShroud = 0` и ложный заряд на первом нажатии входа.
+9. **Эмуляция скрытности стоя (`SneakStateEmulation`, `Skyrim SE 1.5.97`, `[OK]`):**
+   - Управляется флагом `[Shroud] CountAsSneaking = 1` (активна во время `Shroud of Shadow` и `AmbushWindow` при `ApplySneakAttack = 1`).
+   - 3 точечных `write_call<5>` хука на вызовы `ActorState::DoGetMoveModeBits(rcx, 0x200)` (`SE ID 38030`), проверяющих **только равенство указателя** `a_state == player->AsActorState()` (без разыменования, т.к. `ID 21118` передаёт `(ActorState*)0xB8` для null/non-Actor):
+     - `REL::ID(21118) + 0x30` (`GameFunc__native::IsSneaking` — все `TESCondition` перков, заклинаний, магических эффектов, диалогов, AI-пакетов и консоли);
+     - `REL::ID(54156) + 0x19` (`papyrus__Actor::IsSneaking` — все Papyrus-скрипты `Actor.IsSneaking()`);
+     - `REL::ID(19632) + 0x19` (`Actor::IsSneaking` — карманная кража, сник-атаки, VATS, скрытность при преступлениях, LOS).
+   - Поле `actorState1.sneaking` намеренно остаётся `0`, что полностью исключает замедление `NPC_Sneaking_MT`, смену анимаций в OAR и конфликты с `STB.dll` (блокировка спринта, присед от `TKDodge`, `AttackBlockLock`, борьба за `SetAlpha`). При смене состояния мгновенно вызывается `ActiveEffect::EvaluateConditions(0.0f, true)` (через предварительный снимок списка эффектов) и нулевой `CarryWeight`-толчок для пересчёта перков скорости.
 
 ---
 

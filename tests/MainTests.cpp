@@ -59,6 +59,7 @@ namespace
     EXPECT(defaults.shadowEffectShader);
     EXPECT(defaults.shroudEnterSound);
     EXPECT(NearlyEqual(defaults.shroudAmbientVolume, 1.0f));
+    EXPECT(defaults.countAsSneaking);
     EXPECT(!defaults.breakOnSprint);
     EXPECT(defaults.breakOnSpellCast);
     EXPECT(defaults.breakOnNonDaggerAttack);
@@ -136,6 +137,7 @@ PlayerStealthAlpha=0.40
 ShadowEffectShader=0
 ShroudEnterSound=0
 ShroudAmbientVolume=0.35
+CountAsSneaking=0
 BreakOnSprint=1
 BreakOnSpellCast=0
 BreakOnNonDaggerAttack=0
@@ -256,6 +258,7 @@ LogLevel=debug
     EXPECT(!cfg.shadowEffectShader);
     EXPECT(!cfg.shroudEnterSound);
     EXPECT(NearlyEqual(cfg.shroudAmbientVolume, 0.35f));
+    EXPECT(!cfg.countAsSneaking);
     EXPECT(cfg.breakOnSprint);
     EXPECT(!cfg.breakOnSpellCast);
     EXPECT(!cfg.breakOnNonDaggerAttack);

@@ -18,6 +18,7 @@
 #include "engine/PhantomVisualAdapter.h"
 #include "engine/PlayerVisualController.h"
 #include "engine/ShadowDash.h"
+#include "engine/SneakStateEmulation.h"
 #include "engine/StealthAudio.h"
 #include "engine/StealthForms.h"
 
@@ -142,6 +143,16 @@ namespace
       std::memory_order_release);
   }
 
+  void SyncSneakEmulation(RE::PlayerCharacter* player)
+  {
+    if (!g_runtime) return;
+    const bool wantSneak =
+      g_runtime->config.countAsSneaking &&
+      (g_runtime->controller.IsActive() ||
+       (g_runtime->config.applySneakAttack && g_runtime->controller.IsAmbushWindowOpen()));
+    Engine::SneakStateEmulation::SetActive(wantSneak, player);
+  }
+
   void ExecuteCommands(const std::vector<Domain::Command>& commands, RE::PlayerCharacter* player)
   {
     if (!g_runtime) return;
@@ -209,6 +220,7 @@ namespace
     }
 
     SyncMirrors();
+    SyncSneakEmulation(player);
   }
 
   void ResetSession(RE::PlayerCharacter* player, const char* reason)
@@ -218,6 +230,7 @@ namespace
     g_runtime->controller.Reset(cmds);
     g_runtime->pendingSnapshotClear = false;
     g_runtime->snapshot.Clear();
+    Engine::SneakStateEmulation::Reset();
     g_runtime->sensor.Reset();
     Engine::GameEvents::ResetHotkeyState();
     g_runtime->phantom.Reset();
@@ -303,6 +316,7 @@ namespace
       ExecuteCommands(g_runtime->scratchCommands, player);
     } else {
       SyncMirrors();
+      SyncSneakEmulation(player);
     }
 
     // Draw dagger smoothly while holding X to charge Shadow Blink so TryStartPairedBackstab sees IsWeaponDrawn().
@@ -589,6 +603,7 @@ namespace
             []() { ResetSession(RE::PlayerCharacter::GetSingleton(), "MainMenu"); });
           (void)Engine::ShadowDash::InstallHooks();
           (void)Engine::BackstabDebuffController::InstallHooks();
+          (void)Engine::SneakStateEmulation::InstallHooks();
           const bool ambOk    = Engine::AmbushSystem::Install(Engine::AmbushSystemHooks{
               .config            = &g_runtime->config,
               .detectionSnapshot = &g_runtime->snapshot,
@@ -674,6 +689,7 @@ namespace
                   }
                 }
                 SyncMirrors();
+                SyncSneakEmulation(RE::PlayerCharacter::GetSingleton());
               });
             }
           },

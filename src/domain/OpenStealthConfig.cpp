@@ -241,6 +241,7 @@ namespace SITD::Domain
         else if (key == "shadoweffectshader") cfg.shadowEffectShader = ParseBool(val, cfg.shadowEffectShader);
         else if (key == "shroudentersound") cfg.shroudEnterSound = ParseBool(val, cfg.shroudEnterSound);
         else if (key == "shroudambientvolume") cfg.shroudAmbientVolume = ParseFloat(val, cfg.shroudAmbientVolume);
+        else if (key == "countassneaking") cfg.countAsSneaking = ParseBool(val, cfg.countAsSneaking);
         else if (key == "requiredaggertoenter") cfg.requireDaggerToEnter = ParseBool(val, cfg.requireDaggerToEnter);
         else if (key == "breakonequipnondagger") cfg.breakOnEquipNonDagger = ParseBool(val, cfg.breakOnEquipNonDagger);
         else if (key == "breakonsprint") cfg.breakOnSprint = ParseBool(val, cfg.breakOnSprint);
