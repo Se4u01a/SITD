@@ -46,6 +46,7 @@ namespace SITD::Engine
         changed |= api.sliderFloat("Speed Bonus (%)", &g_uiConfig.speedBonus, 0.0f, 150.0f, "%.0f%%", 0);
         changed |= api.sliderFloat("Player Alpha", &g_uiConfig.playerStealthAlpha, 0.05f, 1.0f, "%.2f", 0);
         changed |= api.checkbox("Shadow Effect Shader (DA02ArmorShadow)", &g_uiConfig.shadowEffectShader);
+        changed |= api.sliderFloat("Shroud Ambient Volume", &g_uiConfig.shroudAmbientVolume, 0.0f, 1.0f, "%.2f", 0);
         changed |= api.checkbox("Require Dagger To Enter", &g_uiConfig.requireDaggerToEnter);
         changed |= api.checkbox("Break On Equip Sword / Non-Dagger", &g_uiConfig.breakOnEquipNonDagger);
         changed |= api.checkbox("Break On Sprint", &g_uiConfig.breakOnSprint);
@@ -116,6 +117,8 @@ namespace SITD::Engine
         changed |= api.sliderFloat("Dash Dissolve Alpha", &g_uiConfig.shadowDashDissolveAlpha, 0.02f, 1.0f, "%.2f", 0);
         changed |= api.sliderFloat("Blink FOV Kick (deg)", &g_uiConfig.shadowDashFovBoost, 0.0f, 25.0f, "%.1f", 0);
         changed |= api.checkbox("Blink & Slash Sounds", &g_uiConfig.shadowDashSound);
+        changed |= api.checkbox("Mute Ambient Wind During Ambush", &g_uiConfig.ambushMuteAmbient);
+        changed |= api.checkbox("Mute Paired Killmove SFX", &g_uiConfig.ambushMuteKillMoveSound);
         changed |= api.checkbox("Cinematic Slow-Mo on Backstab", &g_uiConfig.ambushSlowMo);
         changed |= api.sliderFloat("Slow-Mo World Speed", &g_uiConfig.ambushSlowWorld, 0.05f, 1.0f, "%.2fx", 0);
         changed |= api.sliderFloat("Slow-Mo Player Speed", &g_uiConfig.ambushSlowPlayer, 0.25f, 2.0f, "%.2fx", 0);

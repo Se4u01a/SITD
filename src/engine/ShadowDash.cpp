@@ -19,6 +19,7 @@ namespace SITD::Engine
     constexpr float        kHitstopScale           = 0.03f;
     constexpr float        kRecoveryExitDelaySec   = 0.18f;
     constexpr float        kBlinkSmokeFadeCutSec   = 0.25f;  // Stop ShadowmereTransFXS / TimeFade emitters quickly so smoke dissipates within ~1.0s
+    constexpr float        kAmbushAudioDuckTailSec = 0.65f;  // Keep ambient wind muted briefly across teleport & paired exit before smooth fade-in
     constexpr float        kBackstabTimeoutSec     = 0.85f;
     constexpr float        kPairedTimeoutSec       = 4.20f;
     constexpr float        kFaceTrackDurationSec   = 0.14f;
@@ -53,10 +54,16 @@ namespace SITD::Engine
     bool                                g_animSpeedHooksInstalled{false};
     std::atomic<RE::FormID>             g_speedBoostVictimFormId{0u};
     std::atomic<float>                  g_speedBoostMult{1.0f};
+    std::atomic<bool>                   g_localHitstopActive{false};
+    std::atomic<RE::FormID>             g_localHitstopTargetId{0u};
 
     void PlayerModifyAnimUpdateThunk(RE::Actor* self, RE::BSAnimationUpdateData& data)
     {
       g_origPlayerModifyAnimUpdate(self, data);
+      if (g_localHitstopActive.load(std::memory_order_acquire)) {
+        data.deltaTime *= kHitstopScale;
+        return;
+      }
       if (g_speedBoostVictimFormId.load(std::memory_order_acquire) != 0u) {
         const float mult = g_speedBoostMult.load(std::memory_order_relaxed);
         if (std::isfinite(mult) && std::fabs(mult - 1.0f) > 1e-2f) {
@@ -68,6 +75,13 @@ namespace SITD::Engine
     void CharModifyAnimUpdateThunk(RE::Actor* self, RE::BSAnimationUpdateData& data)
     {
       g_origCharModifyAnimUpdate(self, data);
+      if (g_localHitstopActive.load(std::memory_order_acquire)) {
+        const RE::FormID hsTarget = g_localHitstopTargetId.load(std::memory_order_acquire);
+        if (hsTarget != 0u && self && self->GetFormID() == hsTarget) {
+          data.deltaTime *= kHitstopScale;
+          return;
+        }
+      }
       const RE::FormID targetId = g_speedBoostVictimFormId.load(std::memory_order_acquire);
       if (targetId != 0u && self && self->GetFormID() == targetId) {
         const float mult = g_speedBoostMult.load(std::memory_order_relaxed);
@@ -739,11 +753,16 @@ namespace SITD::Engine
     if (hitstopActive_) {
       if (now >= hitstopUntil_) {
         hitstopActive_ = false;
-        if (!slowActive_ && vats && std::fabs(vats->magicTimeSlowdown - kHitstopScale) < 1e-3f) {
-          vats->SetMagicTimeSlowdown(0.0f, 1.0f);
+        g_localHitstopActive.store(false, std::memory_order_release);
+        g_localHitstopTargetId.store(0u, std::memory_order_release);
+        if (hitstopUsesVats_) {
+          hitstopUsesVats_ = false;
+          if (!slowActive_ && vats && std::fabs(vats->magicTimeSlowdown - kHitstopScale) < 1e-3f) {
+            vats->SetMagicTimeSlowdown(0.0f, 1.0f);
+          }
         }
       } else {
-        if (vats && vats->mode == RE::VATS::VATS_MODE::kNone) {
+        if (hitstopUsesVats_ && vats && vats->mode == RE::VATS::VATS_MODE::kNone) {
           vats->SetMagicTimeSlowdown(kHitstopScale, kHitstopScale);
           slowLastWorld_ = kHitstopScale;
         }
@@ -795,10 +814,13 @@ namespace SITD::Engine
 
   void ShadowDash::EndSlowMoAndHitstop() noexcept
   {
-    const bool hadAny = slowActive_ || hitstopActive_;
-    slowActive_       = false;
-    hitstopActive_    = false;
-    if (!hadAny) {
+    const bool hadVats = slowActive_ || hitstopUsesVats_;
+    slowActive_        = false;
+    hitstopActive_     = false;
+    hitstopUsesVats_   = false;
+    g_localHitstopActive.store(false, std::memory_order_release);
+    g_localHitstopTargetId.store(0u, std::memory_order_release);
+    if (!hadVats) {
       return;
     }
 
@@ -811,7 +833,106 @@ namespace SITD::Engine
     slowLastWorld_ = 0.0f;
   }
 
-  void ShadowDash::Reset(RE::PlayerCharacter* player) noexcept
+  void ShadowDash::UpdateAudioDucking(float dt, const Domain::OpenStealthConfig& config, bool isShroudActive) noexcept
+  {
+    if (ambushAudioDuckTimer_ > 0.0f) {
+      ambushAudioDuckTimer_ = std::max(0.0f, ambushAudioDuckTimer_ - dt);
+    }
+
+    const bool inAmbushMotion =
+      blinkDelayActive_ || active_ || pendingArrivalStrike_ || pairedActive_ || ambushAudioDuckTimer_ > 0.0f;
+
+    float targetAmb = 1.0f;
+    if (inAmbushMotion && config.ambushMuteAmbient) {
+      targetAmb = 0.0f;
+    } else if (isShroudActive) {
+      targetAmb = std::clamp(config.shroudAmbientVolume, 0.0f, 1.0f);
+    }
+
+    const float targetKm = ((pairedActive_ || pendingArrivalStrike_) && config.ambushMuteKillMoveSound) ? 0.0f : 1.0f;
+
+    bool anyChanged = false;
+    auto stepCategory = [dt, &anyChanged](CategoryDuckState& st, float targetMult) {
+      const float clampedTarget = std::clamp(targetMult, 0.0f, 1.0f);
+      if (!st.captured && clampedTarget >= 0.999f) {
+        st.currentMult = 1.0f;
+        return;
+      }
+
+      const float speed = (clampedTarget < st.currentMult) ? 16.0f : 3.0f;
+      const float step  = speed * dt;
+      float       next  = st.currentMult;
+      if (clampedTarget < st.currentMult) {
+        next = std::max(clampedTarget, st.currentMult - step);
+      } else if (clampedTarget > st.currentMult) {
+        next = std::min(clampedTarget, st.currentMult + step);
+      }
+
+      if (std::fabs(next - st.currentMult) < 1e-4f && st.captured) {
+        return;
+      }
+
+      auto* cat = RE::TESForm::LookupByID<RE::BGSSoundCategory>(st.formId);
+      if (!cat) {
+        return;
+      }
+
+      if (!st.captured) {
+        st.savedVolume = std::isfinite(cat->volumeMult) ? cat->volumeMult : 1.0f;
+        st.captured    = true;
+      }
+
+      st.currentMult = next;
+      if (st.currentMult >= 0.999f) {
+        st.currentMult = 1.0f;
+        cat->SetCategoryVolume(st.savedVolume);
+        st.captured = false;
+      } else {
+        cat->SetCategoryVolume(st.savedVolume * st.currentMult);
+      }
+      anyChanged = true;
+    };
+
+    stepCategory(duckAmb_, targetAmb);
+    stepCategory(duckAmbr_, targetAmb);
+    stepCategory(duckKillMove_, targetKm);
+
+    if (anyChanged) {
+      if (auto* audio = RE::BSAudioManager::GetSingleton()) {
+        audio->ComposeMessage(RE::SOUND_MSG::VolumeChanged);
+      }
+    }
+  }
+
+  void ShadowDash::RestoreAudioDuckingNow() noexcept
+  {
+    ambushAudioDuckTimer_ = 0.0f;
+    bool anyRestored      = false;
+    auto restoreOne       = [&anyRestored](CategoryDuckState& st) {
+      if (!st.captured) {
+        st.currentMult = 1.0f;
+        return;
+      }
+      if (auto* cat = RE::TESForm::LookupByID<RE::BGSSoundCategory>(st.formId)) {
+        cat->SetCategoryVolume(st.savedVolume);
+        anyRestored = true;
+      }
+      st.captured    = false;
+      st.currentMult = 1.0f;
+    };
+
+    restoreOne(duckAmb_);
+    restoreOne(duckAmbr_);
+    restoreOne(duckKillMove_);
+
+    if (anyRestored) {
+      if (auto* audio = RE::BSAudioManager::GetSingleton()) {
+        audio->ComposeMessage(RE::SOUND_MSG::VolumeChanged);
+      }
+    }
+  }
+
+  void ShadowDash::Reset(RE::PlayerCharacter* player, bool restoreAudio) noexcept
   {
     g_speedBoostVictimFormId.store(0u, std::memory_order_release);
     g_speedBoostMult.store(1.0f, std::memory_order_relaxed);
@@ -849,6 +970,9 @@ namespace SITD::Engine
 
     StopBlinkSmokeShaders(player);
     EndSlowMoAndHitstop();
+    if (restoreAudio) {
+      RestoreAudioDuckingNow();
+    }
     RestoreWeaponSpeed(player);
     RestoreFovOffset();
     if (vanished_) {
@@ -1067,6 +1191,9 @@ namespace SITD::Engine
 
     PlayBlinkArrivalEffects(player, arrivalPos, config.shadowDashSound);
     blinkSmokeCleanupTimer_ = kBlinkSmokeFadeCutSec;
+    if (config.ambushMuteAmbient) {
+      ambushAudioDuckTimer_ = kAmbushAudioDuckTailSec;
+    }
     RE::ShakeCamera(0.12f, arrivalPos, 0.12f);
 
     if (fovPeak_ > 0.01f) {
@@ -1087,7 +1214,7 @@ namespace SITD::Engine
     const Domain::OpenStealthConfig& config,
     PhantomVisualAdapter*            phantom)
   {
-    Reset(player);
+    Reset(player, /*restoreAudio=*/false);
 
     if (!config.enableShadowDash || !player || player->IsDead() || cmd.dashTargetFormId == 0u || !cmd.dashPlan.shouldDash) {
       return false;
@@ -1175,7 +1302,10 @@ namespace SITD::Engine
     (void)player->SetGraphVariableBool(kShadowAmbushGraphVar, true);
     graphVarActive_ = true;
 
-    // 3. Origin Flash Apparation smoke poof & sound (WizardingTraversal.esl if installed, vanilla fallback).
+    // 3. Origin blink VFX & sound (vanilla dark shadow-smoke by default, or Flash Apparation when WizardingTraversal.esl is enabled).
+    if (config.ambushMuteAmbient) {
+      ambushAudioDuckTimer_ = kAmbushAudioDuckTailSec;
+    }
     PlayBlinkOriginEffects(player, playerPos, config.shadowDashSound);
 
     if (config.shadowBlink) {
@@ -1260,17 +1390,23 @@ namespace SITD::Engine
     // 3. Visceral impact camera shake.
     RE::ShakeCamera(0.22f, target->GetPosition(), 0.16f);
 
-    // 4. Issen-style real-time hitstop micro-freeze on impact.
+    // 4. Local animation-only hitstop micro-freeze on impact (via ModifyAnimationUpdateData slot 0x79)
+    // so global time & XAudio2 cave-wind/audio streams are never disturbed when AmbushSlowMo=0.
     if (config.ambushHitstop > 0.005f) {
-      if (auto* vats = RE::VATS::GetSingleton(); vats && vats->mode == RE::VATS::VATS_MODE::kNone) {
-        hitstopActive_ = true;
-        hitstopUntil_  = Clock::now() + std::chrono::duration_cast<Clock::duration>(
-                                         std::chrono::duration<float>(config.ambushHitstop));
-        vats->SetMagicTimeSlowdown(kHitstopScale, kHitstopScale);
-        slowLastWorld_ = kHitstopScale;
-        if (slowActive_) {
+      hitstopActive_ = true;
+      hitstopUntil_  = Clock::now() + std::chrono::duration_cast<Clock::duration>(
+                                       std::chrono::duration<float>(config.ambushHitstop));
+      if (slowActive_) {
+        if (auto* vats = RE::VATS::GetSingleton(); vats && vats->mode == RE::VATS::VATS_MODE::kNone) {
+          hitstopUsesVats_ = true;
+          vats->SetMagicTimeSlowdown(kHitstopScale, kHitstopScale);
+          slowLastWorld_    = kHitstopScale;
           slowReleaseStart_ = Clock::now();
         }
+      } else {
+        hitstopUsesVats_ = false;
+        g_localHitstopTargetId.store(target->GetFormID(), std::memory_order_release);
+        g_localHitstopActive.store(true, std::memory_order_release);
       }
     } else if (slowActive_) {
       slowReleaseStart_ = Clock::now();
@@ -1287,7 +1423,8 @@ namespace SITD::Engine
     float                            dt,
     const Domain::OpenStealthConfig& config,
     PhantomVisualAdapter*            /*phantom*/,
-    bool                             isAmbushWindowOpen)
+    bool                             isAmbushWindowOpen,
+    bool                             isShroudActive)
   {
     const auto now = Clock::now();
 
@@ -1333,6 +1470,10 @@ namespace SITD::Engine
     if (!std::isfinite(dt) || dt <= 0.0f) {
       return;
     }
+
+    // Smooth ambient & optional killmove category ducking MUST run before blinkDelayActive_ early return
+    // so ambient wind fades to 0.0 BEFORE player->SetPosition teleport fires!
+    UpdateAudioDucking(dt, config, isShroudActive);
 
     // Pre-blink Flash Apparation vanish anticipation beat (smoke wraps player -> vanishes -> teleports behind target).
     if (blinkDelayActive_) {

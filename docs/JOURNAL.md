@@ -314,3 +314,18 @@
 - По запросу пользователя возвращена база `1b0ccca` (с `ShadowBlinkDelay=0.22s`, `2.0x` нелетальным парным бэкстабом, реальным уроном `STB`, тихим `DA02ArmorShadow`) и встроенная ванильная тёмная дымка (`ShadowmereTransFXS 0x000F4575` + `TimeFadeOut01FXS/TimeFadeIn01FXS` + `TimeTeleportTargetFX`), но с быстрым затуханием:
   - В `Skyrim.esm` у `ShadowmereTransFXS` прописаны `rampDown=1.00s` и `particleLifetime=0.90s (+/-0.20s)` (`ambientSound=0`), из-за чего старый `0.65f` таймер тянул шлейф ~3 секунды.
   - В [ShadowDash.cpp](file:///D:/projects/ShadowsInTheDarkness/src/engine/ShadowDash.cpp) добавлен `StopBlinkSmokeShaders()` + таймер `blinkSmokeCleanupTimer_ = 0.25s` после прибытия (`ExecuteArrival`): эмиттеры `0x000F4575` / `0x000EC354` / `0x000EC355` на игроке гасятся через `0.25s`, и уже выпущенные частицы дымки плавно доживают и полностью исчезают в пределах `~0.9–1.0` секунды после телепорта.
+
+---
+
+## 2026-12-22 — Аудио-защита во время сника и сник-атаки (`AmbushMuteAmbient` + локальный анимационный хитстоп)
+
+### Причины звуковых артефактов при телепорте/сник-атаке в пещерах
+1. `AmbushHitstop=0.06` ранее вызывал глобальный `VATS::SetMagicTimeSlowdown(0.03f, 0.03f)` (33-кратное падение `BSTimer::sGlobalTimeMultiplier`), дёргая глобальный таймер мира и аудиопоток.
+2. При мгновенном телепорте `player->SetPosition` длинные атмосферные звуки (`AudioCategoryAMB` `0x0007F80B` и `AudioCategoryAMBr` `0x00071E63`: `AMBrDungeonCaveWindGustSD`, `amb_dungeon_cave_wind_2d_lp`, `amb_rumble_b_lp`) давали резкий скачок слушателя X3DAudio.
+
+### Реализация
+- **Локальный хитстоп без VATS:** в [ShadowDash.cpp](file:///D:/projects/ShadowsInTheDarkness/src/engine/ShadowDash.cpp) при `AmbushSlowMo=0` хитстоп переведён на локальные атомики `g_localHitstopActive` / `g_localHitstopTargetId` внутри уже установленных хуков `ModifyAnimationUpdateData` (`slot 0x79`) — замедляются только анимации игрока и цели, глобальное время и аудиопоток не трогаются.
+- **Плавный нативный микшер категорий (`BGSSoundCategory::SetCategoryVolume` + `BSAudioManager::ComposeMessage(SOUND_MSG::VolumeChanged)` — верифицировано по `SkyrimSE.exe+0xBF9020`):**
+  - `[Ambush] AmbushMuteAmbient=1`: быстро приглушает `AudioCategoryAMB` (`0x0007F80B`) и `AudioCategoryAMBr` (`0x00071E63`) до `0.0` ещё до телепорта (`0.06s` fade-out) и плавно возвращает громкость (`0.35s` fade-in) через `0.65s` после прибытия; исходная громкость гарантированно восстанавливается при `Reset()` / загрузке / смерти.
+  - `[Shroud] ShroudAmbientVolume=1.0`: опциональное приглушение атмосферы на время всего «Хождения в тени» (`[0.0..1.0]`, доступно на лету в [DebugMenu.cpp](file:///D:/projects/ShadowsInTheDarkness/src/engine/DebugMenu.cpp)).
+  - `[Ambush] AmbushMuteKillMoveSound=0`: опциональное приглушение категории `AudioCategoryNPCKillMove` (`0x000EA51F`: `NPCKillStruggle`/`Gore`) на время парного бэкстаба с сохранением удара клинка.

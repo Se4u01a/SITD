@@ -55,6 +55,7 @@ namespace
     EXPECT(NearlyEqual(defaults.speedBonus, 25.0f));
     EXPECT(NearlyEqual(defaults.playerStealthAlpha, 0.55f));
     EXPECT(defaults.shadowEffectShader);
+    EXPECT(NearlyEqual(defaults.shroudAmbientVolume, 1.0f));
     EXPECT(!defaults.breakOnSprint);
     EXPECT(defaults.breakOnSpellCast);
     EXPECT(defaults.breakOnNonDaggerAttack);
@@ -83,6 +84,8 @@ namespace
     EXPECT(NearlyEqual(defaults.shadowDashDissolveAlpha, 0.04f));
     EXPECT(NearlyEqual(defaults.shadowDashFovBoost, 9.0f));
     EXPECT(!defaults.shadowDashSound);
+    EXPECT(defaults.ambushMuteAmbient);
+    EXPECT(!defaults.ambushMuteKillMoveSound);
     EXPECT(!defaults.ambushSlowMo);
     EXPECT(NearlyEqual(defaults.ambushSlowWorld, 0.35f));
     EXPECT(NearlyEqual(defaults.ambushSlowPlayer, 1.0f));
@@ -115,6 +118,7 @@ HighAlertDuration=9.0
 SpeedBonus=35.0
 PlayerStealthAlpha=0.40
 ShadowEffectShader=0
+ShroudAmbientVolume=0.35
 BreakOnSprint=1
 BreakOnSpellCast=0
 BreakOnNonDaggerAttack=0
@@ -169,6 +173,8 @@ ShadowDashSpeed=2400.0
 ShadowDashDissolveAlpha=0.10
 ShadowDashFovBoost=12.0
 ShadowDashSound=1
+AmbushMuteAmbient=0
+AmbushMuteKillMoveSound=1
 AmbushSlowMo=0
 AmbushSlowWorld=0.30
 AmbushSlowPlayer=1.20
@@ -218,6 +224,7 @@ LogLevel=debug
     EXPECT(NearlyEqual(cfg.speedBonus, 35.0f));
     EXPECT(NearlyEqual(cfg.playerStealthAlpha, 0.40f));
     EXPECT(!cfg.shadowEffectShader);
+    EXPECT(NearlyEqual(cfg.shroudAmbientVolume, 0.35f));
     EXPECT(cfg.breakOnSprint);
     EXPECT(!cfg.breakOnSpellCast);
     EXPECT(!cfg.breakOnNonDaggerAttack);
@@ -268,6 +275,8 @@ LogLevel=debug
     EXPECT(NearlyEqual(cfg.shadowDashDissolveAlpha, 0.10f));
     EXPECT(NearlyEqual(cfg.shadowDashFovBoost, 12.0f));
     EXPECT(cfg.shadowDashSound);
+    EXPECT(!cfg.ambushMuteAmbient);
+    EXPECT(cfg.ambushMuteKillMoveSound);
     EXPECT(!cfg.ambushSlowMo);
     EXPECT(NearlyEqual(cfg.ambushSlowWorld, 0.30f));
     EXPECT(NearlyEqual(cfg.ambushSlowPlayer, 1.20f));

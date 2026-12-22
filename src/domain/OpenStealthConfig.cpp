@@ -102,8 +102,9 @@ namespace SITD::Domain
     config.ambushWindow      = ClampFinite(config.ambushWindow, 0.05f, 2.0f, 0.45f);
     config.highAlertDuration = ClampFinite(config.highAlertDuration, 0.0f, 60.0f, 7.0f);
 
-    config.speedBonus         = ClampFinite(config.speedBonus, 0.0f, 200.0f, 25.0f);
-    config.playerStealthAlpha = ClampFinite(config.playerStealthAlpha, 0.05f, 1.0f, 0.55f);
+    config.speedBonus          = ClampFinite(config.speedBonus, 0.0f, 200.0f, 25.0f);
+    config.playerStealthAlpha  = ClampFinite(config.playerStealthAlpha, 0.05f, 1.0f, 0.55f);
+    config.shroudAmbientVolume = ClampFinite(config.shroudAmbientVolume, 0.0f, 1.0f, 1.0f);
 
     config.entryPhantomDuration = ClampFinite(config.entryPhantomDuration, 0.1f, 5.0f, 0.5f);
     for (auto& c : config.phantomColorRGBA) c = ClampFinite(c, 0.0f, 1.0f, 0.0f);
@@ -225,6 +226,7 @@ namespace SITD::Domain
         if (key == "speedbonus") cfg.speedBonus = ParseFloat(val, cfg.speedBonus);
         else if (key == "playerstealthalpha") cfg.playerStealthAlpha = ParseFloat(val, cfg.playerStealthAlpha);
         else if (key == "shadoweffectshader") cfg.shadowEffectShader = ParseBool(val, cfg.shadowEffectShader);
+        else if (key == "shroudambientvolume") cfg.shroudAmbientVolume = ParseFloat(val, cfg.shroudAmbientVolume);
         else if (key == "requiredaggertoenter") cfg.requireDaggerToEnter = ParseBool(val, cfg.requireDaggerToEnter);
         else if (key == "breakonequipnondagger") cfg.breakOnEquipNonDagger = ParseBool(val, cfg.breakOnEquipNonDagger);
         else if (key == "breakonsprint") cfg.breakOnSprint = ParseBool(val, cfg.breakOnSprint);
@@ -282,6 +284,8 @@ namespace SITD::Domain
         else if (key == "shadowdashdissolvealpha") cfg.shadowDashDissolveAlpha = ParseFloat(val, cfg.shadowDashDissolveAlpha);
         else if (key == "shadowdashfovboost") cfg.shadowDashFovBoost = ParseFloat(val, cfg.shadowDashFovBoost);
         else if (key == "shadowdashsound") cfg.shadowDashSound = ParseBool(val, cfg.shadowDashSound);
+        else if (key == "ambushmuteambient") cfg.ambushMuteAmbient = ParseBool(val, cfg.ambushMuteAmbient);
+        else if (key == "ambushmutekillmovesound") cfg.ambushMuteKillMoveSound = ParseBool(val, cfg.ambushMuteKillMoveSound);
         else if (key == "ambushslowmo") cfg.ambushSlowMo = ParseBool(val, cfg.ambushSlowMo);
         else if (key == "ambushslowworld") cfg.ambushSlowWorld = ParseFloat(val, cfg.ambushSlowWorld);
         else if (key == "ambushslowplayer") cfg.ambushSlowPlayer = ParseFloat(val, cfg.ambushSlowPlayer);

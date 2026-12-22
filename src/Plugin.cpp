@@ -217,7 +217,13 @@ namespace
 
     const bool allowGhostWarmup = g_runtime->config.enableEntryPhantom || g_runtime->config.enableDashGhosts;
     g_runtime->phantom.Tick(dt, player, allowGhostWarmup);
-    g_runtime->dash.Tick(player, dt, g_runtime->config, &g_runtime->phantom, g_runtime->controller.IsAmbushWindowOpen());
+    g_runtime->dash.Tick(
+      player,
+      dt,
+      g_runtime->config,
+      &g_runtime->phantom,
+      g_runtime->controller.IsAmbushWindowOpen(),
+      g_runtime->controller.IsActive());
 
     Domain::CrosshairTargetSample liveCrosshair{};
     if (g_runtime->controller.IsActive()) {

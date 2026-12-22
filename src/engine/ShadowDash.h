@@ -41,10 +41,11 @@ namespace SITD::Engine
       float                            dt,
       const Domain::OpenStealthConfig& config,
       PhantomVisualAdapter*            phantom,
-      bool                             isAmbushWindowOpen);
+      bool                             isAmbushWindowOpen,
+      bool                             isShroudActive);
 
     void RestoreWeaponSpeed(RE::PlayerCharacter* player) noexcept;
-    void Reset(RE::PlayerCharacter* player = nullptr) noexcept;
+    void Reset(RE::PlayerCharacter* player = nullptr, bool restoreAudio = true) noexcept;
 
     [[nodiscard]] bool IsActive() const noexcept { return active_ || blinkDelayActive_; }
     [[nodiscard]] bool IsSuppressingMidDashHit() const noexcept
@@ -69,6 +70,8 @@ namespace SITD::Engine
     void StartSlowMo(RE::PlayerCharacter* player, const Domain::OpenStealthConfig& config) noexcept;
     void UpdateSlowMo(bool holding) noexcept;
     void EndSlowMoAndHitstop() noexcept;
+    void UpdateAudioDucking(float dt, const Domain::OpenStealthConfig& config, bool isShroudActive) noexcept;
+    void RestoreAudioDuckingNow() noexcept;
 
     bool          active_{false};
     bool          blinkDelayActive_{false};
@@ -125,6 +128,21 @@ namespace SITD::Engine
     float             slowHoldSec_{0.22f};
     float             slowEaseOutSec_{0.22f};
     bool              hitstopActive_{false};
+    bool              hitstopUsesVats_{false};
     Clock::time_point hitstopUntil_{};
+
+    // Smooth native BGSSoundCategory ducking (AMB / AMBr / optional NPCKillMove) with guaranteed restore.
+    struct CategoryDuckState
+    {
+      RE::FormID formId{0u};
+      bool       captured{false};
+      float      savedVolume{1.0f};
+      float      currentMult{1.0f};
+    };
+
+    CategoryDuckState duckAmb_{0x0007F80Bu};       // AudioCategoryAMB
+    CategoryDuckState duckAmbr_{0x00071E63u};      // AudioCategoryAMBr
+    CategoryDuckState duckKillMove_{0x000EA51Fu};  // AudioCategoryNPCKillMove
+    float             ambushAudioDuckTimer_{0.0f};
   };
 }  // namespace SITD::Engine
