@@ -63,12 +63,9 @@ namespace SITD::Engine
         const float clamped = Domain::ComputeClampedTurnDeltaRad(a_deltaAngle.z, a_delta, mult, maxDeg);
         a_deltaAngle.z      = clamped;
 
-        // Keep TurnDelta animation feedback (IMovementState::DoGetRotationSpeed -> middleHigh+0xC4) synchronized.
-        if (std::isfinite(a_delta) && a_delta > 1e-5f) {
-          if (auto* proc = self->GetActorRuntimeData().currentProcess; proc && proc->middleHigh) {
-            proc->middleHigh->rotationSpeed.z = clamped / a_delta;
-          }
-        }
+        // Intentionally leave middleHigh->rotationSpeed.z untouched: MovementHandlerAgentAngleController (ID 90085)
+        // reads it every frame as the previous angular velocity (v_n) of its acceleration-limited integrator.
+        // Overwriting it creates exponential collapse: v_inf = (mult / (1 - mult)) * a_max * dt.
         break;
       }
     }

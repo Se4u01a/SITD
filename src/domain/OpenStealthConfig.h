@@ -110,8 +110,8 @@ namespace SITD::Domain
     bool  enableTurnSlowMark{true};
     bool  markOnlyFromBehind{true};
     float markDuration{5.0f};
-    float markTurnSpeedMult{0.20f};
-    float markMaxTurnDegPerSec{35.0f};
+    float markTurnSpeedMult{0.70f};
+    float markMaxTurnDegPerSec{0.0f};
     bool  enableMarkVisual{true};
 
     // [Triggers]

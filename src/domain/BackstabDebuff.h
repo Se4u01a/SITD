@@ -16,8 +16,8 @@ namespace SITD::Domain
     std::uint32_t actorFormId{0};
     float         remainingSeconds{0.0f};
     float         maxDuration{0.0f};
-    float         turnSpeedMult{0.20f};
-    float         maxTurnDegPerSec{35.0f};
+    float         turnSpeedMult{0.70f};
+    float         maxTurnDegPerSec{0.0f};
   };
 
   // Scales a frame's yaw delta (radians) by turnSpeedMult [0..1] and optionally clamps angular velocity (deg/s).

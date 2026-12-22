@@ -411,3 +411,17 @@
 - Интеграция в [AmbushSystem.cpp](file:///D:/projects/ShadowsInTheDarkness/src/engine/AmbushSystem.cpp) (обнуление слабого ванильного `hitData->stagger` на бэкстабе), [ShadowDash.cpp](file:///D:/projects/ShadowsInTheDarkness/src/engine/ShadowDash.cpp) (`IdleStopInstant` в `ForceExitPairedIdle`, трекинг `lastDashWasBehind_`, привязка в `OnAmbushImpact`, `ResolvePairedBackstabStab` и раннем выходе watchdog), [Plugin.cpp](file:///D:/projects/ShadowsInTheDarkness/src/Plugin.cpp), [ImGuiOpenStealthRenderer.cpp](file:///D:/projects/ShadowsInTheDarkness/src/engine/ImGuiOpenStealthRenderer.cpp) (фиолетово-малиновый 3D-сигил с радиальным таймером, работающий и после выхода из `Shroud`), [DebugMenu.cpp](file:///D:/projects/ShadowsInTheDarkness/src/engine/DebugMenu.cpp) (секция `Shadow Mark (Turn-Slow Debuff)` и чекбоксы стаггера).
 - Конфиг [ShadowsInTheDarkness.ini](file:///D:/projects/ShadowsInTheDarkness/config/ShadowsInTheDarkness.ini) (`3` ключа стаггера + новая секция `[ShadowMark]` из `6` ключей), [SPEC.md](file:///D:/projects/ShadowsInTheDarkness/docs/SPEC.md) (BDD #6) и unit-тест `TestBackstabDebuffAndMarkTracker` в [MainTests.cpp](file:///D:/projects/ShadowsInTheDarkness/tests/MainTests.cpp).
 - **Верификация:** `.\tools\Dev.ps1 check` — **5/5** инвариантов, `/W4 /WX` 0 предупреждений (все 3 таргета), `ShadowsInTheDarkness.Tests` **496 assertions passed, 0 failed**.
+
+---
+
+## 2026-12-22 — Фикс «заморозки» поворота NPC (`MovementHandlerAgentAngleController`) и настройка дефолта −30%
+
+### Корневая причина (верифицировано в `SkyrimSE.exe 1.5.97`)
+- `a_deltaAngle.z` (`r9+8`) в `Character::ModifyMovementData` (`ID 36965`) — точные радианы за кадр (`Actor::SetHeading` не умножает на `dt` повторно).
+- Зависание поворота возникало из-за **перезаписи `middleHigh->rotationSpeed.z = clamped / a_delta`**: `MovementHandlerAgentAngleController::HandleMovement` (`ID 90085`, `+0x1115920`) читает `middleHigh->rotationSpeed.z` (`IMovementState::DoGetRotationSpeed`) каждый кадр как предыдущую угловую скорость `v_n` интегратора (`v_next = clamp(dv, ±a_max*dt) + v_n`).
+- Перезапись превращала разгон в петлю обратной связи с неподвижной точкой `v_inf = (mult / (1 - mult)) * a_max * dt` — при `mult = 0.20` на 60 FPS враг вращался со скоростью `~1.5 deg/s` (на 120 FPS `< 1 deg/s`, отключая `TurnDelta` `ID 41688`).
+
+### Исправление
+- Из `CharModifyMovementDataThunk` ([BackstabDebuffController.cpp](file:///D:/projects/ShadowsInTheDarkness/src/engine/BackstabDebuffController.cpp)) удалена перезапись `proc->middleHigh->rotationSpeed.z`. Масштабируется только `a_deltaAngle.z` — замедление теперь строго пропорциональное и независимое от FPS.
+- Дефолты переведены на **−30% от базовой скорости**: `MarkTurnSpeedMult=0.70`, `MarkMaxTurnDegPerSec=0.0` в [ShadowsInTheDarkness.ini](file:///D:/projects/ShadowsInTheDarkness/config/ShadowsInTheDarkness.ini), [OpenStealthConfig.h](file:///D:/projects/ShadowsInTheDarkness/src/domain/OpenStealthConfig.h), [OpenStealthConfig.cpp](file:///D:/projects/ShadowsInTheDarkness/src/domain/OpenStealthConfig.cpp), [BackstabDebuff.h](file:///D:/projects/ShadowsInTheDarkness/src/domain/BackstabDebuff.h) и [SPEC.md](file:///D:/projects/ShadowsInTheDarkness/docs/SPEC.md).
+- **Верификация:** `.\tools\Dev.ps1 check` — **5/5** инвариантов, `/W4 /WX` 0 предупреждений (все 3 таргета), `ShadowsInTheDarkness.Tests` **499 assertions passed, 0 failed**.

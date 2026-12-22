@@ -1007,7 +1007,12 @@ LogLevel=nonsense
   {
     using namespace SITD::Domain;
 
-    // 1. ComputeClampedTurnDeltaRad
+    // 1. ComputeClampedTurnDeltaRad + default 30% slowdown
+    const OpenStealthConfig defaults{};
+    EXPECT(NearlyEqual(defaults.markTurnSpeedMult, 0.70f));
+    EXPECT(NearlyEqual(defaults.markMaxTurnDegPerSec, 0.0f));
+    EXPECT(NearlyEqual(ComputeClampedTurnDeltaRad(1.0f, 0.016f, 0.70f, 0.0f), 0.70f, 1e-4f));
+
     const float kDeg2Rad = std::numbers::pi_v<float> / 180.0f;
     // 10 rad/s frame delta * 0.20 = 2.0 rad/s * 0.1s = 0.20 rad; cap 35 deg/s * 0.1s = ~0.06109 rad
     const float capRad = 35.0f * kDeg2Rad * 0.1f;

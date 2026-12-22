@@ -159,8 +159,8 @@ namespace SITD::Domain
     config.ambushStaggerMagnitude = ClampFinite(config.ambushStaggerMagnitude, 0.10f, 1.00f, 0.85f);
 
     config.markDuration         = ClampFinite(config.markDuration, 0.5f, 30.0f, 5.0f);
-    config.markTurnSpeedMult    = ClampFinite(config.markTurnSpeedMult, 0.05f, 1.00f, 0.20f);
-    config.markMaxTurnDegPerSec = ClampFinite(config.markMaxTurnDegPerSec, 0.0f, 360.0f, 35.0f);
+    config.markTurnSpeedMult    = ClampFinite(config.markTurnSpeedMult, 0.05f, 1.00f, 0.70f);
+    config.markMaxTurnDegPerSec = ClampFinite(config.markMaxTurnDegPerSec, 0.0f, 360.0f, 0.0f);
 
     const auto rmode = ToLower(config.rendererMode);
     if (rmode == "auto" || rmode == "d3d11" || rmode == "imgui") {
