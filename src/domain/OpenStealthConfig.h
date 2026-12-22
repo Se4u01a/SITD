@@ -23,6 +23,7 @@ namespace SITD::Domain
     float speedBonus{25.0f};
     float playerStealthAlpha{0.55f};
     bool  shadowEffectShader{true};
+    bool  shroudEnterSound{true};
     float shroudAmbientVolume{1.0f};
     bool  requireDaggerToEnter{true};
     bool  breakOnEquipNonDagger{true};
@@ -84,8 +85,9 @@ namespace SITD::Domain
     float       shadowDashSpeed{2400.0f};
     float       shadowDashDissolveAlpha{0.04f};
     float       shadowDashFovBoost{9.0f};
-    bool        shadowDashSound{false};
-    bool        ambushMuteAmbient{true};
+    bool        shadowDashSound{true};
+    bool        ambushHitSound{true};
+    bool        ambushMuteAmbient{false};
     bool        ambushMuteKillMoveSound{false};
     bool        ambushSlowMo{false};
     float       ambushSlowWorld{0.35f};

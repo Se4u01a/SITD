@@ -27,7 +27,9 @@ namespace SITD::Engine
     constexpr RE::FormID   kPairedBackstabIdleId   = 0x000F465Au;  // Skyrim.esm pa_1HMKillMoveBackStab (zero CTDA conditions)
     constexpr RE::FormID   kActorTypeNpcKeywordId  = 0x00013794u;  // Skyrim.esm ActorTypeNPC
     constexpr auto         kShadowAmbushGraphVar   = "bSITD_ShadowAmbush";
-    constexpr auto         kShadowDashSoundEdid    = "MAGPerkShadowWarriorFire2D";
+    constexpr RE::FormID   kShroudEnterSoundId     = 0x0007E5C1u;  // Skyrim.esm MAGIllusionInvisibilityInMonoSD (clean ~1.0s shadow entry)
+    constexpr RE::FormID   kBlinkWhooshSoundId     = 0x0003F3D7u;  // Skyrim.esm VOCShoutFXSprintFireSD (crisp whirlwind dash whoosh, no voice)
+    constexpr RE::FormID   kAmbushSneakHitSoundId  = 0x000C06CEu;  // Skyrim.esm UISneakAttack (2D crisp sneak-attack impact stinger)
     constexpr auto         kWizardingPlugin        = "WizardingTraversal.esl";
     constexpr RE::FormID   kApparitionSummonArtId  = 0x00000822u;  // _PU_ApparitionArtSummonFX (managed via ApplyArtObject so EndAnim cleans it up!)
     constexpr RE::FormID   kApparitionImadInId     = 0x0000081Du;  // _PU_ApparateAImod
@@ -250,6 +252,28 @@ namespace SITD::Engine
       return z * x * y;
     }
 
+    void PlaySoundDescriptorAtPos(RE::BGSSoundDescriptorForm* sound, const RE::NiPoint3* pos)
+    {
+      auto* audio = RE::BSAudioManager::GetSingleton();
+      if (!audio || !sound) return;
+
+      RE::BSSoundHandle handle{};
+      if (!audio->GetSoundHandle(handle, sound)) {
+        return;
+      }
+      if (pos) {
+        handle.SetPosition(*pos);
+      }
+      (void)handle.Play();
+    }
+
+    void PlaySoundByFormId(RE::FormID fid, const RE::NiPoint3* pos = nullptr)
+    {
+      if (auto* sound = RE::TESForm::LookupByID<RE::BGSSoundDescriptorForm>(fid)) {
+        PlaySoundDescriptorAtPos(sound, pos);
+      }
+    }
+
     void PlaySoundDescriptorAt(RE::BGSSoundDescriptorForm* sound, RE::TESObjectREFR* at)
     {
       auto* audio = RE::BSAudioManager::GetSingleton();
@@ -294,7 +318,7 @@ namespace SITD::Engine
       });
     }
 
-    void PlayBlinkOriginEffects(RE::PlayerCharacter* player, const RE::NiPoint3& /*originPos*/, bool playSound)
+    void PlayBlinkOriginEffects(RE::PlayerCharacter* player, const RE::NiPoint3& originPos, bool playSound)
     {
       if (!player) return;
       auto* data = RE::TESDataHandler::GetSingleton();
@@ -324,7 +348,8 @@ namespace SITD::Engine
       }
 
       if (playSound) {
-        RE::PlaySound(kShadowDashSoundEdid);
+        // Play at fixed departure coordinates (no SetObjectToFollow) so teleporting never causes a 3D Doppler glitch.
+        PlaySoundByFormId(kBlinkWhooshSoundId, &originPos);
       }
     }
 
@@ -591,6 +616,15 @@ namespace SITD::Engine
       logger::info("ShadowBlink VFX: WizardingTraversal.esl not enabled in MO2; using vanilla Skyrim.esm shadow/teleport fallback");
     }
     return true;
+  }
+
+  void ShadowDash::PlayShroudEnterSound(RE::PlayerCharacter* player, const Domain::OpenStealthConfig& config) noexcept
+  {
+    if (!config.shroudEnterSound || !player) {
+      return;
+    }
+    const auto pos = player->GetPosition();
+    PlaySoundByFormId(kShroudEnterSoundId, &pos);
   }
 
   void ShadowDash::SetCollisions(RE::PlayerCharacter* player, bool off) noexcept
@@ -1379,10 +1413,15 @@ namespace SITD::Engine
     pendingBackstab_    = false;
     faceTrackTimer_     = 0.0f;
 
-    // 1. Optional separated Slash Effects X burst & slash sound (both disabled when AmbushSlashVfx=0).
+    // 1. Optional separated Slash Effects X burst (disabled when AmbushSlashVfx=0).
     if (config.ambushSlashVfx) {
       SpawnSlashVfx(player, target);
-      if (config.shadowDashSound) {
+    }
+
+    // 2. Crisp sneak-attack stinger (2D UISneakAttack) + blade slash on non-paired strikes.
+    if (config.ambushHitSound) {
+      PlaySoundByFormId(kAmbushSneakHitSoundId, nullptr);
+      if (!pairedActive_ || config.ambushSlashVfx) {
         PlaySlashSoundAt(target);
       }
     }

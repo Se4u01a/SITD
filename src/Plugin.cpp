@@ -153,6 +153,7 @@ namespace
           }
 
           const float shaderDuration = cmd.isUnlimited ? -1.0f : cmd.durationSeconds;
+          Engine::ShadowDash::PlayShroudEnterSound(player, g_runtime->config);
           visuals.ApplyStealthVisuals(player, cmd.playerStealthAlpha, cmd.shadowEffectShader, shaderDuration);
           visuals.ApplySpeedBonus(player, cmd.speedBonus);
           logger::info(

@@ -329,3 +329,14 @@
   - `[Ambush] AmbushMuteAmbient=1`: быстро приглушает `AudioCategoryAMB` (`0x0007F80B`) и `AudioCategoryAMBr` (`0x00071E63`) до `0.0` ещё до телепорта (`0.06s` fade-out) и плавно возвращает громкость (`0.35s` fade-in) через `0.65s` после прибытия; исходная громкость гарантированно восстанавливается при `Reset()` / загрузке / смерти.
   - `[Shroud] ShroudAmbientVolume=1.0`: опциональное приглушение атмосферы на время всего «Хождения в тени» (`[0.0..1.0]`, доступно на лету в [DebugMenu.cpp](file:///D:/projects/ShadowsInTheDarkness/src/engine/DebugMenu.cpp)).
   - `[Ambush] AmbushMuteKillMoveSound=0`: опциональное приглушение категории `AudioCategoryNPCKillMove` (`0x000EA51F`: `NPCKillStruggle`/`Gore`) на время парного бэкстаба с сохранением удара клинка.
+
+---
+
+## 2026-12-22 — Возврат чистых звуков для входа в тень, теневого блинка и скрытного удара
+
+- Пользователь подтвердил, что посторонний зловещий звук полностью исчез (локальный анимационный хитстоп без `VATS::SetMagicTimeSlowdown(0.03f)` + тихий `DA02ArmorShadow` устранили проблему).
+- Возвращены три раздельных, коротких и чистых ванильных звука с независимыми флагами в INI и чекбоксами в [DebugMenu.cpp](file:///D:/projects/ShadowsInTheDarkness/src/engine/DebugMenu.cpp):
+  - `[Shroud] ShroudEnterSound=1` — `0x0007E5C1 MAGIllusionInvisibilityInMonoSD` (~1.0с) при активации `Shroud of Shadow` (при сохранении тихого `DA02ArmorShadow`).
+  - `[Ambush] ShadowDashSound=1` — `0x0003F3D7 VOCShoutFXSprintFireSD` (стремительный стерео-вжух в фиксированной точке старта `originPos` без `SetObjectToFollow`, чтобы телепорт не вызывал 3D-искажений).
+  - `[Ambush] AmbushHitSound=1` — `0x000C06CE UISneakAttack` (чистый 2D отклик скрытной атаки) + `0x000DAB81 NPCKillSlash` на непарных ударах.
+- `AmbushMuteAmbient` переведён в `0` по умолчанию (сохранён как опция в INI и меню).

@@ -226,6 +226,7 @@ namespace SITD::Domain
         if (key == "speedbonus") cfg.speedBonus = ParseFloat(val, cfg.speedBonus);
         else if (key == "playerstealthalpha") cfg.playerStealthAlpha = ParseFloat(val, cfg.playerStealthAlpha);
         else if (key == "shadoweffectshader") cfg.shadowEffectShader = ParseBool(val, cfg.shadowEffectShader);
+        else if (key == "shroudentersound") cfg.shroudEnterSound = ParseBool(val, cfg.shroudEnterSound);
         else if (key == "shroudambientvolume") cfg.shroudAmbientVolume = ParseFloat(val, cfg.shroudAmbientVolume);
         else if (key == "requiredaggertoenter") cfg.requireDaggerToEnter = ParseBool(val, cfg.requireDaggerToEnter);
         else if (key == "breakonequipnondagger") cfg.breakOnEquipNonDagger = ParseBool(val, cfg.breakOnEquipNonDagger);
@@ -284,6 +285,7 @@ namespace SITD::Domain
         else if (key == "shadowdashdissolvealpha") cfg.shadowDashDissolveAlpha = ParseFloat(val, cfg.shadowDashDissolveAlpha);
         else if (key == "shadowdashfovboost") cfg.shadowDashFovBoost = ParseFloat(val, cfg.shadowDashFovBoost);
         else if (key == "shadowdashsound") cfg.shadowDashSound = ParseBool(val, cfg.shadowDashSound);
+        else if (key == "ambushhitsound") cfg.ambushHitSound = ParseBool(val, cfg.ambushHitSound);
         else if (key == "ambushmuteambient") cfg.ambushMuteAmbient = ParseBool(val, cfg.ambushMuteAmbient);
         else if (key == "ambushmutekillmovesound") cfg.ambushMuteKillMoveSound = ParseBool(val, cfg.ambushMuteKillMoveSound);
         else if (key == "ambushslowmo") cfg.ambushSlowMo = ParseBool(val, cfg.ambushSlowMo);

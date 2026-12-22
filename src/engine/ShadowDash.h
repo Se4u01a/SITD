@@ -24,6 +24,7 @@ namespace SITD::Engine
   {
   public:
     static bool InstallHooks();
+    static void PlayShroudEnterSound(RE::PlayerCharacter* player, const Domain::OpenStealthConfig& config) noexcept;
 
     bool Start(
       RE::PlayerCharacter*             player,
