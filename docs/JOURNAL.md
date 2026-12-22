@@ -305,3 +305,12 @@
 - Пользователь подтвердил, что на `55503fa` (`8cf22b2`) странный звук полностью отсутствует.
 - Статическая проверка `49d831b` показала: `ShadowmereTransFXS`, `TimeFadeIn01FXS`, `TimeFadeOut01FXS` имеют `ambientSound=0`, а `meshes\magic\timeteleporttargetfx.nif` не содержит звуковых нод.
 - Для изоляции виновного слоя между `55503fa` и `1b0ccca` выложено состояние `5f1f51f` (уже есть `pa_1HMKillMoveBackStab` на `2.0x` скорости и реальный урон `STB`, но ещё нет `ShadowBlinkDelay` и ванильной заглушки `TimeTeleport`/`TimeFade`) с `ShadowDashSound=0`.
+
+---
+
+## 2026-12-21 — Возврат ванильной тёмной дымки Shadow Blink (`ShadowmereTransFXS`) с рассеиванием `<= 1.0с`
+
+- Подтверждено, что посторонний звук в пещере был артефактом ветра/гула пещеры (`AMBrDungeonCaveWindGustSD` / `amb_dungeon_cave_wind_2d_lp` / `amb_rumble_b_lp`) при телепортации.
+- По запросу пользователя возвращена база `1b0ccca` (с `ShadowBlinkDelay=0.22s`, `2.0x` нелетальным парным бэкстабом, реальным уроном `STB`, тихим `DA02ArmorShadow`) и встроенная ванильная тёмная дымка (`ShadowmereTransFXS 0x000F4575` + `TimeFadeOut01FXS/TimeFadeIn01FXS` + `TimeTeleportTargetFX`), но с быстрым затуханием:
+  - В `Skyrim.esm` у `ShadowmereTransFXS` прописаны `rampDown=1.00s` и `particleLifetime=0.90s (+/-0.20s)` (`ambientSound=0`), из-за чего старый `0.65f` таймер тянул шлейф ~3 секунды.
+  - В [ShadowDash.cpp](file:///D:/projects/ShadowsInTheDarkness/src/engine/ShadowDash.cpp) добавлен `StopBlinkSmokeShaders()` + таймер `blinkSmokeCleanupTimer_ = 0.25s` после прибытия (`ExecuteArrival`): эмиттеры `0x000F4575` / `0x000EC354` / `0x000EC355` на игроке гасятся через `0.25s`, и уже выпущенные частицы дымки плавно доживают и полностью исчезают в пределах `~0.9–1.0` секунды после телепорта.

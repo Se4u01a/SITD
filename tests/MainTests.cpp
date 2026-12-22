@@ -73,6 +73,7 @@ namespace
     EXPECT(defaults.requireDagger);
     EXPECT(defaults.enableShadowDash);
     EXPECT(defaults.shadowBlink);
+    EXPECT(NearlyEqual(defaults.shadowBlinkDelay, 0.22f));
     EXPECT(defaults.ambushPairedBackstab);
     EXPECT(NearlyEqual(defaults.ambushPairedSpeed, 2.0f));
     EXPECT(NearlyEqual(defaults.shadowDashMaxDistance, 550.0f));
@@ -158,6 +159,7 @@ ApplySneakAttack=0
 RequireDagger=0
 EnableShadowDash=0
 ShadowBlink=0
+ShadowBlinkDelay=0.35
 AmbushPairedBackstab=0
 AmbushPairedSpeed=2.5
 ShadowDashMaxDistance=600.0
@@ -256,6 +258,7 @@ LogLevel=debug
     EXPECT(!cfg.requireDagger);
     EXPECT(!cfg.enableShadowDash);
     EXPECT(!cfg.shadowBlink);
+    EXPECT(NearlyEqual(cfg.shadowBlinkDelay, 0.35f));
     EXPECT(!cfg.ambushPairedBackstab);
     EXPECT(NearlyEqual(cfg.ambushPairedSpeed, 2.5f));
     EXPECT(NearlyEqual(cfg.shadowDashMaxDistance, 600.0f));

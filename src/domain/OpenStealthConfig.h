@@ -74,6 +74,7 @@ namespace SITD::Domain
     bool        requireDagger{true};
     bool        enableShadowDash{true};
     bool        shadowBlink{true};
+    float       shadowBlinkDelay{0.22f};
     bool        ambushPairedBackstab{true};
     float       ambushPairedSpeed{2.0f};
     float       shadowDashMaxDistance{550.0f};

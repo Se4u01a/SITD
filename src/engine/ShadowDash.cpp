@@ -18,6 +18,7 @@ namespace SITD::Engine
     constexpr float        kFovDecayDurationSec    = 0.22f;
     constexpr float        kHitstopScale           = 0.03f;
     constexpr float        kRecoveryExitDelaySec   = 0.18f;
+    constexpr float        kBlinkSmokeFadeCutSec   = 0.25f;  // Stop ShadowmereTransFXS / TimeFade emitters quickly so smoke dissipates within ~1.0s
     constexpr float        kBackstabTimeoutSec     = 0.85f;
     constexpr float        kPairedTimeoutSec       = 4.20f;
     constexpr float        kFaceTrackDurationSec   = 0.14f;
@@ -27,10 +28,13 @@ namespace SITD::Engine
     constexpr auto         kShadowAmbushGraphVar   = "bSITD_ShadowAmbush";
     constexpr auto         kShadowDashSoundEdid    = "MAGPerkShadowWarriorFire2D";
     constexpr auto         kWizardingPlugin        = "WizardingTraversal.esl";
-    constexpr auto         kApparitionPoofNif      = "Poofer\\ApparitionArtSummonFXB.nif";
-    constexpr RE::FormID   kApparitionMistArtId    = 0x00000823u;  // _PU_ApparitionMistAttachArtFX
-    constexpr RE::FormID   kApparitionSoundInId    = 0x00000824u;  // _PU_ApparateFXSD
-    constexpr RE::FormID   kApparitionSoundOutId   = 0x00000825u;  // _PU_ApparateOutFXSD
+    constexpr RE::FormID   kApparitionSummonArtId  = 0x00000822u;  // _PU_ApparitionArtSummonFX (managed via ApplyArtObject so EndAnim cleans it up!)
+    constexpr RE::FormID   kApparitionImadInId     = 0x0000081Du;  // _PU_ApparateAImod
+    constexpr RE::FormID   kApparitionImadOutId    = 0x0000081Eu;  // _PU_ApparateBImod
+    constexpr RE::FormID   kVanillaTeleportArtId   = 0x000EC353u;  // Skyrim.esm TimeTeleportTargetFX
+    constexpr RE::FormID   kVanillaFadeInShaderId  = 0x000EC354u;  // Skyrim.esm TimeFadeIn01FXS
+    constexpr RE::FormID   kVanillaFadeOutShaderId = 0x000EC355u;  // Skyrim.esm TimeFadeOut01FXS
+    constexpr RE::FormID   kVanillaShadowBurstId   = 0x000F4575u;  // Skyrim.esm ShadowmereTransFXS (dark inky smoke, ambientSound=0)
     constexpr RE::FormID   kStbStealthPointsGlobal = 0x00017AA9u;  // STB.esp aaMZgv_StealthPoints
 
     // --- SE 1.5.97 KillActorHandler hook (suppresses instant-kill during our paired backstab, triggers real MeleeHit instead) ---
@@ -250,52 +254,88 @@ namespace SITD::Engine
       (void)handle.Play();
     }
 
-    void PlayBlinkOriginEffects(RE::PlayerCharacter* player, const RE::NiPoint3& originPos, bool playSound)
+    void StopBlinkSmokeShaders(RE::PlayerCharacter* player) noexcept
+    {
+      auto* processLists = RE::ProcessLists::GetSingleton();
+      if (!processLists || !player) return;
+
+      const auto playerHandle = player->GetHandle();
+      if (!playerHandle) return;
+
+      processLists->ForEachShaderEffect([playerHandle](RE::ShaderReferenceEffect* effect) {
+        if (!effect || effect->target != playerHandle || !effect->effectData) {
+          return RE::BSContainer::ForEachResult::kContinue;
+        }
+        const RE::FormID fid = effect->effectData->GetFormID();
+        if (fid == kVanillaShadowBurstId || fid == kVanillaFadeInShaderId || fid == kVanillaFadeOutShaderId) {
+          if (effect->soundHandle.IsPlaying()) {
+            (void)effect->soundHandle.Stop();
+          }
+          effect->finished        = true;
+          effect->lifetime        = 0.0f;
+          effect->age             = 1.0f;
+          effect->effectShaderAge = 100.0f;
+        }
+        return RE::BSContainer::ForEachResult::kContinue;
+      });
+    }
+
+    void PlayBlinkOriginEffects(RE::PlayerCharacter* player, const RE::NiPoint3& /*originPos*/, bool playSound)
     {
       if (!player) return;
       auto* data = RE::TESDataHandler::GetSingleton();
-      auto* cell = player->GetParentCell();
 
       const bool hasWizarding = data && data->LookupModByName(kWizardingPlugin) != nullptr;
-      if (hasWizarding && cell) {
-        RE::NiPoint3 fxPos = originPos;
-        fxPos.z += 50.0f;
-        const RE::NiMatrix3 rot = SwingRotation(player->GetAngleZ(), 0.0f, 0.0f);
-        (void)RE::BSTempEffectParticle::Spawn(cell, 1.5f, kApparitionPoofNif, rot, fxPos, 1.0f, 7, nullptr);
+      if (hasWizarding) {
+        // Use ApplyArtObject (ModelReferenceEffect) ONLY — never BSTempEffectParticle::Spawn on IdleOnLoad.hkx NIFs,
+        // which otherwise never receive EndAnim and stay frozen in mid-air!
+        if (auto* summonArt = data->LookupForm<RE::BGSArtObject>(kApparitionSummonArtId, kWizardingPlugin)) {
+          player->ApplyArtObject(summonArt, 0.35f);
+        }
+        if (auto* imadIn = data->LookupForm<RE::TESImageSpaceModifier>(kApparitionImadInId, kWizardingPlugin)) {
+          (void)RE::ImageSpaceModifierInstanceForm::Trigger(imadIn, 0.85f, nullptr);
+        }
+      } else {
+        // Built-in vanilla Skyrim.esm dark shadow-smoke teleport vanish VFX (ShadowmereTransFXS + TimeFadeOut + TimeTeleportTargetFX).
+        StopBlinkSmokeShaders(player);
+        if (auto* shadowBurst = RE::TESForm::LookupByID<RE::TESEffectShader>(kVanillaShadowBurstId)) {
+          player->ApplyEffectShader(shadowBurst, 0.35f);
+        }
+        if (auto* fadeOut = RE::TESForm::LookupByID<RE::TESEffectShader>(kVanillaFadeOutShaderId)) {
+          player->ApplyEffectShader(fadeOut, 0.25f);
+        }
+        if (auto* tpArt = RE::TESForm::LookupByID<RE::BGSArtObject>(kVanillaTeleportArtId)) {
+          player->ApplyArtObject(tpArt, 0.40f);
+        }
       }
 
       if (playSound) {
-        if (hasWizarding) {
-          if (auto* snd = data->LookupForm<RE::BGSSoundDescriptorForm>(kApparitionSoundInId, kWizardingPlugin)) {
-            PlaySoundDescriptorAt(snd, player);
-            return;
-          }
-        }
         RE::PlaySound(kShadowDashSoundEdid);
       }
     }
 
-    void PlayBlinkArrivalEffects(RE::PlayerCharacter* player, const RE::NiPoint3& arrivalPos, bool playSound)
+    void PlayBlinkArrivalEffects(RE::PlayerCharacter* player, const RE::NiPoint3& /*arrivalPos*/, bool /*playSound*/)
     {
       if (!player) return;
       auto* data = RE::TESDataHandler::GetSingleton();
-      auto* cell = player->GetParentCell();
 
       const bool hasWizarding = data && data->LookupModByName(kWizardingPlugin) != nullptr;
       if (hasWizarding) {
-        if (cell) {
-          RE::NiPoint3 fxPos = arrivalPos;
-          fxPos.z += 50.0f;
-          const RE::NiMatrix3 rot = SwingRotation(player->GetAngleZ(), 0.0f, 0.0f);
-          (void)RE::BSTempEffectParticle::Spawn(cell, 1.5f, kApparitionPoofNif, rot, fxPos, 1.0f, 7, nullptr);
+        // Clean arrival warp only (no lingering world particle meshes or attached mist after the backstab).
+        if (auto* imadOut = data->LookupForm<RE::TESImageSpaceModifier>(kApparitionImadOutId, kWizardingPlugin)) {
+          (void)RE::ImageSpaceModifierInstanceForm::Trigger(imadOut, 0.75f, nullptr);
         }
-        if (auto* mistArt = data->LookupForm<RE::BGSArtObject>(kApparitionMistArtId, kWizardingPlugin)) {
-          player->ApplyArtObject(mistArt, 0.75f);
+      } else {
+        // Short dark shadow-smoke arrival burst; emitters are cut after kBlinkSmokeFadeCutSec (0.25s) so smoke clears in <= 1.0s.
+        StopBlinkSmokeShaders(player);
+        if (auto* shadowBurst = RE::TESForm::LookupByID<RE::TESEffectShader>(kVanillaShadowBurstId)) {
+          player->ApplyEffectShader(shadowBurst, 0.25f);
         }
-        if (playSound) {
-          if (auto* snd = data->LookupForm<RE::BGSSoundDescriptorForm>(kApparitionSoundOutId, kWizardingPlugin)) {
-            PlaySoundDescriptorAt(snd, player);
-          }
+        if (auto* fadeIn = RE::TESForm::LookupByID<RE::TESEffectShader>(kVanillaFadeInShaderId)) {
+          player->ApplyEffectShader(fadeIn, 0.22f);
+        }
+        if (auto* tpArt = RE::TESForm::LookupByID<RE::BGSArtObject>(kVanillaTeleportArtId)) {
+          player->ApplyArtObject(tpArt, 0.30f);
         }
       }
     }
@@ -528,6 +568,13 @@ namespace SITD::Engine
       g_origCharModifyAnimUpdate   = charVtbl.write_vfunc(0x79, CharModifyAnimUpdateThunk);
       g_animSpeedHooksInstalled    = true;
       logger::info("Installed synchronized paired animation speed hooks on ModifyAnimationUpdateData (slot 0x79)");
+    }
+
+    auto* data = RE::TESDataHandler::GetSingleton();
+    if (data && data->LookupModByName(kWizardingPlugin) != nullptr) {
+      logger::info("ShadowBlink VFX: WizardingTraversal.esl detected (Flash Apparation smoke & warp enabled)");
+    } else {
+      logger::info("ShadowBlink VFX: WizardingTraversal.esl not enabled in MO2; using vanilla Skyrim.esm shadow/teleport fallback");
     }
     return true;
   }
@@ -777,6 +824,9 @@ namespace SITD::Engine
     g_onPairedStabFrame = {};
 
     active_               = false;
+    blinkDelayActive_     = false;
+    blinkDelayElapsed_    = 0.0f;
+    blinkDelayDuration_   = 0.22f;
     suppressMidDashHit_   = false;
     pendingArrivalStrike_ = false;
     targetFormId_         = 0u;
@@ -793,9 +843,11 @@ namespace SITD::Engine
     deferredBackstabEvent_.clear();
     guaranteedHitTimer_ = -1.0f;
     impactLanded_       = false;
-    faceTrackTimer_     = 0.0f;
-    recoveryExitTimer_  = -1.0f;
+    faceTrackTimer_         = 0.0f;
+    recoveryExitTimer_      = -1.0f;
+    blinkSmokeCleanupTimer_ = -1.0f;
 
+    StopBlinkSmokeShaders(player);
     EndSlowMoAndHitstop();
     RestoreWeaponSpeed(player);
     RestoreFovOffset();
@@ -1014,6 +1066,7 @@ namespace SITD::Engine
     }
 
     PlayBlinkArrivalEffects(player, arrivalPos, config.shadowDashSound);
+    blinkSmokeCleanupTimer_ = kBlinkSmokeFadeCutSec;
     RE::ShakeCamera(0.12f, arrivalPos, 0.12f);
 
     if (fovPeak_ > 0.01f) {
@@ -1118,7 +1171,7 @@ namespace SITD::Engine
       (void)player->NotifyAnimationGraph("attackStop");
     }
 
-    // 2. Expose OAR-ready graph variable.
+    // 2. Expose OAR-ready graph variable for custom ambush animations.
     (void)player->SetGraphVariableBool(kShadowAmbushGraphVar, true);
     graphVarActive_ = true;
 
@@ -1126,8 +1179,28 @@ namespace SITD::Engine
     PlayBlinkOriginEffects(player, playerPos, config.shadowDashSound);
 
     if (config.shadowBlink) {
-      // Instant Shadow Blink directly behind the target's back!
       active_ = false;
+      if (config.shadowBlinkDelay > 0.01f) {
+        // Pre-blink vanish anticipation beat: player stays visible for a split second as Flash Apparation smoke
+        // wraps around them, vanishes into shadow, and then blinks behind the enemy's live position!
+        blinkDelayActive_   = true;
+        blinkDelayElapsed_  = 0.0f;
+        blinkDelayDuration_ = std::clamp(config.shadowBlinkDelay, 0.02f, 0.80f);
+        SetCollisions(player, true);
+        RE::ShakeCamera(0.10f, playerPos, 0.12f);
+
+        logger::info(
+          "ShadowBlink vanish started toward '{}' (0x{:08X}): dist={:.0f}, delay={:.2f}s, usedPrimary={}, pairedBackstab={}",
+          target->GetName(),
+          target->GetFormID(),
+          dashDist,
+          blinkDelayDuration_,
+          usedPrimary,
+          config.ambushPairedBackstab);
+        return true;
+      }
+
+      // Zero-delay instant Shadow Blink behind target's back.
       player->SetPosition(dest, true);
       prevPos_ = dest;
       ExecuteArrival(player, target, dest, config);
@@ -1176,14 +1249,12 @@ namespace SITD::Engine
     pendingBackstab_    = false;
     faceTrackTimer_     = 0.0f;
 
-    // 1. Separated Slash Effects X multi-layer slash burst (no-op if mod is absent).
+    // 1. Optional separated Slash Effects X burst & slash sound (both disabled when AmbushSlashVfx=0).
     if (config.ambushSlashVfx) {
       SpawnSlashVfx(player, target);
-    }
-
-    // 2. Crisp slash impact sound.
-    if (config.shadowDashSound) {
-      PlaySlashSoundAt(target);
+      if (config.shadowDashSound) {
+        PlaySlashSoundAt(target);
+      }
     }
 
     // 3. Visceral impact camera shake.
@@ -1263,6 +1334,75 @@ namespace SITD::Engine
       return;
     }
 
+    // Pre-blink Flash Apparation vanish anticipation beat (smoke wraps player -> vanishes -> teleports behind target).
+    if (blinkDelayActive_) {
+      if (!player || player->IsDead()) {
+        Reset(player);
+        return;
+      }
+      auto* target = RE::TESForm::LookupByID<RE::Actor>(targetFormId_);
+      if (!target || target->IsDead() || target->IsDisabled() || !target->Is3DLoaded()) {
+        Reset(player);
+        return;
+      }
+      auto* playerCell = player->GetParentCell();
+      auto* targetCell = target->GetParentCell();
+      if (!playerCell || !targetCell || (playerCell->IsInteriorCell() && playerCell != targetCell)) {
+        Reset(player);
+        return;
+      }
+
+      blinkDelayElapsed_ += dt;
+      const float u = std::clamp(blinkDelayElapsed_ / std::max(0.02f, blinkDelayDuration_), 0.0f, 1.0f);
+
+      if (fovPeak_ > 0.01f) {
+        SetFovOffset(fovPeak_ * std::sin(std::numbers::pi_v<float> * 0.5f * u));
+      }
+
+      // Let the Apparation smoke wrap the player for the first ~30% (~0.06s), then vanish body into shadow!
+      if (u >= 0.30f && config.shadowDashDissolveAlpha < 0.99f) {
+        vanished_ = true;
+        SetFade(player, config.shadowDashDissolveAlpha <= 0.05f ? 0.0f : config.shadowDashDissolveAlpha);
+      }
+
+      if (u >= 1.0f) {
+        blinkDelayActive_ = false;
+
+        // Re-probe target's LIVE behind-the-back spot in case they walked during the vanish beat.
+        const RE::NiPoint3 livePlayerPos = player->GetPosition();
+        const RE::NiPoint3 liveTargetPos = target->GetPosition();
+        const float        targetYaw     = target->GetAngleZ();
+        const float        fwdX          = std::sin(targetYaw);
+        const float        fwdY          = std::cos(targetYaw);
+
+        const Domain::Vec3 liveBehind{
+          liveTargetPos.x - fwdX * config.shadowDashStopOffset,
+          liveTargetPos.y - fwdY * config.shadowDashStopOffset,
+          liveTargetPos.z,
+        };
+        const Domain::Vec3 liveFallback{
+          liveTargetPos.x + offsetFromTarget_.x,
+          liveTargetPos.y + offsetFromTarget_.y,
+          liveTargetPos.z + offsetFromTarget_.z,
+        };
+
+        RE::bhkWorld* world = playerCell->GetbhkWorld();
+        RE::NiPoint3  dest  = RE::NiPoint3{liveFallback.x, liveFallback.y, liveFallback.z};
+        if (config.shadowDashBehindTarget) {
+          if (!ProbeSafeDestination(world, livePlayerPos, liveTargetPos, liveBehind, player, target, dest)) {
+            (void)ProbeSafeDestination(world, livePlayerPos, liveTargetPos, liveFallback, player, target, dest);
+          }
+        } else {
+          (void)ProbeSafeDestination(world, livePlayerPos, liveTargetPos, liveFallback, player, target, dest);
+        }
+
+        player->SetPosition(dest, true);
+        prevPos_ = dest;
+        ExecuteArrival(player, target, dest, config);
+      }
+      return;
+    }
+
     // 1-frame deferred arrival strike (paired backstab on NPCs -> automatic non-power melee fallback on creatures).
     if (pendingArrivalStrike_ && player) {
       pendingArrivalStrike_ = false;
@@ -1330,6 +1470,15 @@ namespace SITD::Engine
         const auto t = target->GetPosition();
         ApplyPlayerYawAndCamera(
           player, Domain::ComputeHeadingYaw(Domain::Vec3{p.x, p.y, p.z}, Domain::Vec3{t.x, t.y, t.z}));
+      }
+    }
+
+    // Stop vanilla ShadowmereTransFXS / TimeFade emitters shortly after teleport so residual smoke dissipates in <= 1.0s.
+    if (blinkSmokeCleanupTimer_ >= 0.0f) {
+      blinkSmokeCleanupTimer_ -= dt;
+      if (blinkSmokeCleanupTimer_ <= 0.0f) {
+        blinkSmokeCleanupTimer_ = -1.0f;
+        StopBlinkSmokeShaders(player);
       }
     }
 
