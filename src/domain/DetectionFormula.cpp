@@ -54,6 +54,22 @@ namespace SITD::Domain
     return safeLevel >= (safeSneak + cfg.highLevelThreshold);
   }
 
+  bool IsWithinVerticalRange(
+    float                    enemyZ,
+    float                    playerZ,
+    float                    effectiveRadius,
+    const OpenStealthConfig& cfg) noexcept
+  {
+    if (!std::isfinite(enemyZ) || !std::isfinite(playerZ) || !std::isfinite(effectiveRadius) ||
+        effectiveRadius <= 0.0f) {
+      return false;
+    }
+    const float dz      = playerZ - enemyZ;
+    const float maxUp   = effectiveRadius * std::max(0.0f, cfg.verticalUpRatio);
+    const float maxDown = effectiveRadius * std::max(0.0f, cfg.verticalDownRatio);
+    return dz <= maxUp && dz >= -maxDown;
+  }
+
   bool IsPlayerBehindEnemy(Vec3 enemyPos, float enemyYawRad, Vec3 playerPos) noexcept
   {
     const float dx     = playerPos.x - enemyPos.x;

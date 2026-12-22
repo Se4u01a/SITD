@@ -62,10 +62,22 @@ namespace SITD::Domain
     float highLevelThreshold{0.0f};
     float highLevelRadiusMult{1.25f};
     float highAlertRadiusMult{1.30f};
-    float combatRadiusMult{2.0f};
+    float combatRadiusMult{1.5f};
     float hardMaxMultiplier{1.50f};
     float closeActivationRatio{0.60f};
+    float verticalUpRatio{0.35f};
+    float verticalDownRatio{0.35f};
     float scanRadius{2600.0f};
+
+    // [LightZones]
+    bool                 breakOnLightZones{true};
+    bool                 highlightLightZones{true};
+    float                lightMinSourceRadius{120.0f};
+    float                lightMaxSourceRadius{900.0f};
+    float                lightMinIntensity{0.65f};
+    float                lightZoneRadiusScale{0.55f};
+    float                lightDispelDelay{0.20f};
+    std::array<float, 4> lightZoneColorRGBA{1.0f, 0.78f, 0.32f, 0.55f};
 
     // [AlertCone]
     float coneHalfAngleDeg{22.0f};
@@ -81,6 +93,9 @@ namespace SITD::Domain
     bool        applySneakAttack{true};
     bool        requireDagger{true};
     bool        enableShadowDash{true};
+    bool        shadowDashOnHoldHotkey{true};
+    float       shadowDashHoldDuration{0.50f};
+    bool        shadowDashOnAttack{false};
     bool        shadowBlink{true};
     float       shadowBlinkDelay{0.22f};
     bool        ambushPairedBackstab{true};
@@ -122,6 +137,7 @@ namespace SITD::Domain
 
     // [Triggers]
     std::uint32_t hotkeyScanCode{45};  // 0x2D = 'X'
+    bool          hotkeyCanCancelShroud{false};
 
     // [Visual]
     bool                 enableRenderer{true};

@@ -21,14 +21,17 @@ namespace SITD::Engine
       float             circleColor[4];
       float             highAlertColor[4];
       float             coneColor[4];
-      float             shadowTint[4];     // rgb = cool grade multiplier, a = grade strength
-      float             shadowParams[4];   // x=desaturation, y=darken, z=shadowFade, w=circleLightIntensity
-      float             vignetteParams[4]; // x=vignetteStrength, y=maxThreat, z=unused, w=unused
-      float             visionParams[4];   // x=mainHalfRad, y=totalHalfRad, z=periphRadMult, w=visionConeOnly
-      float             playerRelPos[4];   // xyz = playerPos - camPos, w=unused
-      float             sceneUvXform[4];   // xy = scale, zw = offset for viewport -> RTV texture UV
-      float             params[4];         // x=dynResX, y=dynResY, z=time, w=enemyCount
+      float             lightZoneColor[4];
+      float             shadowTint[4];          // rgb = cool grade multiplier, a = grade strength
+      float             shadowParams[4];        // x=desaturation, y=darken, z=shadowFade, w=circleLightIntensity
+      float             vignetteParams[4];      // x=vignetteStrength, y=maxThreat, z=unused, w=unused
+      float             visionParams[4];        // x=mainHalfRad, y=totalHalfRad, z=periphRadMult, w=visionConeOnly
+      float             verticalLightParams[4]; // x=upRatio, y=downRatio, z=lightZoneCount, w=highlightLightZones
+      float             playerRelPos[4];        // xyz = playerPos - camPos, w=unused
+      float             sceneUvXform[4];        // xy = scale, zw = offset for viewport -> RTV texture UV
+      float             params[4];              // x=dynResX, y=dynResY, z=time, w=enemyCount
       DecalEnemyGpuData enemies[D3D11DecalFrameData::kMaxEnemies];
+      LightZoneGpuData  lightZones[D3D11DecalFrameData::kMaxLightZones];
     };
     static_assert(sizeof(DecalConstantsGpu) % 16 == 0);
 
@@ -62,14 +65,17 @@ cbuffer DecalCB : register(b0)
     float4             g_CircleColor;
     float4             g_HighAlertColor;
     float4             g_ConeColor;
-    float4             g_ShadowTint;     // rgb = cool grade tint, a = grade strength
-    float4             g_ShadowParams;   // x = desaturation, y = darken, z = shadowFade, w = circleLightIntensity
-    float4             g_VignetteParams; // x = vignetteStrength, y = maxThreat
-    float4             g_VisionParams;   // x = mainHalfRad, y = totalHalfRad, z = periphRadMult, w = visionConeOnly
-    float4             g_PlayerRelPos;   // xyz = playerPos - camPos
-    float4             g_SceneUvXform;   // xy = scale, zw = offset
-    float4             g_Params;         // x = dynResX, y = dynResY, z = time, w = enemyCount
+    float4             g_LightZoneColor;
+    float4             g_ShadowTint;          // rgb = cool grade tint, a = grade strength
+    float4             g_ShadowParams;        // x = desaturation, y = darken, z = shadowFade, w = circleLightIntensity
+    float4             g_VignetteParams;      // x = vignetteStrength, y = maxThreat
+    float4             g_VisionParams;        // x = mainHalfRad, y = totalHalfRad, z = periphRadMult, w = visionConeOnly
+    float4             g_VerticalLightParams; // x = upRatio, y = downRatio, z = lightZoneCount, w = highlightLightZones
+    float4             g_PlayerRelPos;        // xyz = playerPos - camPos
+    float4             g_SceneUvXform;        // xy = scale, zw = offset
+    float4             g_Params;              // x = dynResX, y = dynResY, z = time, w = enemyCount
     EnemyData          g_Enemies[32];
+    float4             g_LightZones[16];      // xyz = lightPos - camPos, w = dispelRadius
 };
 
 struct VSOut
@@ -107,12 +113,13 @@ float4 PSMain(VSOut input) : SV_Target
     float3 col           = lerp(desatRGB, desatRGB * coolMul, saturate(g_ShadowTint.a) * fade);
     col                 *= (1.0 - dimStrength);
 
-    // 2. Ground-only multiplicative detection illumination & dark crimson alert cones.
-    float2 depthUV = input.uv * g_Params.xy;
-    float  depth   = g_DepthTex.SampleLevel(g_PointClamp, depthUV, 0).r;
-    uint   count   = min((uint)g_Params.w, 32u);
+    // 2. Ground-only multiplicative detection illumination, bright light zones & dark crimson alert cones.
+    float2 depthUV    = input.uv * g_Params.xy;
+    float  depth      = g_DepthTex.SampleLevel(g_PointClamp, depthUV, 0).r;
+    uint   count      = min((uint)g_Params.w, 32u);
+    uint   lightCount = (g_VerticalLightParams.w > 0.5) ? min((uint)g_VerticalLightParams.z, 16u) : 0u;
 
-    if (count > 0u && depth > 0.00001 && depth < 0.99995) {
+    if ((count > 0u || lightCount > 0u) && depth > 0.00001 && depth < 0.99995) {
         float4 ndc  = float4(input.uv.x * 2.0 - 1.0, (1.0 - input.uv.y) * 2.0 - 1.0, depth, 1.0);
         float4 relH = mul(g_InvViewProj, ndc);
         if (abs(relH.w) > 1e-6) {
@@ -146,6 +153,8 @@ float4 PSMain(VSOut input) : SV_Target
                 float totalHalf     = max(mainHalf, g_VisionParams.y);
                 float periphRadMult = g_VisionParams.z;
                 float coneOnly      = g_VisionParams.w;
+                float vUpRatio      = max(0.05, g_VerticalLightParams.x);
+                float vDownRatio    = max(0.05, g_VerticalLightParams.y);
 
                 [loop]
                 for (uint i = 0; i < count; ++i)
@@ -155,13 +164,13 @@ float4 PSMain(VSOut input) : SV_Target
                     float3 delta    = relPos - enemyRel;
 
                     float r = length(delta.xy);
-                    if (r > radius + 24.0 || abs(delta.z) > max(200.0, radius * 0.45)) {
+                    if (r > radius + 24.0 || delta.z > radius * vUpRatio + 16.0 || -delta.z > radius * vDownRatio + 30.0) {
                         continue;
                     }
 
-                    // Adaptive ground envelope + explicit enemy body exclusion right above actor feet.
-                    float maxRise   = 10.0 + r * 0.42;
-                    float maxDrop   = 28.0 + r * 0.50;
+                    // Adaptive ground envelope clamped to match the 35% up / 35% down vertical detection limit.
+                    float maxRise   = min(10.0 + r * 0.42, radius * vUpRatio);
+                    float maxDrop   = min(28.0 + r * 0.50, radius * vDownRatio);
                     float zMask     = (1.0 - smoothstep(0.0, 14.0, max(0.0,  delta.z - maxRise))) *
                                       (1.0 - smoothstep(0.0, 28.0, max(0.0, -delta.z - maxDrop)));
                     float actorBody = smoothstep(3.0, 14.0, delta.z) * (1.0 - smoothstep(34.0, 62.0, r));
@@ -264,6 +273,44 @@ float4 PSMain(VSOut input) : SV_Target
                     float  w           = saturate(bestLitWeight * fade);
                     float3 litGround   = sceneRGB * (1.0 + bestLitTint * (bestLitBoost * 1.35)) + bestLitTint * (0.022 * bestLitBoost);
                     col                = lerp(col, litGround, w);
+                }
+
+                // Bright local light dispel zones (torches, braziers, campfires, Candlelight): warm golden-amber pool matching dispel radius 1:1.
+                if (lightCount > 0u) {
+                    float bestLightFill = 0.0;
+                    float bestLightRim  = 0.0;
+                    float pulseLight    = 0.92 + 0.08 * sin(g_Params.z * 3.8);
+                    [loop]
+                    for (uint li = 0u; li < lightCount; ++li) {
+                        float3 lRel = g_LightZones[li].xyz;
+                        float  lRad = g_LightZones[li].w;
+                        if (lRad <= 1.0) {
+                            continue;
+                        }
+                        float3 lDelta = relPos - lRel;
+                        float  d3     = length(lDelta);
+                        if (d3 > lRad + 16.0) {
+                            continue;
+                        }
+                        float lAA      = clamp(fwidth(d3) * 1.25, 2.0, 16.0);
+                        float edgeSoft = max(lAA, 14.0);
+                        float fillMask = (1.0 - smoothstep(lRad - edgeSoft, lRad + lAA, d3)) *
+                                         lerp(1.0, 0.52, saturate(d3 / lRad));
+                        float rimBand  = 1.0 - smoothstep(1.8, max(5.5, lAA * 1.6), abs(d3 - (lRad - 2.5)));
+                        bestLightFill  = max(bestLightFill, fillMask);
+                        bestLightRim   = max(bestLightRim, rimBand);
+                    }
+                    float lightGround = slopeMask * selfExclude;
+                    float lFillW      = saturate(bestLightFill * g_LightZoneColor.a * 0.85 * lightGround * fade);
+                    float lRimW       = saturate(bestLightRim * g_LightZoneColor.a * 1.05 * pulseLight * lightGround * fade);
+                    if (lFillW > 0.002) {
+                        float3 warmGround = sceneRGB * (1.0 + g_LightZoneColor.rgb * 0.65) + g_LightZoneColor.rgb * 0.08;
+                        col               = lerp(col, warmGround, lFillW);
+                    }
+                    if (lRimW > 0.002) {
+                        float3 rimCol = lerp(g_LightZoneColor.rgb, float3(1.0, 0.94, 0.72), 0.35);
+                        col           = lerp(col, rimCol, lRimW);
+                    }
                 }
 
                 // Apply deep dark crimson alert cone (multiplicative + crimson tint so terrain detail stays sharp).
@@ -575,7 +622,7 @@ float4 PSMain(VSOut input) : SV_Target
   {
     const bool anyEffect =
       (frame.shadowWorldDesaturation > 0.002f || frame.shadowWorldDarken > 0.002f || frame.vignetteStrength > 0.002f ||
-       frame.enemyCount > 0u);
+       frame.enemyCount > 0u || (frame.highlightLightZones && frame.lightZoneCount > 0u));
     if (!ready_ || !impl_ || !frame.valid || frame.shadowFade <= 0.002f || !anyEffect || viewportW <= 1.0f ||
         viewportH <= 1.0f) {
       return;
@@ -635,20 +682,26 @@ float4 PSMain(VSOut input) : SV_Target
     std::memcpy(gpu->circleColor, frame.circleColorRGBA.data(), sizeof(gpu->circleColor));
     std::memcpy(gpu->highAlertColor, frame.highAlertCircleColorRGBA.data(), sizeof(gpu->highAlertColor));
     std::memcpy(gpu->coneColor, frame.coneColorRGBA.data(), sizeof(gpu->coneColor));
+    std::memcpy(gpu->lightZoneColor, frame.lightZoneColorRGBA.data(), sizeof(gpu->lightZoneColor));
     std::memcpy(gpu->shadowTint, frame.shadowWorldTintRGBA.data(), sizeof(gpu->shadowTint));
-    gpu->shadowParams[0]   = frame.shadowWorldDesaturation;
-    gpu->shadowParams[1]   = frame.shadowWorldDarken;
-    gpu->shadowParams[2]   = frame.shadowFade;
-    gpu->shadowParams[3]   = frame.circleLightIntensity;
-    gpu->vignetteParams[0] = frame.vignetteStrength;
-    gpu->vignetteParams[1] = frame.maxThreatProgress;
-    gpu->vignetteParams[2] = 0.0f;
-    gpu->vignetteParams[3] = 0.0f;
-    gpu->visionParams[0]   = frame.visionMainHalfRad;
-    gpu->visionParams[1]   = frame.visionTotalHalfRad;
-    gpu->visionParams[2]   = frame.visionPeripheralRadiusMult;
-    gpu->visionParams[3]   = frame.visionConeOnly ? 1.0f : 0.0f;
-    gpu->playerRelPos[0]   = frame.playerRelPosX;
+    gpu->shadowParams[0]        = frame.shadowWorldDesaturation;
+    gpu->shadowParams[1]        = frame.shadowWorldDarken;
+    gpu->shadowParams[2]        = frame.shadowFade;
+    gpu->shadowParams[3]        = frame.circleLightIntensity;
+    gpu->vignetteParams[0]      = frame.vignetteStrength;
+    gpu->vignetteParams[1]      = frame.maxThreatProgress;
+    gpu->vignetteParams[2]      = 0.0f;
+    gpu->vignetteParams[3]      = 0.0f;
+    gpu->visionParams[0]        = frame.visionMainHalfRad;
+    gpu->visionParams[1]        = frame.visionTotalHalfRad;
+    gpu->visionParams[2]        = frame.visionPeripheralRadiusMult;
+    gpu->visionParams[3]        = frame.visionConeOnly ? 1.0f : 0.0f;
+    const auto clampedLights    = std::min(frame.lightZoneCount, D3D11DecalFrameData::kMaxLightZones);
+    gpu->verticalLightParams[0] = frame.verticalUpRatio;
+    gpu->verticalLightParams[1] = frame.verticalDownRatio;
+    gpu->verticalLightParams[2] = static_cast<float>(clampedLights);
+    gpu->verticalLightParams[3] = frame.highlightLightZones ? 1.0f : 0.0f;
+    gpu->playerRelPos[0]        = frame.playerRelPosX;
     gpu->playerRelPos[1]   = frame.playerRelPosY;
     gpu->playerRelPos[2]   = frame.playerRelPosZ;
     gpu->playerRelPos[3]   = 0.0f;
@@ -665,6 +718,7 @@ float4 PSMain(VSOut input) : SV_Target
     gpu->params[2] = frame.timeSeconds;
     gpu->params[3] = static_cast<float>(std::min(frame.enemyCount, D3D11DecalFrameData::kMaxEnemies));
     std::memcpy(gpu->enemies, frame.enemies.data(), sizeof(gpu->enemies));
+    std::memcpy(gpu->lightZones, frame.lightZones.data(), sizeof(gpu->lightZones));
     ctx->Unmap(impl_->cb.Get(), 0);
 
     // Save ImGui/Skyrim D3D11 pipeline state so we leave zero footprint.

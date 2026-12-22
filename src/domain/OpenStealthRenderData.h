@@ -38,6 +38,16 @@ namespace SITD::Domain
     std::uint32_t actorFormId{0};
     Vec3          worldPos{};
     float         distance{0.0f};
+    float         chargeProgress{0.0f};  // [0.0..1.0] hold-X blink charge ring around the diamond
+  };
+
+  struct LightZoneRenderData
+  {
+    Vec3  position{};
+    float radius{0.0f};
+    float intensity{0.0f};
+    bool  hasLOS{true};
+    bool  playerInside{false};
   };
 
   struct TurnSlowMarkVisual
@@ -57,10 +67,12 @@ namespace SITD::Domain
     float                           remainingCooldown{0.0f};
     float                           maxCooldown{0.0f};
     float                           maxThreatProgress{0.0f};  // [0.0..1.0]
+    float                           lightExposureProgress{0.0f};  // [0.0..1.0]
     Vec3                            playerPosition{};
     float                           playerYawRad{0.0f};
     AmbushTargetMarker              ambushMarker{};
     std::vector<EnemyRenderTrack>   enemies{};
+    std::vector<LightZoneRenderData> lightZones{};
     std::vector<TurnSlowMarkVisual> markedEnemies{};
   };
 }  // namespace SITD::Domain

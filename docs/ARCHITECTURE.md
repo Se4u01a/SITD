@@ -1,6 +1,6 @@
 # Архитектура системы — ShadowsInTheDarkness (`SITD`)
 
-> **Статус документа:** `Этап 5.4` — добавлены зоны видимости врагов (`90°` основная + `30°`/`30°` периферия с замедленным заполнением, слепая зона `210°` сзади при `VisionConeOnly = 1`), `Actor::GetHeading(false)` в `EnemySensor` и направленная визуализация взгляда (разделители `±45°`, ось взгляда и шеврон в D3D11 и ImGui fallback), поверх `Этапов 5.2–5.3`.
+> **Статус документа:** `Этап 5.5` — перенос деплоя по умолчанию на `[STB] Mod Organizer` (`STB`), `CombatRadiusMult = 1.5`, цилиндрическое ограничение обнаружения по вертикали (`35%` вверх / `35%` вниз = `70%` высоты), `LightSensor` для ярких локальных источников света (подсветка тёплых золотистых зон на земле + развеивание `ExposedToLight`) и non-cancel `X` с удержанием `0.50 с` для зарядки кругового индикатора вокруг ромба и запуска `Shadow Blink`.
 
 ---
 
@@ -30,6 +30,7 @@
 | - DetectionFormula       [OK] |             | - PlayerVisualController       [OK] |
 | - OpenStealthController  [OK] |--commands-->|   (Alpha, DA02ArmorShadow, Speed)   |
 |   (Shroud, cones, HighAlert,  |             | - EnemySensor + LOS            [OK] |
+|    LightZones, hold-X Blink,  |             | - LightSensor + LOS            [OK] |
 |    AmbushWindow, ShadowDash)  |             | - DetectionReveal              [OK] |
 | - BackstabDebuff         [OK] |             | - FrameHook + GameEvents       [OK] |
 |                               |             | - StealthForms + HavokRay      [OK] |
@@ -71,6 +72,9 @@
 7. **`BackstabDebuffController` (`Skyrim SE 1.5.97`, `[OK]`):**
    - **Надёжный отложенный стаггер:** опрашивает `bIsSynced`, `bInKillMove`, `bSynchronizedState` и `victim->IsInKillMove()` после выхода из парного бэкстаба (`StopCurrentIdle(..., true)` + `IdleStopInstant`) или завершения `hitstop`, затем вызывает нативный `Actor::Stagger` (`REL::ID(36700)`); при `AmbushStaggerBypassImmunity=1` делает fallback через `staggerDirection=0.5`, `staggerMagnitude`, `NotifyAnimationGraph("staggerStart")` (уважает иммунитет боссов `UltimateCombat.dll`), выставляет `actorState2.staggered = 1` и `middleHigh->unk2DC = 3.0f`.
    - **Замедление разворота NPC (`Shadow Mark`):** lock-free vtable-хук `VTABLE_Character[0]` (`REL::ID(261397)`) слот `0x11A` (`Character::ModifyMovementData`, `REL::ID(36965)`, не затрагивает `PlayerCharacter` и не конфликтует с `TrueDirectionalMovement`), перехватывает и AI `MovementControllerNPC`, и `AMR` root-motion поворот, масштабируя `a_deltaAngle.z` (`MarkTurnSpeedMult`, дефолт `0.70` = −30% от базовой) и опционально клампя по `MarkMaxTurnDegPerSec` (дефолт `0.0`). `middleHigh->rotationSpeed.z` намеренно **не** перезаписывается, т.к. `MovementHandlerAgentAngleController` (`ID 90085`) читает его как `v_prev` интегратора скорости. До `8` целей в фиксированных атомиках (`g_atomicMarks`), переживает выход из `Shroud`.
+8. **`LightSensor` и удержание `X` (`Skyrim SE 1.5.97`, `[OK]`):**
+   - `LightSensor` читает `RE::BSShaderManager::State::GetSingleton().shadowSceneNode[0]` (`activeLights` + `activeShadowLights`, исключая `sunLight`/`cloudLight`/`sunShadowDirLight`/`ambientLight`, скрытые и отрицательные источники, а также `lodDimmer` учитывается только при `lodFade == true`), объединяет дубли в радиусе `40 u`, сортирует по ближайшей границе (до `24` в домен, `16` на GPU в `D3D11DecalPass` + ImGui fallback), и делает троттленный Havok LOS raycast (до `12`/кадр, допуск `hitFraction >= 0.88` против самопересечения жаровни/фонаря).
+   - `GameEvents` отслеживает состояние клавиши `X` (`g_hotkeyHeld` + `g_hotkeyBlockHoldUntilRelease`, очистка `IsUp()` выполняется до проверки открытых меню), предотвращая выход из `Shroud` при `HotkeyCanCancelShroud = 0` и ложный заряд на первом нажатии входа.
 
 ---
 

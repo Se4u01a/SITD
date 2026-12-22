@@ -138,13 +138,19 @@
 - **Цель:** враги замечают игрока только в пределах сектора видимости (`90°` основной + `30°`/`30°` периферийный с замедленным заполнением, слепая зона `210°` за спиной), а игрок наглядно видит направление взгляда врага в D3D11 и ImGui fallback.
 - **Критерии приёмки:** `ClassifyVisionZone` / `ComputeVisionDetectionRadius` / `ComputeVisionConeFillRate` в `src/domain/`, `Actor::GetHeading(false)` в `EnemySensor`, 48-байтная `DecalEnemyGpuData` + шейдер секторов/шеврона, ImGui fallback, `DebugMenu`, `.\tools\Dev.ps1 check` и `.\tools\Dev.ps1 deploy` зелёные.
 
+### 5.5. Вертикальный лимит `70%`, яркие зоны света, `CombatRadiusMult = 1.5`, удержание `X` (`0.50 с`) и деплой в `[STB] Mod Organizer`
+- **Статус:** `DONE`
+- **Зависимости:** `5.4`
+- **Цель:** перенести деплой по умолчанию на `[STB] Mod Organizer` (`STB`), снизить `CombatRadiusMult` до `1.5`, ограничить обнаружение по вертикали до `35%` вверх / `35%` вниз (`70%` высоты), добавить выделение на земле и развеивание `Shroud of Shadow` в зонах яркого света (`LightSensor` + `ExposedToLight`), и перевести `X` на режим без выхода из сумрака с заполнением кругового индикатора вокруг ромба за `0.50 с` для запуска `Shadow Blink` + бэкстаба.
+- **Критерии приёмки:** `.\tools\Dev.ps1 check` (`5/5` инвариантов, `/W4 /WX`, unit-тесты) и `.\tools\Dev.ps1 deploy` (в `[STB] Mod Organizer\mods\ShadowsInTheDarkness` с включённым `*ShadowsInTheDarkness.esl` в профиле `STB`) зелёные.
+
 ---
 
-## Этап 6 — Полевая верификация в MO2 (`SBORKA`) и фиксация `v0.1.0-proto1`
+## Этап 6 — Полевая верификация в MO2 (`STB`) и фиксация `v0.1.0-proto1`
 
 ### 6.1. Прогон ручной матрицы `OS-01..OS-09`
 - **Статус:** `TODO`
-- **Зависимости:** `5.4`
+- **Зависимости:** `5.5`
 - **Цель:** подтвердить работу всей механики в реальной игре (`Skyrim SE 1.5.97`, MO2 `SBORKA`, **`SOF9` отключён**, `Requiem`, `Community Shaders`, `Precision`, `SKSE Menu Framework`) и зафиксировать первый прототип тегом.
 - **Критерии приёмки:** пройдены все кейсы `OS-01..OS-09` из `docs/TESTING.md`, 0 крашей и 0 ошибок в `ShadowsInTheDarkness.log`.
 

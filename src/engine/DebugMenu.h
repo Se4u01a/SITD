@@ -14,6 +14,7 @@ namespace SITD::Engine
     float         remainingCooldown{0.0f};
     float         maxThreatProgress{0.0f};
     std::uint32_t trackedEnemyCount{0};
+    std::uint32_t trackedLightCount{0};
   };
 
   class DebugMenu

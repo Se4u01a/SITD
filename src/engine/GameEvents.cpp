@@ -15,6 +15,8 @@ namespace SITD::Engine
     bool                             g_inputSinkRegistered{false};
     void*                            g_attachedGraphMgr{nullptr};
     std::atomic<int>                 g_ignoreSyntheticAnimDepth{0};
+    std::atomic<bool>                g_hotkeyHeld{false};
+    std::atomic<bool>                g_hotkeyBlockHoldUntilRelease{false};
 
     bool EqualsIgnoreCase(std::string_view a, std::string_view b) noexcept
     {
@@ -153,20 +155,45 @@ namespace SITD::Engine
         for (auto* ev = *a_event; ev; ev = ev->next) {
           if (ev->GetEventType() != RE::INPUT_EVENT_TYPE::kButton) continue;
           const auto* btn = ev->AsButtonEvent();
-          if (!btn || !btn->IsDown()) continue;
+          if (!btn) continue;
           if (btn->GetDevice() != RE::INPUT_DEVICE::kKeyboard) continue;
           if (btn->GetIDCode() != g_config->hotkeyScanCode) continue;
 
-          if (!IsGameplayInputAllowed()) {
+          // Always clear held state on key release even when a menu is open so the key never gets stuck.
+          if (btn->IsUp() || !btn->IsPressed()) {
+            g_hotkeyHeld.store(false, std::memory_order_release);
+            g_hotkeyBlockHoldUntilRelease.store(false, std::memory_order_release);
             continue;
           }
 
-          QueueOnMainThread([]() {
-            if (g_callbacks.onToggleHotkey) {
-              g_callbacks.onToggleHotkey();
+          if (!IsGameplayInputAllowed()) {
+            g_hotkeyHeld.store(false, std::memory_order_release);
+            continue;
+          }
+
+          if (btn->IsDown()) {
+            const bool active = g_callbacks.isStealthActive && g_callbacks.isStealthActive();
+            if (!active) {
+              g_hotkeyBlockHoldUntilRelease.store(true, std::memory_order_release);
+              g_hotkeyHeld.store(true, std::memory_order_release);
+              QueueOnMainThread([]() {
+                if (g_callbacks.onToggleHotkey) {
+                  g_callbacks.onToggleHotkey();
+                }
+              });
+            } else {
+              g_hotkeyHeld.store(true, std::memory_order_release);
+              if (g_config->hotkeyCanCancelShroud) {
+                QueueOnMainThread([]() {
+                  if (g_callbacks.onToggleHotkey) {
+                    g_callbacks.onToggleHotkey();
+                  }
+                });
+              }
             }
-          });
-          break;
+          } else if (btn->IsPressed()) {
+            g_hotkeyHeld.store(true, std::memory_order_release);
+          }
         }
         return RE::BSEventNotifyControl::kContinue;
       }
@@ -553,6 +580,18 @@ namespace SITD::Engine
       g_attachedGraphMgr = mgr.get();
       logger::debug("Attached PlayerAnimationGraphEvent sink (mgr={:p})", g_attachedGraphMgr);
     }
+  }
+
+  bool GameEvents::IsHotkeyHeldForDash() noexcept
+  {
+    return g_hotkeyHeld.load(std::memory_order_acquire) &&
+           !g_hotkeyBlockHoldUntilRelease.load(std::memory_order_acquire) && IsGameplayInputAllowed();
+  }
+
+  void GameEvents::ResetHotkeyState() noexcept
+  {
+    g_hotkeyHeld.store(false, std::memory_order_release);
+    g_hotkeyBlockHoldUntilRelease.store(false, std::memory_order_release);
   }
 
   void GameEvents::ResetAnimSinkTracking()

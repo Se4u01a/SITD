@@ -15,6 +15,7 @@
 #include "engine/GameEvents.h"
 #include "engine/IOpenStealthRenderer.h"
 #include "engine/ImGuiOpenStealthRenderer.h"
+#include "engine/LightSensor.h"
 #include "engine/PhantomVisualAdapter.h"
 #include "engine/PlayerVisualController.h"
 #include "engine/ShadowDash.h"
@@ -48,12 +49,14 @@ namespace
     Domain::DetectionSnapshot                  snapshot{};
     Domain::AnchorPose                         activeAnchor{};
     Engine::EnemySensor                           sensor{};
+    Engine::LightSensor                           lightSensor{};
     Engine::PhantomVisualAdapter                  phantom{};
     Engine::StealthAudio                          audio{};
     Engine::BackstabDebuffController              debuffs{};
     Engine::ShadowDash                            dash{};
     std::unique_ptr<Engine::IOpenStealthRenderer> renderer{};
     std::vector<Domain::EnemySample>              scratchSamples{};
+    std::vector<Domain::LightZoneSample>          scratchLightZones{};
     std::vector<Domain::Command>                  scratchCommands{};
     std::vector<Domain::TurnSlowMarkVisual>       scratchMarks{};
     std::uint64_t                              nextSessionId{1};
@@ -69,6 +72,7 @@ namespace
     std::atomic<float>         maxThreatProgress{0.0f};
     std::atomic<bool>          ambushWindowOpen{false};
     std::atomic<std::uint32_t> trackedEnemyCount{0};
+    std::atomic<std::uint32_t> trackedLightCount{0};
 
     std::mutex                           ambushMutex;
     std::uint64_t                        nextAmbushHandle{1};
@@ -101,6 +105,7 @@ namespace
       case Domain::BreakReason::DamageTaken: return "DamageTaken";
       case Domain::BreakReason::LifecycleReset: return "LifecycleReset";
       case Domain::BreakReason::NonDaggerEquip: return "NonDaggerEquip";
+      case Domain::BreakReason::ExposedToLight: return "ExposedToLight";
     }
     return "Unknown";
   }
@@ -139,6 +144,9 @@ namespace
     g_runtime->ambushWindowOpen.store(g_runtime->controller.IsAmbushWindowOpen(), std::memory_order_release);
     g_runtime->trackedEnemyCount.store(
       static_cast<std::uint32_t>(g_runtime->controller.GetRenderFrame().enemies.size()),
+      std::memory_order_release);
+    g_runtime->trackedLightCount.store(
+      static_cast<std::uint32_t>(g_runtime->controller.GetRenderFrame().lightZones.size()),
       std::memory_order_release);
   }
 
@@ -197,6 +205,9 @@ namespace
           }
           visuals.RestoreVisuals(player);
           visuals.RemoveSpeedBonus(player);
+          if (cmd.breakReason == Domain::BreakReason::ExposedToLight) {
+            RE::SendHUDMessage::ShowHUDMessage("Shroud of Shadow dispelled by light");
+          }
           logger::info("Shroud of Shadow ended (reason={})", BreakReasonName(cmd.breakReason));
           break;
         }
@@ -219,6 +230,8 @@ namespace
     g_runtime->pendingSnapshotClear = false;
     g_runtime->snapshot.Clear();
     g_runtime->sensor.Reset();
+    g_runtime->lightSensor.Reset();
+    Engine::GameEvents::ResetHotkeyState();
     g_runtime->phantom.Reset();
     g_runtime->debuffs.Reset();
     g_runtime->dash.Reset(player, &g_runtime->audio);
@@ -269,12 +282,19 @@ namespace
       Engine::DetectionOverrides::SuppressNearbyDetection(
         player, g_runtime->activeAnchor, g_runtime->config.scanRadius);
       g_runtime->sensor.Scan(player, dt, g_runtime->config.scanRadius, g_runtime->scratchSamples);
-      if (g_runtime->config.enableShadowDash && g_runtime->config.enableAmbushMark) {
+      if (g_runtime->config.breakOnLightZones || g_runtime->config.highlightLightZones) {
+        g_runtime->lightSensor.Scan(player, dt, g_runtime->config, g_runtime->scratchLightZones);
+      } else {
+        g_runtime->scratchLightZones.clear();
+      }
+      if (g_runtime->config.enableShadowDash &&
+          (g_runtime->config.enableAmbushMark || g_runtime->config.shadowDashOnHoldHotkey)) {
         const float queryMaxDist = Domain::ComputeMaxCrosshairQueryDistance(g_runtime->config);
         liveCrosshair            = Engine::EnemySensor::QueryCrosshairTarget(player, queryMaxDist);
       }
     } else {
       g_runtime->scratchSamples.clear();
+      g_runtime->scratchLightZones.clear();
     }
 
     const auto  pos       = player->GetPosition();
@@ -284,14 +304,18 @@ namespace
     const bool  sprinting = state ? state->IsSprinting() : false;
 
     Domain::FrameInput input{};
-    input.deltaSeconds       = dt;
-    input.playerPosition     = Domain::Vec3{pos.x, pos.y, pos.z};
-    input.playerYawRad       = player->GetAngleZ();
-    input.playerSneak        = sneakVal;
-    input.isPlayerSprinting  = sprinting;
-    input.hasCrosshairTarget = liveCrosshair.isValidTarget;
-    input.crosshairTarget    = liveCrosshair;
-    input.enemies            = g_runtime->scratchSamples;
+    input.deltaSeconds         = dt;
+    input.playerPosition       = Domain::Vec3{pos.x, pos.y, pos.z};
+    input.playerYawRad         = player->GetAngleZ();
+    input.playerSneak          = sneakVal;
+    input.isPlayerSprinting    = sprinting;
+    input.isHotkeyHeldForDash  = Engine::GameEvents::IsHotkeyHeldForDash();
+    input.hasValidAmbushWeapon = g_runtime->config.requireDagger ? Engine::GameEvents::HasValidDaggerLoadout(player) : true;
+    input.isPlayerHoldingTorch = Engine::LightSensor::IsPlayerHoldingTorch(player);
+    input.hasCrosshairTarget   = liveCrosshair.isValidTarget;
+    input.crosshairTarget      = liveCrosshair;
+    input.enemies              = g_runtime->scratchSamples;
+    input.lightZones           = g_runtime->scratchLightZones;
 
     g_runtime->scratchCommands.clear();
     g_runtime->controller.Tick(input, g_runtime->scratchCommands);
@@ -299,6 +323,13 @@ namespace
       ExecuteCommands(g_runtime->scratchCommands, player);
     } else {
       SyncMirrors();
+    }
+
+    // Draw dagger smoothly while holding X to charge Shadow Blink so TryStartPairedBackstab sees IsWeaponDrawn().
+    if (g_runtime->controller.IsActive() && g_runtime->controller.GetRenderFrame().ambushMarker.chargeProgress > 0.01f) {
+      if (state && !state->IsWeaponDrawn()) {
+        player->DrawWeaponMagicHands(true);
+      }
     }
 
     if (g_runtime->config.enableMarkVisual) {
@@ -674,6 +705,7 @@ namespace
               .remainingCooldown = g_runtime->remainingCooldown.load(std::memory_order_acquire),
               .maxThreatProgress = g_runtime->maxThreatProgress.load(std::memory_order_acquire),
               .trackedEnemyCount = g_runtime->trackedEnemyCount.load(std::memory_order_acquire),
+              .trackedLightCount = g_runtime->trackedLightCount.load(std::memory_order_acquire),
             };
           });
 
@@ -772,6 +804,12 @@ SKSEPluginLoad(const SKSE::LoadInterface* skse)
           logger::debug("Shroud of Shadow entry rejected: non-dagger or no dagger equipped (RequireDaggerToEnter=1)");
           return;
         }
+        if (!g_runtime->controller.IsActive() && g_runtime->config.breakOnLightZones &&
+            Engine::LightSensor::IsPlayerHoldingTorch(player)) {
+          RE::SendHUDMessage::ShowHUDMessage("Cannot enter Shroud of Shadow while holding a torch");
+          logger::debug("Shroud of Shadow entry rejected: player is holding a torch (BreakOnLightZones=1)");
+          return;
+        }
 
         std::vector<Domain::Command> cmds;
         const auto                   res = g_runtime->controller.ToggleHotkey(cmds);
@@ -794,7 +832,7 @@ SKSEPluginLoad(const SKSE::LoadInterface* skse)
         intent.weapon         = weapon;
         intent.playerPosition = Domain::Vec3{pos.x, pos.y, pos.z};
         intent.playerSneak    = sneakVal;
-        if (g_runtime->config.enableShadowDash) {
+        if (g_runtime->config.enableShadowDash && g_runtime->config.shadowDashOnAttack) {
           const float queryMaxDist  = Domain::ComputeMaxCrosshairQueryDistance(g_runtime->config);
           intent.crosshairTarget    = Engine::EnemySensor::QueryCrosshairTarget(player, queryMaxDist);
           intent.hasCrosshairTarget = intent.crosshairTarget.isValidTarget;

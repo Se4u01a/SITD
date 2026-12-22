@@ -53,6 +53,13 @@ namespace SITD::Engine
     // Attaches/reattaches BSAnimationGraphEvent sink when PlayerCharacter's animation graph changes.
     static void EnsurePlayerAnimSinkAttached(RE::PlayerCharacter* player);
 
+    // Returns true while the configured hotkey is actively held after entering Shroud of Shadow
+    // (blocks charging on the initial activation press until released once).
+    [[nodiscard]] static bool IsHotkeyHeldForDash() noexcept;
+
+    // Clears cached hotkey hold state on lifecycle resets / loads.
+    static void ResetHotkeyState() noexcept;
+
     // Clears cached graph pointer on load / new game / revert.
     static void ResetAnimSinkTracking();
   };

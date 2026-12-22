@@ -31,7 +31,8 @@ namespace SITD::Domain
     Activate        = 8,
     DamageTaken     = 9,
     LifecycleReset  = 10,
-    NonDaggerEquip  = 11
+    NonDaggerEquip  = 11,
+    ExposedToLight  = 12
   };
 
   enum class WeaponKind : std::uint8_t
@@ -118,16 +119,28 @@ namespace SITD::Domain
     bool          isValidTarget{false};
   };
 
+  struct LightZoneSample
+  {
+    Vec3  position{};
+    float radius{0.0f};
+    float intensity{0.0f};
+    bool  hasLOS{true};
+  };
+
   struct FrameInput
   {
-    float                        deltaSeconds{0.0f};
-    Vec3                         playerPosition{};
-    float                        playerYawRad{0.0f};
-    float                        playerSneak{15.0f};
-    bool                         isPlayerSprinting{false};
-    bool                         hasCrosshairTarget{false};
-    CrosshairTargetSample        crosshairTarget{};
-    std::span<const EnemySample> enemies{};
+    float                           deltaSeconds{0.0f};
+    Vec3                            playerPosition{};
+    float                           playerYawRad{0.0f};
+    float                           playerSneak{15.0f};
+    bool                            isPlayerSprinting{false};
+    bool                            isHotkeyHeldForDash{false};
+    bool                            hasValidAmbushWeapon{true};
+    bool                            isPlayerHoldingTorch{false};
+    bool                            hasCrosshairTarget{false};
+    CrosshairTargetSample           crosshairTarget{};
+    std::span<const EnemySample>    enemies{};
+    std::span<const LightZoneSample> lightZones{};
   };
 
   struct AttackIntent
@@ -192,23 +205,32 @@ namespace SITD::Domain
       bool  seenThisTick{false};
     };
 
+    float EmitShadowDashCommand(
+      std::uint32_t         targetFormId,
+      Vec3                  playerPos,
+      Vec3                  targetPos,
+      const ShadowDashPlan& plan,
+      std::vector<Command>& outCommands) const;
     void StopInternal(BreakReason reason, bool clearAmbush, bool triggerCooldown, std::vector<Command>& outCommands);
     void SyncRenderFrameMetadata(Vec3 playerPos, float playerYawRad) noexcept;
     void PruneInactiveTracks();
 
     OpenStealthConfig config_{};
 
-    bool        active_{false};
-    bool        unlimited_{false};
-    bool        pendingCloseActivationCheck_{false};
-    float       remainingDuration_{0.0f};
-    float       maxDuration_{0.0f};
-    float       remainingCooldown_{0.0f};
-    float       maxCooldown_{0.0f};
-    float       maxThreatProgress_{0.0f};
-    bool        ambushAvailable_{false};
-    float       ambushWindowRemaining_{0.0f};
-    BreakReason lastBreakReason_{BreakReason::None};
+    bool          active_{false};
+    bool          unlimited_{false};
+    bool          pendingCloseActivationCheck_{false};
+    float         remainingDuration_{0.0f};
+    float         maxDuration_{0.0f};
+    float         remainingCooldown_{0.0f};
+    float         maxCooldown_{0.0f};
+    float         maxThreatProgress_{0.0f};
+    float         dashHoldElapsed_{0.0f};
+    std::uint32_t dashHoldTargetId_{0u};
+    float         lightExposureTimer_{0.0f};
+    bool          ambushAvailable_{false};
+    float         ambushWindowRemaining_{0.0f};
+    BreakReason   lastBreakReason_{BreakReason::None};
 
     std::unordered_map<std::uint32_t, EnemyTrackState> tracks_{};
     OpenStealthRenderFrame                             renderFrame_{};

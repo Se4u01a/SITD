@@ -9,7 +9,7 @@
 
     External paths can be overridden via environment variables:
       SITD_COMMONLIB      (default: D:/projects/CommonLibSSE-NG)
-      SITD_MO2_MODS       (default: D:\Games\stb\[F9] Mod Organizer\mods)
+      SITD_MO2_MODS       (default: D:\Games\stb\[STB] Mod Organizer\mods)
       SITD_SKYRIM_TOOLS   (default: D:\projects\SkyrimTools)
       SITD_SKYRIM_LOG_DIR (default: <Documents>\My Games\Skyrim Special Edition\SKSE)
       SITD_PYTHON         (default: python on PATH or C:\Python315\python.exe)
@@ -38,7 +38,7 @@ $ErrorActionPreference = "Stop"
 
 $RepoRoot    = Split-Path -Parent $PSScriptRoot
 $CommonLib   = if ($env:SITD_COMMONLIB)    { $env:SITD_COMMONLIB }    elseif ($env:SOF9_COMMONLIB) { $env:SOF9_COMMONLIB } else { "D:/projects/CommonLibSSE-NG" }
-$MO2ModsDir  = if ($env:SITD_MO2_MODS)     { $env:SITD_MO2_MODS }     else { "D:\Games\stb\[F9] Mod Organizer\mods" }
+$MO2ModsDir  = if ($env:SITD_MO2_MODS)     { $env:SITD_MO2_MODS }     else { "D:\Games\stb\[STB] Mod Organizer\mods" }
 $SkyrimTools = if ($env:SITD_SKYRIM_TOOLS) { $env:SITD_SKYRIM_TOOLS } else { "D:\projects\SkyrimTools" }
 $DocsDir     = [Environment]::GetFolderPath("MyDocuments")
 $LogDir      = if ($env:SITD_SKYRIM_LOG_DIR) { $env:SITD_SKYRIM_LOG_DIR } elseif (-not [string]::IsNullOrWhiteSpace($DocsDir)) { Join-Path $DocsDir "My Games\Skyrim Special Edition\SKSE" } else { "" }

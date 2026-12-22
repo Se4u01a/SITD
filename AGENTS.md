@@ -66,5 +66,5 @@
 - **Reference SOF9 (read-only):** `D:\projects\Shadows fo F9`
 - **CommonLibSSE-NG:** `D:\projects\CommonLibSSE-NG` (переопределение через `SITD_COMMONLIB`)
 - **SkyrimTools:** `D:\projects\SkyrimTools` (`SITD_SKYRIM_TOOLS`)
-- **MO2 (целевая сборка `SBORKA`):** `D:\Games\stb\[F9] Mod Organizer\mods\ShadowsInTheDarkness` (`SITD_MO2_MODS`)
+- **MO2 (целевая сборка `STB`):** `D:\Games\stb\[STB] Mod Organizer\mods\ShadowsInTheDarkness` (`SITD_MO2_MODS`)
 - **Логи SKSE:** `%USERPROFILE%\Documents\My Games\Skyrim Special Edition\SKSE\ShadowsInTheDarkness.log`

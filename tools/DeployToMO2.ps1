@@ -1,6 +1,6 @@
 param(
     [string]$Mode = "releasedbg",
-    [string]$MO2ModsDir = $(if ($env:SITD_MO2_MODS) { $env:SITD_MO2_MODS } else { "D:\Games\stb\[F9] Mod Organizer\mods" }),
+    [string]$MO2ModsDir = $(if ($env:SITD_MO2_MODS) { $env:SITD_MO2_MODS } else { "D:\Games\stb\[STB] Mod Organizer\mods" }),
     [string]$ModName = "ShadowsInTheDarkness"
 )
 

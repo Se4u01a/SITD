@@ -71,6 +71,9 @@ namespace SITD::Domain
     ambushAvailable_               = true;
     ambushWindowRemaining_         = 0.0f;
     maxThreatProgress_             = 0.0f;
+    dashHoldElapsed_               = 0.0f;
+    dashHoldTargetId_              = 0u;
+    lightExposureTimer_            = 0.0f;
     lastBreakReason_               = BreakReason::None;
 
     if (request.useDefaultDuration) {
@@ -120,6 +123,9 @@ namespace SITD::Domain
   StartResult OpenStealthController::ToggleHotkey(std::vector<Command>& outCommands)
   {
     if (active_) {
+      if (!config_.hotkeyCanCancelShroud) {
+        return StartResult::AlreadyActive;
+      }
       Stop(BreakReason::ManualToggle, outCommands);
       return StartResult::Accepted;
     }
@@ -148,6 +154,9 @@ namespace SITD::Domain
     remainingCooldown_             = 0.0f;
     maxCooldown_                   = 0.0f;
     maxThreatProgress_             = 0.0f;
+    dashHoldElapsed_               = 0.0f;
+    dashHoldTargetId_              = 0u;
+    lightExposureTimer_            = 0.0f;
     ambushAvailable_               = false;
     ambushWindowRemaining_         = 0.0f;
     lastBreakReason_               = BreakReason::LifecycleReset;
@@ -192,9 +201,14 @@ namespace SITD::Domain
         track.coneProgress = 0.0f;
       }
       PruneInactiveTracks();
-      maxThreatProgress_         = 0.0f;
-      renderFrame_.ambushMarker  = {};
+      maxThreatProgress_                = 0.0f;
+      dashHoldElapsed_                  = 0.0f;
+      dashHoldTargetId_                 = 0u;
+      lightExposureTimer_               = 0.0f;
+      renderFrame_.ambushMarker         = {};
+      renderFrame_.lightExposureProgress = 0.0f;
       renderFrame_.enemies.clear();
+      renderFrame_.lightZones.clear();
       SyncRenderFrameMetadata(input.playerPosition, input.playerYawRad);
       return;
     }
@@ -242,6 +256,7 @@ namespace SITD::Domain
       auto& track        = tracks_[enemy.actorFormId];
       track.seenThisTick = true;
 
+      const float      dist2D     = Distance2D(input.playerPosition, enemy.position);
       const bool       isBehind   = IsPlayerBehindEnemy(enemy.position, enemy.facingYawRad, input.playerPosition);
       const VisionZone zone       = ClassifyVisionZone(enemy.position, enemy.facingYawRad, input.playerPosition, config_);
       const bool       canSeeZone = (zone != VisionZone::Outside) || !config_.visionConeOnly;
@@ -251,7 +266,9 @@ namespace SITD::Domain
           config_.closeActivationRatio > 0.0f) {
         const auto baseRadii = ComputeVisionDetectionRadius(
           input.playerSneak, enemy.level, zone, track.highAlertRemaining > 0.0f, config_, enemy.isInCombat);
-        if (baseRadii.effectiveRadius > 0.0f && dist <= (baseRadii.effectiveRadius * config_.closeActivationRatio)) {
+        const float closeRadius = baseRadii.effectiveRadius * config_.closeActivationRatio;
+        if (closeRadius > 0.0f && dist2D <= closeRadius &&
+            IsWithinVerticalRange(enemy.position.z, input.playerPosition.z, closeRadius, config_)) {
           track.highAlertRemaining = std::max(track.highAlertRemaining, config_.highAlertDuration);
         }
       }
@@ -260,14 +277,16 @@ namespace SITD::Domain
       const auto radii =
         ComputeVisionDetectionRadius(input.playerSneak, enemy.level, zone, isHighAlert, config_, enemy.isInCombat);
 
-      if (canSeeZone && radii.effectiveRadius > 0.0f && dist <= radii.effectiveRadius && enemy.hasLOS) {
+      if (canSeeZone && radii.effectiveRadius > 0.0f && dist2D <= radii.effectiveRadius &&
+          IsWithinVerticalRange(enemy.position.z, input.playerPosition.z, radii.effectiveRadius, config_) &&
+          enemy.hasLOS) {
         track.coneYawRad = ComputeHeadingYaw(enemy.position, input.playerPosition);
         const float rate = ComputeVisionConeFillRate(
-          input.playerSneak, dist, radii.effectiveRadius, zone, isHighAlert, config_);
+          input.playerSneak, dist2D, radii.effectiveRadius, zone, isHighAlert, config_);
         track.coneProgress = std::min(1.0f, track.coneProgress + rate * dt);
         if (track.coneProgress >= 1.0f && !detector) {
           detector          = &enemy;
-          detectorDist      = dist;
+          detectorDist      = dist2D;
           detectorRadii     = radii;
           detectorHighAlert = isHighAlert;
           detectorBehind    = isBehind;
@@ -309,6 +328,7 @@ namespace SITD::Domain
 
     // 6b. Evaluate live crosshair target for the Sekiro-style Shadow Dash readiness mark.
     renderFrame_.ambushMarker = {};
+    ShadowDashPlan activeDashPlan{};
     if (config_.enableShadowDash && input.hasCrosshairTarget && input.crosshairTarget.isValidTarget &&
         input.crosshairTarget.actorFormId != 0u) {
       float targetVisualRadius = 0.0f;
@@ -329,25 +349,70 @@ namespace SITD::Domain
                                .visualRadius;
       }
 
-      const auto dashPlan = ComputeShadowDashPlan(
+      activeDashPlan = ComputeShadowDashPlan(
         input.playerPosition,
         input.crosshairTarget.position,
         input.crosshairTarget.facingYawRad,
         input.crosshairTarget.hasLOS,
         config_,
         targetVisualRadius);
-      if (dashPlan.shouldDash) {
+      if (activeDashPlan.shouldDash) {
         const Vec3 torso = (input.crosshairTarget.torsoPosition.x != 0.0f || input.crosshairTarget.torsoPosition.y != 0.0f ||
                             input.crosshairTarget.torsoPosition.z != 0.0f)
                              ? input.crosshairTarget.torsoPosition
                              : Vec3{input.crosshairTarget.position.x, input.crosshairTarget.position.y, input.crosshairTarget.position.z + 85.0f};
         renderFrame_.ambushMarker = AmbushTargetMarker{
-          .valid       = true,
-          .actorFormId = input.crosshairTarget.actorFormId,
-          .worldPos    = torso,
-          .distance    = Distance3D(input.playerPosition, input.crosshairTarget.position),
+          .valid          = true,
+          .actorFormId    = input.crosshairTarget.actorFormId,
+          .worldPos       = torso,
+          .distance       = Distance3D(input.playerPosition, input.crosshairTarget.position),
+          .chargeProgress = 0.0f,
         };
       }
+    }
+
+    // 6c. Bright light zones: populate render list and dispel Shroud of Shadow after LightDispelDelay.
+    renderFrame_.lightZones.clear();
+    renderFrame_.lightZones.reserve(input.lightZones.size());
+    bool anyLightInside = false;
+    for (const auto& light : input.lightZones) {
+      const bool inside =
+        light.hasLOS && light.radius > 0.0f && Distance3D(input.playerPosition, light.position) <= light.radius;
+      if (inside) {
+        anyLightInside = true;
+      }
+      renderFrame_.lightZones.push_back(LightZoneRenderData{
+        .position     = light.position,
+        .radius       = light.radius,
+        .intensity    = light.intensity,
+        .hasLOS       = light.hasLOS,
+        .playerInside = inside,
+      });
+    }
+
+    if (config_.breakOnLightZones) {
+      const bool exposedNow = input.isPlayerHoldingTorch || anyLightInside;
+      if (exposedNow) {
+        if (input.isPlayerHoldingTorch || config_.lightDispelDelay <= 1e-4f) {
+          lightExposureTimer_ = config_.lightDispelDelay;
+        } else {
+          lightExposureTimer_ += dt;
+        }
+        renderFrame_.lightExposureProgress =
+          (config_.lightDispelDelay > 1e-4f) ? std::clamp(lightExposureTimer_ / config_.lightDispelDelay, 0.0f, 1.0f) : 1.0f;
+        if (lightExposureTimer_ >= config_.lightDispelDelay) {
+          StopInternal(BreakReason::ExposedToLight, /*clearAmbush=*/true, /*triggerCooldown=*/true, outCommands);
+          SyncRenderFrameMetadata(input.playerPosition, input.playerYawRad);
+          return;
+        }
+      } else {
+        lightExposureTimer_ = std::max(0.0f, lightExposureTimer_ - dt * 2.0f);
+        renderFrame_.lightExposureProgress =
+          (config_.lightDispelDelay > 1e-4f) ? std::clamp(lightExposureTimer_ / config_.lightDispelDelay, 0.0f, 1.0f) : 0.0f;
+      }
+    } else {
+      lightExposureTimer_                = 0.0f;
+      renderFrame_.lightExposureProgress = 0.0f;
     }
 
     // 7. Handle full cone detection.
@@ -385,6 +450,33 @@ namespace SITD::Domain
       StopInternal(BreakReason::DetectedByCone, /*clearAmbush=*/true, /*triggerCooldown=*/true, outCommands);
     }
 
+    // 8. Hold-hotkey (X) Shadow Blink charge ring around the focused assassin diamond.
+    if (active_ && config_.enableShadowDash && config_.shadowDashOnHoldHotkey && input.isHotkeyHeldForDash &&
+        input.hasValidAmbushWeapon && renderFrame_.ambushMarker.valid && activeDashPlan.shouldDash) {
+      if (dashHoldTargetId_ != renderFrame_.ambushMarker.actorFormId) {
+        dashHoldElapsed_  = 0.0f;
+        dashHoldTargetId_ = renderFrame_.ambushMarker.actorFormId;
+      }
+      dashHoldElapsed_ += dt;
+      const float holdDur = std::max(0.05f, config_.shadowDashHoldDuration);
+      const float prog    = std::clamp(dashHoldElapsed_ / holdDur, 0.0f, 1.0f);
+      renderFrame_.ambushMarker.chargeProgress = prog;
+      if (prog >= 1.0f) {
+        const float extraDashWindow = EmitShadowDashCommand(
+          input.crosshairTarget.actorFormId,
+          input.playerPosition,
+          input.crosshairTarget.position,
+          activeDashPlan,
+          outCommands);
+        ambushWindowRemaining_ = config_.ambushWindow + extraDashWindow;
+        StopInternal(BreakReason::DaggerAttack, /*clearAmbush=*/false, /*triggerCooldown=*/true, outCommands);
+      }
+    } else {
+      dashHoldElapsed_                         = 0.0f;
+      dashHoldTargetId_                        = 0u;
+      renderFrame_.ambushMarker.chargeProgress = 0.0f;
+    }
+
     SyncRenderFrameMetadata(input.playerPosition, input.playerYawRad);
   }
 
@@ -396,8 +488,8 @@ namespace SITD::Domain
 
     if (QualifiesForAmbush(intent.weapon, config_.requireDagger)) {
       float extraDashWindow = 0.0f;
-      if (config_.enableShadowDash && intent.hasCrosshairTarget && intent.crosshairTarget.isValidTarget &&
-          intent.crosshairTarget.actorFormId != 0) {
+      if (config_.enableShadowDash && config_.shadowDashOnAttack && intent.hasCrosshairTarget &&
+          intent.crosshairTarget.isValidTarget && intent.crosshairTarget.actorFormId != 0) {
         float targetVisualRadius = 0.0f;
         for (const auto& tracked : renderFrame_.enemies) {
           if (tracked.actorFormId == intent.crosshairTarget.actorFormId) {
@@ -424,23 +516,12 @@ namespace SITD::Domain
           config_,
           targetVisualRadius);
         if (plan.shouldDash) {
-          const float dashDist = Distance3D(intent.playerPosition, plan.primaryDestination);
-          const float safeSpd  = std::max(400.0f, config_.shadowDashSpeed);
-          extraDashWindow = config_.shadowBlink ? (config_.shadowBlinkDelay + 0.12f) : std::clamp(dashDist / safeSpd, 0.09f, 0.34f);
-          if (config_.ambushPairedBackstab) {
-            // Paired dagger backstab reaches its KillActor stab frame ~1.0-2.5s into the animation.
-            extraDashWindow += 3.5f;
-          } else if (config_.ambushBackstabAnim) {
-            // Give the arrival backstab animation ample headroom (even under slow-mo) so AmbushWindow stays open until impact.
-            extraDashWindow += 0.65f;
-          }
-
-          Command dash{};
-          dash.type               = CommandType::ExecuteShadowDash;
-          dash.dashTargetFormId   = intent.crosshairTarget.actorFormId;
-          dash.dashTargetPosition = intent.crosshairTarget.position;
-          dash.dashPlan           = plan;
-          outCommands.push_back(dash);
+          extraDashWindow = EmitShadowDashCommand(
+            intent.crosshairTarget.actorFormId,
+            intent.playerPosition,
+            intent.crosshairTarget.position,
+            plan,
+            outCommands);
         }
       }
 
@@ -535,6 +616,34 @@ namespace SITD::Domain
     return (it != tracks_.end()) ? it->second.coneProgress : 0.0f;
   }
 
+  float OpenStealthController::EmitShadowDashCommand(
+    std::uint32_t         targetFormId,
+    Vec3                  playerPos,
+    Vec3                  targetPos,
+    const ShadowDashPlan& plan,
+    std::vector<Command>& outCommands) const
+  {
+    const float dashDist = Distance3D(playerPos, plan.primaryDestination);
+    const float safeSpd  = std::max(400.0f, config_.shadowDashSpeed);
+    float       extraDashWindow =
+      config_.shadowBlink ? (config_.shadowBlinkDelay + 0.12f) : std::clamp(dashDist / safeSpd, 0.09f, 0.34f);
+    if (config_.ambushPairedBackstab) {
+      // Paired dagger backstab reaches its KillActor stab frame ~1.0-2.5s into the animation.
+      extraDashWindow += 3.5f;
+    } else if (config_.ambushBackstabAnim) {
+      // Give the arrival backstab animation ample headroom (even under slow-mo) so AmbushWindow stays open until impact.
+      extraDashWindow += 0.65f;
+    }
+
+    Command dash{};
+    dash.type               = CommandType::ExecuteShadowDash;
+    dash.dashTargetFormId   = targetFormId;
+    dash.dashTargetPosition = targetPos;
+    dash.dashPlan           = plan;
+    outCommands.push_back(dash);
+    return extraDashWindow;
+  }
+
   void OpenStealthController::StopInternal(
     BreakReason           reason,
     bool                  clearAmbush,
@@ -546,6 +655,9 @@ namespace SITD::Domain
     pendingCloseActivationCheck_ = false;
     remainingDuration_           = 0.0f;
     maxThreatProgress_           = 0.0f;
+    dashHoldElapsed_             = 0.0f;
+    dashHoldTargetId_            = 0u;
+    lightExposureTimer_          = 0.0f;
     lastBreakReason_             = reason;
 
     if (clearAmbush) {
@@ -561,8 +673,10 @@ namespace SITD::Domain
     for (auto& [id, track] : tracks_) {
       track.coneProgress = 0.0f;
     }
-    renderFrame_.ambushMarker = {};
+    renderFrame_.ambushMarker         = {};
+    renderFrame_.lightExposureProgress = 0.0f;
     renderFrame_.enemies.clear();
+    renderFrame_.lightZones.clear();
 
     Command cmd{};
     cmd.type        = CommandType::DisableStealth;

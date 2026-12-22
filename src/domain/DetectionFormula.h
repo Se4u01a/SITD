@@ -37,6 +37,11 @@ namespace SITD::Domain
   [[nodiscard]] float WrapAnglePi(float angleRad) noexcept;
 
   [[nodiscard]] bool IsHighLevelEnemy(float enemyLevel, float playerSneak, const OpenStealthConfig& cfg) noexcept;
+  [[nodiscard]] bool IsWithinVerticalRange(
+    float                    enemyZ,
+    float                    playerZ,
+    float                    effectiveRadius,
+    const OpenStealthConfig& cfg) noexcept;
   [[nodiscard]] bool IsPlayerBehindEnemy(Vec3 enemyPos, float enemyYawRad, Vec3 playerPos) noexcept;
   [[nodiscard]] VisionZone ClassifyVisionZone(
     Vec3                     enemyPos,

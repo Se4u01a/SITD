@@ -71,7 +71,20 @@ namespace
     EXPECT(NearlyEqual(defaults.peripheralAngleDeg, 30.0f));
     EXPECT(NearlyEqual(defaults.peripheralRadiusMult, 1.0f));
     EXPECT(NearlyEqual(defaults.highLevelThreshold, 0.0f));
-    EXPECT(NearlyEqual(defaults.combatRadiusMult, 2.0f));
+    EXPECT(NearlyEqual(defaults.combatRadiusMult, 1.5f));
+    EXPECT(NearlyEqual(defaults.verticalUpRatio, 0.35f));
+    EXPECT(NearlyEqual(defaults.verticalDownRatio, 0.35f));
+    EXPECT(defaults.breakOnLightZones);
+    EXPECT(defaults.highlightLightZones);
+    EXPECT(NearlyEqual(defaults.lightMinSourceRadius, 120.0f));
+    EXPECT(NearlyEqual(defaults.lightMaxSourceRadius, 900.0f));
+    EXPECT(NearlyEqual(defaults.lightMinIntensity, 0.65f));
+    EXPECT(NearlyEqual(defaults.lightZoneRadiusScale, 0.55f));
+    EXPECT(NearlyEqual(defaults.lightDispelDelay, 0.20f));
+    EXPECT(NearlyEqual(defaults.lightZoneColorRGBA[0], 1.0f));
+    EXPECT(NearlyEqual(defaults.lightZoneColorRGBA[1], 0.78f));
+    EXPECT(NearlyEqual(defaults.lightZoneColorRGBA[2], 0.32f));
+    EXPECT(NearlyEqual(defaults.lightZoneColorRGBA[3], 0.55f));
     EXPECT(NearlyEqual(defaults.peripheralSpeedMult, 0.45f));
     EXPECT(NearlyEqual(defaults.backSpeedMult, 0.50f));
     EXPECT(NearlyEqual(defaults.maxProximityMult, 1.60f));
@@ -82,6 +95,9 @@ namespace
     EXPECT(defaults.applySneakAttack);
     EXPECT(defaults.requireDagger);
     EXPECT(defaults.enableShadowDash);
+    EXPECT(defaults.shadowDashOnHoldHotkey);
+    EXPECT(NearlyEqual(defaults.shadowDashHoldDuration, 0.50f));
+    EXPECT(!defaults.shadowDashOnAttack);
     EXPECT(defaults.shadowBlink);
     EXPECT(NearlyEqual(defaults.shadowBlinkDelay, 0.22f));
     EXPECT(defaults.ambushPairedBackstab);
@@ -114,6 +130,7 @@ namespace
     EXPECT(NearlyEqual(defaults.vignetteStrength, 0.85f));
     EXPECT(defaults.enableAmbushMark);
     EXPECT(defaults.hotkeyScanCode == 45u);  // 'X'
+    EXPECT(!defaults.hotkeyCanCancelShroud);
     EXPECT(defaults.enableHudTimer);
 
     const std::string_view ini = R"(
@@ -153,7 +170,19 @@ HighAlertRadiusMult=1.35
 CombatRadiusMult=2.50
 HardMaxMultiplier=1.60
 CloseActivationRatio=0.9
+VerticalUpRatio=0.42
+VerticalDownRatio=0.28
 ScanRadius=3000.0
+
+[LightZones]
+BreakOnLightZones=0
+HighlightLightZones=0
+LightMinSourceRadius=160.0
+LightMaxSourceRadius=780.0
+LightMinIntensity=0.95
+LightZoneRadiusScale=0.62
+LightDispelDelay=0.35
+LightZoneColorRGBA=0.9,0.7,0.2,0.45
 
 [AlertCone]
 ConeHalfAngleDeg=25.0
@@ -179,6 +208,9 @@ DashGhostRimPower=2.5
 ApplySneakAttack=0
 RequireDagger=0
 EnableShadowDash=0
+ShadowDashOnHoldHotkey=0
+ShadowDashHoldDuration=0.75
+ShadowDashOnAttack=1
 ShadowBlink=0
 ShadowBlinkDelay=0.35
 AmbushPairedBackstab=0
@@ -209,6 +241,7 @@ AmbushSpell=MyMod.esp|0x800
 
 [Triggers]
 HotkeyScanCode=0x2E
+HotkeyCanCancelShroud=1
 
 [Visual]
 EnableRenderer=0
@@ -266,7 +299,21 @@ LogLevel=debug
     EXPECT(NearlyEqual(cfg.combatRadiusMult, 2.50f));
     EXPECT(NearlyEqual(cfg.hardMaxMultiplier, 1.60f));
     EXPECT(NearlyEqual(cfg.closeActivationRatio, 0.9f));
+    EXPECT(NearlyEqual(cfg.verticalUpRatio, 0.42f));
+    EXPECT(NearlyEqual(cfg.verticalDownRatio, 0.28f));
     EXPECT(NearlyEqual(cfg.scanRadius, 3000.0f));
+
+    EXPECT(!cfg.breakOnLightZones);
+    EXPECT(!cfg.highlightLightZones);
+    EXPECT(NearlyEqual(cfg.lightMinSourceRadius, 160.0f));
+    EXPECT(NearlyEqual(cfg.lightMaxSourceRadius, 780.0f));
+    EXPECT(NearlyEqual(cfg.lightMinIntensity, 0.95f));
+    EXPECT(NearlyEqual(cfg.lightZoneRadiusScale, 0.62f));
+    EXPECT(NearlyEqual(cfg.lightDispelDelay, 0.35f));
+    EXPECT(NearlyEqual(cfg.lightZoneColorRGBA[0], 0.9f));
+    EXPECT(NearlyEqual(cfg.lightZoneColorRGBA[1], 0.7f));
+    EXPECT(NearlyEqual(cfg.lightZoneColorRGBA[2], 0.2f));
+    EXPECT(NearlyEqual(cfg.lightZoneColorRGBA[3], 0.45f));
 
     EXPECT(NearlyEqual(cfg.coneHalfAngleDeg, 25.0f));
     EXPECT(NearlyEqual(cfg.baseFillSpeed, 1.10f));
@@ -289,6 +336,9 @@ LogLevel=debug
     EXPECT(!cfg.applySneakAttack);
     EXPECT(!cfg.requireDagger);
     EXPECT(!cfg.enableShadowDash);
+    EXPECT(!cfg.shadowDashOnHoldHotkey);
+    EXPECT(NearlyEqual(cfg.shadowDashHoldDuration, 0.75f));
+    EXPECT(cfg.shadowDashOnAttack);
     EXPECT(!cfg.shadowBlink);
     EXPECT(NearlyEqual(cfg.shadowBlinkDelay, 0.35f));
     EXPECT(!cfg.ambushPairedBackstab);
@@ -317,6 +367,7 @@ LogLevel=debug
     EXPECT(!cfg.shadowDashBehindTarget);
     EXPECT(cfg.ambushSpell == "MyMod.esp|0x800");
     EXPECT(cfg.hotkeyScanCode == 0x2Eu);
+    EXPECT(cfg.hotkeyCanCancelShroud);
 
     EXPECT(!cfg.enableRenderer);
     EXPECT(!cfg.enableShadowWorld);
@@ -356,10 +407,19 @@ PeripheralAngleDeg=-10
 PeripheralRadiusMult=0.05
 CombatRadiusMult=0.2
 HighLevelThreshold=-999
+VerticalUpRatio=0.0
+VerticalDownRatio=9.0
+[LightZones]
+LightMinSourceRadius=500
+LightMaxSourceRadius=200
+LightMinIntensity=99
+LightZoneRadiusScale=0.01
+LightDispelDelay=-5
 [AlertCone]
 PeripheralSpeedMult=2.5
 MaxProximityMult=0.2
 [Ambush]
+ShadowDashHoldDuration=0.01
 ShadowDashMaxDistance=5
 ShadowDashStopOffset=999
 [Visual]
@@ -381,8 +441,16 @@ LogLevel=nonsense
     EXPECT(NearlyEqual(cfg.peripheralRadiusMult, 0.30f));
     EXPECT(NearlyEqual(cfg.combatRadiusMult, 1.0f));
     EXPECT(NearlyEqual(cfg.highLevelThreshold, -50.0f));
+    EXPECT(NearlyEqual(cfg.verticalUpRatio, 0.05f));
+    EXPECT(NearlyEqual(cfg.verticalDownRatio, 2.0f));
+    EXPECT(NearlyEqual(cfg.lightMinSourceRadius, 500.0f));
+    EXPECT(NearlyEqual(cfg.lightMaxSourceRadius, 500.0f));  // max >= min
+    EXPECT(NearlyEqual(cfg.lightMinIntensity, 5.0f));
+    EXPECT(NearlyEqual(cfg.lightZoneRadiusScale, 0.15f));
+    EXPECT(NearlyEqual(cfg.lightDispelDelay, 0.0f));
     EXPECT(NearlyEqual(cfg.peripheralSpeedMult, 1.0f));
     EXPECT(NearlyEqual(cfg.maxProximityMult, 1.0f));
+    EXPECT(NearlyEqual(cfg.shadowDashHoldDuration, 0.10f));
     EXPECT(NearlyEqual(cfg.shadowDashMaxDistance, 100.0f));
     EXPECT(NearlyEqual(cfg.shadowDashStopOffset, 200.0f));
     EXPECT(cfg.circleSegments == 16u);
@@ -496,6 +564,7 @@ LogLevel=nonsense
     cfg.duration                 = 10.0f;
     cfg.cooldown                 = 8.0f;
     cfg.pauseCooldownWhileActive = true;
+    cfg.hotkeyCanCancelShroud    = true;
     cfg.speedBonus               = 30.0f;
 
     OpenStealthController ctrl(cfg);
@@ -796,6 +865,7 @@ LogLevel=nonsense
     cfg.requireDagger          = true;
     cfg.breakOnNonDaggerAttack = true;
     cfg.enableShadowDash       = true;
+    cfg.shadowDashOnAttack     = true;
     cfg.shadowDashMaxDistance  = 450.0f;
     cfg.shadowDashStopOffset   = 90.0f;
     cfg.shadowDashBehindTarget = true;
@@ -1273,6 +1343,247 @@ LogLevel=nonsense
     ctrl.Tick(input, cmds);
     EXPECT(ctrl.GetEnemyConeProgress(601u) > 0.0f);
   }
+  void TestVerticalDetectionRange()
+  {
+    using namespace SITD::Domain;
+
+    OpenStealthConfig cfg{};
+    cfg.verticalUpRatio      = 0.35f;
+    cfg.verticalDownRatio    = 0.35f;
+    cfg.visionConeOnly       = true;
+    cfg.baseFillSpeed        = 1.0f;
+    cfg.decaySpeed           = 2.0f;
+    cfg.closeActivationRatio = 0.80f;
+    cfg.highAlertDuration    = 7.0f;
+    cfg.cooldown             = 0.0f;
+
+    // Direct helper checks for +/-35% (70% total vertical cylinder height).
+    EXPECT(IsWithinVerticalRange(0.0f, 139.0f, 400.0f, cfg));   // +34.75%
+    EXPECT(!IsWithinVerticalRange(0.0f, 145.0f, 400.0f, cfg));  // +36.25%
+    EXPECT(IsWithinVerticalRange(0.0f, -139.0f, 400.0f, cfg));  // -34.75%
+    EXPECT(!IsWithinVerticalRange(0.0f, -145.0f, 400.0f, cfg)); // -36.25%
+    EXPECT(!IsWithinVerticalRange(0.0f, 0.0f, 0.0f, cfg));
+    EXPECT(!IsWithinVerticalRange(0.0f, std::numeric_limits<float>::quiet_NaN(), 400.0f, cfg));
+
+    const auto radii = ComputeVisionDetectionRadius(15.0f, 10.0f, VisionZone::Main, false, cfg, false);
+    const float r    = radii.effectiveRadius;
+    std::vector<EnemySample> enemy{
+      EnemySample{801u, 0u, {0.0f, 0.0f, 0.0f}, 0.0f, 10.0f, true, true, false},
+    };
+
+    // Player above +36% R -> no cone growth and no close-activation HighAlert.
+    OpenStealthController ctrl(cfg);
+    std::vector<Command>  cmds;
+    EXPECT(ctrl.ToggleHotkey(cmds) == StartResult::Accepted);
+    FrameInput input{};
+    input.deltaSeconds   = 0.25f;
+    input.playerSneak    = 15.0f;
+    input.playerPosition = {0.0f, 100.0f, r * 0.36f};
+    input.enemies        = enemy;
+    ctrl.Tick(input, cmds);
+    EXPECT(NearlyEqual(ctrl.GetEnemyConeProgress(801u), 0.0f));
+    EXPECT(!ctrl.IsEnemyHighAlert(801u));
+
+    // Player below -36% R -> still outside vertical detection envelope.
+    input.playerPosition = {0.0f, 100.0f, -r * 0.36f};
+    ctrl.Tick(input, cmds);
+    EXPECT(NearlyEqual(ctrl.GetEnemyConeProgress(801u), 0.0f));
+
+    // Player inside +34% R -> cone fills normally.
+    input.playerPosition = {0.0f, 100.0f, r * 0.34f};
+    ctrl.Tick(input, cmds);
+    EXPECT(ctrl.GetEnemyConeProgress(801u) > 0.0f);
+
+    // Player inside -34% R -> cone continues filling.
+    const float prevProg = ctrl.GetEnemyConeProgress(801u);
+    input.playerPosition = {0.0f, 100.0f, -r * 0.34f};
+    ctrl.Tick(input, cmds);
+    EXPECT(ctrl.GetEnemyConeProgress(801u) > prevProg);
+  }
+
+  void TestLightZoneExposureAndDispel()
+  {
+    using namespace SITD::Domain;
+
+    OpenStealthConfig cfg{};
+    cfg.breakOnLightZones   = true;
+    cfg.highlightLightZones = true;
+    cfg.lightDispelDelay    = 0.20f;
+    cfg.cooldown            = 0.0f;
+
+    std::vector<LightZoneSample> lights{
+      LightZoneSample{.position = {0.0f, 0.0f, 60.0f}, .radius = 250.0f, .intensity = 1.2f, .hasLOS = true},
+    };
+
+    OpenStealthController ctrl(cfg);
+    std::vector<Command>  cmds;
+    EXPECT(ctrl.ToggleHotkey(cmds) == StartResult::Accepted);
+
+    // 1. Inside bright light with LOS for 0.10s -> still active, exposure ~0.50.
+    FrameInput input{};
+    input.deltaSeconds   = 0.10f;
+    input.playerPosition = {0.0f, 50.0f, 0.0f};
+    input.lightZones     = lights;
+    cmds.clear();
+    ctrl.Tick(input, cmds);
+    EXPECT(ctrl.IsActive());
+    EXPECT(NearlyEqual(ctrl.GetRenderFrame().lightExposureProgress, 0.50f));
+    EXPECT(ctrl.GetRenderFrame().lightZones.size() == 1u);
+    EXPECT(ctrl.GetRenderFrame().lightZones[0].playerInside);
+
+    // 2. Step out of light -> decays without dispelling.
+    input.playerPosition = {400.0f, 0.0f, 0.0f};
+    input.deltaSeconds   = 0.20f;
+    ctrl.Tick(input, cmds);
+    EXPECT(ctrl.IsActive());
+    EXPECT(NearlyEqual(ctrl.GetRenderFrame().lightExposureProgress, 0.0f));
+
+    // 3. Light without LOS (behind wall) does NOT dispel.
+    lights[0].hasLOS     = false;
+    input.playerPosition = {0.0f, 50.0f, 0.0f};
+    input.deltaSeconds   = 0.50f;
+    ctrl.Tick(input, cmds);
+    EXPECT(ctrl.IsActive());
+    EXPECT(!ctrl.GetRenderFrame().lightZones[0].playerInside);
+
+    // 4. Inside bright light with LOS for >= 0.20s -> dispels with ExposedToLight.
+    lights[0].hasLOS   = true;
+    input.deltaSeconds = 0.25f;
+    cmds.clear();
+    ctrl.Tick(input, cmds);
+    EXPECT(!ctrl.IsActive());
+    EXPECT(ctrl.GetLastBreakReason() == BreakReason::ExposedToLight);
+    EXPECT(cmds.size() == 1u && cmds[0].type == CommandType::DisableStealth &&
+           cmds[0].breakReason == BreakReason::ExposedToLight);
+
+    // 5. Carrying a torch dispels immediately even with positive LightDispelDelay.
+    cmds.clear();
+    EXPECT(ctrl.ToggleHotkey(cmds) == StartResult::Accepted);
+    input.lightZones           = {};
+    input.isPlayerHoldingTorch = true;
+    input.deltaSeconds         = 0.02f;
+    cmds.clear();
+    ctrl.Tick(input, cmds);
+    EXPECT(!ctrl.IsActive());
+    EXPECT(ctrl.GetLastBreakReason() == BreakReason::ExposedToLight);
+
+    // 6. BreakOnLightZones = false keeps highlight list populated without dispelling.
+    cfg.breakOnLightZones = false;
+    ctrl.SetConfig(cfg);
+    cmds.clear();
+    EXPECT(ctrl.ToggleHotkey(cmds) == StartResult::Accepted);
+    input.isPlayerHoldingTorch = false;
+    input.lightZones           = lights;
+    input.deltaSeconds         = 0.50f;
+    ctrl.Tick(input, cmds);
+    EXPECT(ctrl.IsActive());
+    EXPECT(ctrl.GetRenderFrame().lightZones.size() == 1u);
+    EXPECT(NearlyEqual(ctrl.GetRenderFrame().lightExposureProgress, 0.0f));
+  }
+
+  void TestHoldHotkeyChargeRingAndNonCancel()
+  {
+    using namespace SITD::Domain;
+
+    OpenStealthConfig cfg{};
+    cfg.hotkeyCanCancelShroud  = false;
+    cfg.shadowDashOnHoldHotkey = true;
+    cfg.shadowDashHoldDuration = 0.50f;
+    cfg.shadowDashOnAttack     = false;
+    cfg.enableShadowDash       = true;
+    cfg.shadowDashMaxDistance  = 500.0f;
+    cfg.shadowDashStopOffset   = 72.0f;
+    cfg.ambushWindow           = 0.45f;
+    cfg.cooldown               = 0.0f;
+
+    OpenStealthController ctrl(cfg);
+    std::vector<Command>  cmds;
+
+    // 1. Pressing X enters Shroud; pressing X again does NOT cancel Shroud when HotkeyCanCancelShroud = false.
+    EXPECT(ctrl.ToggleHotkey(cmds) == StartResult::Accepted);
+    EXPECT(ctrl.IsActive());
+    cmds.clear();
+    EXPECT(ctrl.ToggleHotkey(cmds) == StartResult::AlreadyActive);
+    EXPECT(ctrl.IsActive());
+    EXPECT(cmds.empty());
+
+    // 2. Normal dagger attack with ShadowDashOnAttack = false opens AmbushWindow WITHOUT ExecuteShadowDash.
+    AttackIntent atk{};
+    atk.weapon             = WeaponKind::Dagger;
+    atk.playerPosition     = {0.0f, 0.0f, 0.0f};
+    atk.hasCrosshairTarget = true;
+    atk.crosshairTarget    = CrosshairTargetSample{
+      .actorFormId   = 901u,
+      .position      = {0.0f, 300.0f, 0.0f},
+      .facingYawRad  = 0.0f,
+      .hasLOS        = true,
+      .isValidTarget = true,
+    };
+    cmds.clear();
+    EXPECT(ctrl.OnPlayerAttack(atk, cmds));
+    EXPECT(!ctrl.IsActive());
+    EXPECT(ctrl.IsAmbushWindowOpen());
+    for (const auto& c : cmds) {
+      EXPECT(c.type != CommandType::ExecuteShadowDash);
+    }
+
+    // 3. Hold-X charge progression: 0.25s -> 0.50; early release resets without exiting Shroud.
+    cmds.clear();
+    EXPECT(ctrl.ToggleHotkey(cmds) == StartResult::Accepted);
+    FrameInput in{};
+    in.deltaSeconds         = 0.25f;
+    in.playerPosition       = {0.0f, 0.0f, 0.0f};
+    in.isHotkeyHeldForDash  = true;
+    in.hasValidAmbushWeapon = true;
+    in.hasCrosshairTarget   = true;
+    in.crosshairTarget      = atk.crosshairTarget;
+    cmds.clear();
+    ctrl.Tick(in, cmds);
+    EXPECT(ctrl.IsActive());
+    EXPECT(ctrl.GetRenderFrame().ambushMarker.valid);
+    EXPECT(NearlyEqual(ctrl.GetRenderFrame().ambushMarker.chargeProgress, 0.50f));
+    EXPECT(cmds.empty());
+
+    in.isHotkeyHeldForDash = false;
+    in.deltaSeconds        = 0.05f;
+    ctrl.Tick(in, cmds);
+    EXPECT(ctrl.IsActive());
+    EXPECT(NearlyEqual(ctrl.GetRenderFrame().ambushMarker.chargeProgress, 0.0f));
+
+    // 4. Switching target resets charge progress; missing dagger blocks charging.
+    in.isHotkeyHeldForDash = true;
+    in.deltaSeconds        = 0.30f;
+    ctrl.Tick(in, cmds);
+    EXPECT(NearlyEqual(ctrl.GetRenderFrame().ambushMarker.chargeProgress, 0.60f));
+    in.crosshairTarget.actorFormId = 902u;
+    in.deltaSeconds                = 0.10f;
+    ctrl.Tick(in, cmds);
+    EXPECT(NearlyEqual(ctrl.GetRenderFrame().ambushMarker.chargeProgress, 0.20f));
+
+    in.hasValidAmbushWeapon = false;
+    ctrl.Tick(in, cmds);
+    EXPECT(NearlyEqual(ctrl.GetRenderFrame().ambushMarker.chargeProgress, 0.0f));
+
+    // 5. Completing full 0.50s hold triggers ExecuteShadowDash + DisableStealth(DaggerAttack) + AmbushWindow.
+    in.hasValidAmbushWeapon = true;
+    in.deltaSeconds         = 0.25f;
+    cmds.clear();
+    ctrl.Tick(in, cmds);
+    EXPECT(ctrl.IsActive());
+    EXPECT(NearlyEqual(ctrl.GetRenderFrame().ambushMarker.chargeProgress, 0.50f));
+    ctrl.Tick(in, cmds);
+    EXPECT(!ctrl.IsActive());
+    EXPECT(ctrl.IsAmbushWindowOpen());
+    EXPECT(ctrl.GetLastBreakReason() == BreakReason::DaggerAttack);
+
+    bool firedDash = false;
+    for (const auto& c : cmds) {
+      if (c.type == CommandType::ExecuteShadowDash && c.dashTargetFormId == 902u) {
+        firedDash = true;
+      }
+    }
+    EXPECT(firedDash);
+  }
 }  // namespace
 
 int main()
@@ -1291,6 +1602,9 @@ int main()
   TestCrosshairQueryDistanceAndLiveDurationUpdate();
   TestBackstabDebuffAndMarkTracker();
   TestVisionConeAndPeripheralDetection();
+  TestVerticalDetectionRange();
+  TestLightZoneExposureAndDispel();
+  TestHoldHotkeyChargeRingAndNonCancel();
 
   std::cout << "ShadowsInTheDarkness.Tests: " << g_passed << " assertions passed, " << g_failed << " failed\n";
   return g_failed == 0 ? 0 : 1;

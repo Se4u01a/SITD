@@ -22,12 +22,13 @@ namespace SITD::Engine
       if (g_getStatus) {
         const auto st = g_getStatus();
         api.text(
-          "Status: %s | Remaining: %.1fs | Cooldown: %.1fs | Threat: %.0f%% | Tracked NPCs: %u",
+          "Status: %s | Remaining: %.1fs | Cooldown: %.1fs | Threat: %.0f%% | Tracked NPCs: %u | Lights: %u",
           st.isActive ? "ACTIVE" : "Inactive",
           st.remainingDuration,
           st.remainingCooldown,
           st.maxThreatProgress * 100.0f,
-          st.trackedEnemyCount);
+          st.trackedEnemyCount,
+          st.trackedLightCount);
       }
       api.separator();
 
@@ -64,6 +65,7 @@ namespace SITD::Engine
           changed |= api.checkbox("Require Dagger For Ambush", &g_uiConfig.requireDagger);
         }
 
+        changed |= api.checkbox("Hotkey Can Cancel Shroud", &g_uiConfig.hotkeyCanCancelShroud);
         changed |= api.checkbox("Break On Sprint", &g_uiConfig.breakOnSprint);
         changed |= api.checkbox("Break On Spell Cast", &g_uiConfig.breakOnSpellCast);
         changed |= api.checkbox("Break On Activate", &g_uiConfig.breakOnActivate);
@@ -84,6 +86,11 @@ namespace SITD::Engine
         api.separator();
         changed |= api.checkbox("Enable Shadow Blink / Rush", &g_uiConfig.enableShadowDash);
         if (g_uiConfig.enableShadowDash) {
+          changed |= api.checkbox("Hold Hotkey To Blink (Charge Ring)", &g_uiConfig.shadowDashOnHoldHotkey);
+          if (g_uiConfig.shadowDashOnHoldHotkey) {
+            changed |= api.sliderFloat("Hold Charge Duration (s)", &g_uiConfig.shadowDashHoldDuration, 0.10f, 3.0f, "%.2f", 0);
+          }
+          changed |= api.checkbox("Trigger Blink On Normal Attack", &g_uiConfig.shadowDashOnAttack);
           changed |= api.checkbox("Shadow Blink (Teleport)", &g_uiConfig.shadowBlink);
           if (g_uiConfig.shadowBlink) {
             changed |= api.sliderFloat("Blink Vanish Delay (s)", &g_uiConfig.shadowBlinkDelay, 0.0f, 0.60f, "%.2f", 0);
@@ -213,6 +220,8 @@ namespace SITD::Engine
         changed |= api.sliderFloat("Combat Radius Mult", &g_uiConfig.combatRadiusMult, 1.0f, 4.0f, "%.2fx", 0);
         changed |= api.sliderFloat("Hard Max Multiplier", &g_uiConfig.hardMaxMultiplier, 1.0f, 3.0f, "%.2f", 0);
         changed |= api.sliderFloat("Close Activation Ratio", &g_uiConfig.closeActivationRatio, 0.0f, 2.0f, "%.2f", 0);
+        changed |= api.sliderFloat("Vertical Up Ratio", &g_uiConfig.verticalUpRatio, 0.05f, 2.0f, "%.2f", 0);
+        changed |= api.sliderFloat("Vertical Down Ratio", &g_uiConfig.verticalDownRatio, 0.05f, 2.0f, "%.2f", 0);
         changed |= api.sliderFloat("Scan Radius", &g_uiConfig.scanRadius, 500.0f, 6000.0f, "%.0f", 0);
         api.separator();
         changed |= api.sliderFloat("Cone Half-Angle (deg)", &g_uiConfig.coneHalfAngleDeg, 5.0f, 60.0f, "%.1f", 0);
@@ -224,6 +233,17 @@ namespace SITD::Engine
         }
         changed |= api.sliderFloat("Sneak Slowdown Factor", &g_uiConfig.sneakSlowdownFactor, 0.0f, 0.75f, "%.2f", 0);
         changed |= api.sliderFloat("Max Proximity Speed Mult", &g_uiConfig.maxProximityMult, 1.0f, 3.0f, "%.2f", 0);
+      }
+
+      if (api.collapsingHeader("Light Zones (Dispel & Highlight)", 0)) {
+        changed |= api.checkbox("Break Shroud On Bright Light Zones", &g_uiConfig.breakOnLightZones);
+        changed |= api.checkbox("Highlight Bright Light Zones", &g_uiConfig.highlightLightZones);
+        changed |= api.sliderFloat("Min Light Source Radius", &g_uiConfig.lightMinSourceRadius, 20.0f, 800.0f, "%.0f", 0);
+        changed |= api.sliderFloat("Max Light Source Radius", &g_uiConfig.lightMaxSourceRadius, g_uiConfig.lightMinSourceRadius, 3000.0f, "%.0f", 0);
+        changed |= api.sliderFloat("Min Light Intensity", &g_uiConfig.lightMinIntensity, 0.05f, 5.0f, "%.2f", 0);
+        changed |= api.sliderFloat("Light Dispel Radius Scale", &g_uiConfig.lightZoneRadiusScale, 0.15f, 1.50f, "%.2f", 0);
+        changed |= api.sliderFloat("Light Dispel Delay (s)", &g_uiConfig.lightDispelDelay, 0.0f, 3.0f, "%.2f", 0);
+        changed |= api.colorEdit4("Light Zone Color", g_uiConfig.lightZoneColorRGBA.data(), 0);
       }
 
       if (api.collapsingHeader("GhostTrails (Optional)", 0)) {

@@ -83,12 +83,14 @@ namespace SITD::Engine
       float                            maxThreatProgress{0.0f};
       float                            shadowFade{0.0f};
       float                            timeSeconds{0.0f};
-      Domain::AmbushTargetMarker       ambushMarker{};
-      Domain::OpenStealthConfig        config{};
-      CameraSnapshot                   camera{};
-      D3D11DecalFrameData              d3d11Frame{};
-      bool                             useD3D11{false};
+      Domain::AmbushTargetMarker              ambushMarker{};
+      Domain::Vec3                            playerPosition{};
+      Domain::OpenStealthConfig               config{};
+      CameraSnapshot                          camera{};
+      D3D11DecalFrameData                     d3d11Frame{};
+      bool                                    useD3D11{false};
       std::vector<PreparedEnemyVisual>        enemies{};
+      std::vector<Domain::LightZoneRenderData> lightZones{};
       std::vector<Domain::TurnSlowMarkVisual> markedEnemies{};
     };
 

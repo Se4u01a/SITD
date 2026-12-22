@@ -980,6 +980,10 @@ namespace SITD::Engine
       (void)player->NotifyAnimationGraph("attackStop");
     }
 
+    if (const auto* playerState = player->AsActorState(); playerState && !playerState->IsWeaponDrawn()) {
+      player->DrawWeaponMagicHands(true);
+    }
+
     (void)player->SetGraphVariableBool(kShadowAmbushGraphVar, true);
     graphVarActive_ = true;
 

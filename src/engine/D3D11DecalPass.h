@@ -28,34 +28,51 @@ namespace SITD::Engine
   };
   static_assert(sizeof(DecalEnemyGpuData) == 48);
 
+  struct LightZoneGpuData
+  {
+    // Relative to camera world position; w = effective dispel/highlight radius.
+    float relPosX{0.0f};
+    float relPosY{0.0f};
+    float relPosZ{0.0f};
+    float radius{0.0f};
+  };
+  static_assert(sizeof(LightZoneGpuData) == 16);
+
   struct D3D11DecalFrameData
   {
-    static constexpr std::uint32_t kMaxEnemies = 32u;
+    static constexpr std::uint32_t kMaxEnemies    = 32u;
+    static constexpr std::uint32_t kMaxLightZones = 16u;
 
-    bool                                       valid{false};
-    float                                      invViewProjCamRel[4][4]{};
-    float                                      dynResScaleX{1.0f};
-    float                                      dynResScaleY{1.0f};
-    float                                      timeSeconds{0.0f};
-    std::uint32_t                              enemyCount{0};
-    float                                      playerRelPosX{0.0f};
-    float                                      playerRelPosY{0.0f};
-    float                                      playerRelPosZ{0.0f};
-    float                                      shadowFade{0.0f};
-    float                                      shadowWorldDesaturation{0.0f};
-    float                                      shadowWorldDarken{0.0f};
-    float                                      circleLightIntensity{0.55f};
-    float                                      vignetteStrength{0.0f};
-    float                                      maxThreatProgress{0.0f};
-    float                                      visionMainHalfRad{0.785398f};   // 45 deg (90 deg full main cone)
-    float                                      visionTotalHalfRad{1.308997f};  // 75 deg (+30 deg peripheral each side)
-    float                                      visionPeripheralRadiusMult{1.0f};
-    bool                                       visionConeOnly{true};
-    std::array<float, 4>                       shadowWorldTintRGBA{0.68f, 0.82f, 1.00f, 0.65f};
-    std::array<float, 4>                       circleColorRGBA{0.85f, 0.92f, 1.0f, 0.45f};
-    std::array<float, 4>                       highAlertCircleColorRGBA{1.0f, 0.58f, 0.18f, 0.68f};
-    std::array<float, 4>                       coneColorRGBA{0.58f, 0.05f, 0.05f, 0.62f};
-    std::array<DecalEnemyGpuData, kMaxEnemies> enemies{};
+    bool                                          valid{false};
+    float                                         invViewProjCamRel[4][4]{};
+    float                                         dynResScaleX{1.0f};
+    float                                         dynResScaleY{1.0f};
+    float                                         timeSeconds{0.0f};
+    std::uint32_t                                 enemyCount{0};
+    std::uint32_t                                 lightZoneCount{0};
+    float                                         playerRelPosX{0.0f};
+    float                                         playerRelPosY{0.0f};
+    float                                         playerRelPosZ{0.0f};
+    float                                         shadowFade{0.0f};
+    float                                         shadowWorldDesaturation{0.0f};
+    float                                         shadowWorldDarken{0.0f};
+    float                                         circleLightIntensity{0.55f};
+    float                                         vignetteStrength{0.0f};
+    float                                         maxThreatProgress{0.0f};
+    float                                         visionMainHalfRad{0.785398f};   // 45 deg (90 deg full main cone)
+    float                                         visionTotalHalfRad{1.308997f};  // 75 deg (+30 deg peripheral each side)
+    float                                         visionPeripheralRadiusMult{1.0f};
+    bool                                          visionConeOnly{true};
+    float                                         verticalUpRatio{0.35f};
+    float                                         verticalDownRatio{0.35f};
+    bool                                          highlightLightZones{true};
+    std::array<float, 4>                          shadowWorldTintRGBA{0.68f, 0.82f, 1.00f, 0.65f};
+    std::array<float, 4>                          circleColorRGBA{0.85f, 0.92f, 1.0f, 0.45f};
+    std::array<float, 4>                          highAlertCircleColorRGBA{1.0f, 0.58f, 0.18f, 0.68f};
+    std::array<float, 4>                          coneColorRGBA{0.58f, 0.05f, 0.05f, 0.62f};
+    std::array<float, 4>                          lightZoneColorRGBA{1.0f, 0.78f, 0.32f, 0.55f};
+    std::array<DecalEnemyGpuData, kMaxEnemies>    enemies{};
+    std::array<LightZoneGpuData, kMaxLightZones>  lightZones{};
   };
 
   // Native Direct3D 11 single-pass post-process & ground lighting renderer:

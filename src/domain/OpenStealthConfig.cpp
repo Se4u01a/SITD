@@ -129,10 +129,19 @@ namespace SITD::Domain
     config.highLevelThreshold   = ClampFinite(config.highLevelThreshold, -50.0f, 100.0f, 0.0f);
     config.highLevelRadiusMult  = ClampFinite(config.highLevelRadiusMult, 1.0f, 2.5f, 1.25f);
     config.highAlertRadiusMult  = ClampFinite(config.highAlertRadiusMult, 1.0f, 2.5f, 1.30f);
-    config.combatRadiusMult     = ClampFinite(config.combatRadiusMult, 1.0f, 4.0f, 2.0f);
+    config.combatRadiusMult     = ClampFinite(config.combatRadiusMult, 1.0f, 4.0f, 1.5f);
     config.hardMaxMultiplier    = ClampFinite(config.hardMaxMultiplier, 1.0f, 3.0f, 1.50f);
     config.closeActivationRatio = ClampFinite(config.closeActivationRatio, 0.0f, 2.0f, 0.60f);
+    config.verticalUpRatio      = ClampFinite(config.verticalUpRatio, 0.05f, 2.0f, 0.35f);
+    config.verticalDownRatio    = ClampFinite(config.verticalDownRatio, 0.05f, 2.0f, 0.35f);
     config.scanRadius           = ClampFinite(config.scanRadius, 500.0f, 6000.0f, 2600.0f);
+
+    config.lightMinSourceRadius = ClampFinite(config.lightMinSourceRadius, 20.0f, 800.0f, 120.0f);
+    config.lightMaxSourceRadius = ClampFinite(config.lightMaxSourceRadius, config.lightMinSourceRadius, 3000.0f, 900.0f);
+    config.lightMinIntensity    = ClampFinite(config.lightMinIntensity, 0.05f, 5.0f, 0.65f);
+    config.lightZoneRadiusScale = ClampFinite(config.lightZoneRadiusScale, 0.15f, 1.50f, 0.55f);
+    config.lightDispelDelay     = ClampFinite(config.lightDispelDelay, 0.0f, 3.0f, 0.20f);
+    for (auto& c : config.lightZoneColorRGBA) c = ClampFinite(c, 0.0f, 1.0f, 0.55f);
 
     config.coneHalfAngleDeg    = ClampFinite(config.coneHalfAngleDeg, 5.0f, 60.0f, 22.0f);
     config.baseFillSpeed       = ClampFinite(config.baseFillSpeed, 0.1f, 5.0f, 0.85f);
@@ -143,6 +152,7 @@ namespace SITD::Domain
     config.sneakSlowdownFactor = ClampFinite(config.sneakSlowdownFactor, 0.0f, 0.75f, 0.45f);
     config.maxProximityMult    = ClampFinite(config.maxProximityMult, 1.0f, 3.0f, 1.60f);
 
+    config.shadowDashHoldDuration  = ClampFinite(config.shadowDashHoldDuration, 0.10f, 3.0f, 0.50f);
     config.shadowBlinkDelay        = ClampFinite(config.shadowBlinkDelay, 0.0f, 0.80f, 0.22f);
     config.ambushPairedSpeed       = ClampFinite(config.ambushPairedSpeed, 0.5f, 4.0f, 2.0f);
     config.shadowDashMaxDistance   = ClampFinite(config.shadowDashMaxDistance, 100.0f, 1500.0f, 550.0f);
@@ -276,7 +286,18 @@ namespace SITD::Domain
         else if (key == "combatradiusmult") cfg.combatRadiusMult = ParseFloat(val, cfg.combatRadiusMult);
         else if (key == "hardmaxmultiplier") cfg.hardMaxMultiplier = ParseFloat(val, cfg.hardMaxMultiplier);
         else if (key == "closeactivationratio") cfg.closeActivationRatio = ParseFloat(val, cfg.closeActivationRatio);
+        else if (key == "verticalupratio") cfg.verticalUpRatio = ParseFloat(val, cfg.verticalUpRatio);
+        else if (key == "verticaldownratio") cfg.verticalDownRatio = ParseFloat(val, cfg.verticalDownRatio);
         else if (key == "scanradius") cfg.scanRadius = ParseFloat(val, cfg.scanRadius);
+      } else if (section == "lightzones") {
+        if (key == "breakonlightzones") cfg.breakOnLightZones = ParseBool(val, cfg.breakOnLightZones);
+        else if (key == "highlightlightzones") cfg.highlightLightZones = ParseBool(val, cfg.highlightLightZones);
+        else if (key == "lightminsourceradius") cfg.lightMinSourceRadius = ParseFloat(val, cfg.lightMinSourceRadius);
+        else if (key == "lightmaxsourceradius") cfg.lightMaxSourceRadius = ParseFloat(val, cfg.lightMaxSourceRadius);
+        else if (key == "lightminintensity") cfg.lightMinIntensity = ParseFloat(val, cfg.lightMinIntensity);
+        else if (key == "lightzoneradiusscale") cfg.lightZoneRadiusScale = ParseFloat(val, cfg.lightZoneRadiusScale);
+        else if (key == "lightdispeldelay") cfg.lightDispelDelay = ParseFloat(val, cfg.lightDispelDelay);
+        else if (key == "lightzonecolorrgba") cfg.lightZoneColorRGBA = ParseRGBA(val, cfg.lightZoneColorRGBA);
       } else if (section == "alertcone") {
         if (key == "conehalfangledeg") cfg.coneHalfAngleDeg = ParseFloat(val, cfg.coneHalfAngleDeg);
         else if (key == "basefillspeed") cfg.baseFillSpeed = ParseFloat(val, cfg.baseFillSpeed);
@@ -290,6 +311,9 @@ namespace SITD::Domain
         if (key == "applysneakattack") cfg.applySneakAttack = ParseBool(val, cfg.applySneakAttack);
         else if (key == "requiredagger") cfg.requireDagger = ParseBool(val, cfg.requireDagger);
         else if (key == "enableshadowdash") cfg.enableShadowDash = ParseBool(val, cfg.enableShadowDash);
+        else if (key == "shadowdashonholdhotkey") cfg.shadowDashOnHoldHotkey = ParseBool(val, cfg.shadowDashOnHoldHotkey);
+        else if (key == "shadowdashholdduration") cfg.shadowDashHoldDuration = ParseFloat(val, cfg.shadowDashHoldDuration);
+        else if (key == "shadowdashonattack") cfg.shadowDashOnAttack = ParseBool(val, cfg.shadowDashOnAttack);
         else if (key == "shadowblink") cfg.shadowBlink = ParseBool(val, cfg.shadowBlink);
         else if (key == "shadowblinkdelay") cfg.shadowBlinkDelay = ParseFloat(val, cfg.shadowBlinkDelay);
         else if (key == "ambushpairedbackstab") cfg.ambushPairedBackstab = ParseBool(val, cfg.ambushPairedBackstab);
@@ -329,6 +353,7 @@ namespace SITD::Domain
         else if (key == "enablemarkvisual") cfg.enableMarkVisual = ParseBool(val, cfg.enableMarkVisual);
       } else if (section == "triggers") {
         if (key == "hotkeyscancode") cfg.hotkeyScanCode = ParseUInt(val, cfg.hotkeyScanCode);
+        else if (key == "hotkeycancancelshroud") cfg.hotkeyCanCancelShroud = ParseBool(val, cfg.hotkeyCanCancelShroud);
       } else if (section == "visual") {
         if (key == "enablerenderer") cfg.enableRenderer = ParseBool(val, cfg.enableRenderer);
         else if (key == "renderermode") cfg.rendererMode = std::string(val);
