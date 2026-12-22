@@ -473,3 +473,23 @@
   - `SKSEMenuFramework::RenderUIHook` (SE `ID 35556 + 0x371`) вызывается уже **после** этой подмены. Поэтому `D3D11DecalPass` через `OMGetRenderTargets` копирует пустой прозрачный `uiBuffer` (`src.a = 0.0`) и возвращает пиксель с `alpha = 0.0`, из-за чего композит `DX12SwapChain::Present` полностью прячет весь D3D11-постпроцесс (десатурацию, грейдинг, виньетку, сектора видимости, указатели взгляда и конусы). ImGui-элементы с непрозрачной альфой остаются видны.
   - Побочные факторы: сброс `dynamicResolutionWidthRatio/HeightRatio` в `1.0f` до UI при активном DLSS (`< 100%`) и возможное подавление ванильных `IMAD`-вспышек при `UseOriginalPostProcessing=false` в `Effects11`.
   - **Направление фикса:** вынести `D3D11DecalPass::Render()` из `SKSEMenuFramework` в отдельный хук конца рендера 3D-сцены строго до `MenuManager::DrawInterface` / `SetUIBuffer` (оставив в `SMF` только 2D-элементы HUD).
+
+---
+
+## 2026-12-22 — Pre-UI 3D-хук `D3D11DecalPass` для полной совместимости с `MD's Graphics Lite` (`Community Shaders v2.0.6`)
+
+### Бинарная верификация конвейера (`SkyrimSE.exe 1.5.97` + `CommunityShaders.dll/.pdb v2.0.6`)
+- `Main::Draw` (`SE ID 35556`, RVA `0x5B1020`) вызывает `MenuManager::DrawInterfaceStart` (`SE ID 79947`, RVA `0xEBF510`) в точке **`SE ID 35556 + 0x3AB`** (RVA `0x5B13CB`; `+0x371` используется только в VR).
+- `Upscaling::Main_PostProcessing::thunk` (на `SE ID 0x1884E`) выполняет `Upscaling::Upscale` (DLSS 4.5), `Upscaling::UpscaleDepth` (увеличивает `depthStencils[kMAIN]` до 100% целевого разрешения), а затем `HDRDisplay::RedirectFramebuffer` и оригинал (включая `Effects11` / `enbeffect.fx` через `State::HandlePostProcessing`) **до** вызова `SE ID 79947`.
+- `Upscaling::MenuManagerDrawInterfaceStartHook::thunk` (Detours на `SE ID 79947`) сбрасывает `dynamicResolutionWidthRatio/HeightRatio` в `1.0f` и вызывает `HDRDisplay::SetUIBuffer` (подмена `kFRAMEBUFFER.RTV` на очищенный прозрачный `uiBufferRTV`), после чего работает Scaleform UI и `SKSEMenuFramework::RenderUIHook`.
+- Отдельного внешнего ENB `d3d11.dll` в `MD's Graphics Lite` нет; ENB-шейдеры (`NAT.ENB`) выполняются встроенным `Effects11` до нашего хука и не затирают затемнение `Shroud of Shadow`.
+
+### Реализация
+- [Plugin.cpp](file:///D:/projects/ShadowsInTheDarkness/src/Plugin.cpp): увеличен `trampolineSize` с `256` до `512` (10 хуков `write_call<5>` = 140 Б с запасом).
+- [D3D11DecalPass.h](file:///D:/projects/ShadowsInTheDarkness/src/engine/D3D11DecalPass.h) / [D3D11DecalPass.cpp](file:///D:/projects/ShadowsInTheDarkness/src/engine/D3D11DecalPass.cpp):
+  - HLSL: выход `float4(max(col, 0.0), 1.0)` (сохраняет HDR-пики и гарантирует непрозрачную альфу даже при `kFRAMEBUFFER.a == 0`).
+  - `EnsureSceneCopy` разделяет формат текстуры (`srcDesc.Format` для совместимого `CopyResource` с `*_TYPELESS`) и формат SRV (`ToTypedSrvFormat(rtvViewDesc.Format)` для точного совпадения sRGB/UNORM/FLOAT без двойной гаммы).
+  - Добавлен режим `targetSceneFramebuffer = true`: явный выбор `renderTargets[kFRAMEBUFFER].RTV`, автоопределение `CommunityShaders.dll` (форсирует `dynRes = (1.0, 1.0)` для уже апскейлнутого `kMAIN` depth; без CS читает живые `dynamicResolutionWidthRatio/HeightRatio`), однократное диагностическое логирование первого кадра и сохранение/восстановление `HS`/`DS` шейдеров и `prevRTV`/`prevDSV`.
+  - В `D3D11DecalFrameData` добавлены мировые позиции `playerWorldPos` и `enemyWorldPos` для пересчёта `invViewProjCamRel` по живому `RE::Main::WorldRootCamera()`.
+- [ImGuiOpenStealthRenderer.h](file:///D:/projects/ShadowsInTheDarkness/src/engine/ImGuiOpenStealthRenderer.h) / [ImGuiOpenStealthRenderer.cpp](file:///D:/projects/ShadowsInTheDarkness/src/engine/ImGuiOpenStealthRenderer.cpp):
+  - Установлен `write_call<5>` хук `OnPreUIDrawThunk` на `REL::ID(35556) + 0x3AB` (с проверкой опкода `0xE8` и автоматическим fallback на старый SMF `addCallback` при несовпадении); все 2D-элементы HUD (ромб + кольцо `0.50 с`, `Shadow Mark`, внеэкранные дуги, таймер, ImGui fallback) оставлены в `SKSEMenuFramework::RenderHud()`.

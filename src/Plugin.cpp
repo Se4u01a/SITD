@@ -742,7 +742,7 @@ extern "C" __declspec(dllexport) void* RequestPluginAPI(SITDAPI::InterfaceVersio
 SKSEPluginLoad(const SKSE::LoadInterface* skse)
 {
   (void)SetupLog();
-  SKSE::Init(skse, SKSE::InitInfo{.log = false, .trampoline = true, .trampolineSize = 256});
+  SKSE::Init(skse, SKSE::InitInfo{.log = false, .trampoline = true, .trampolineSize = 512});
 
   if (!REL::Module::IsSE()) {
     logger::error(

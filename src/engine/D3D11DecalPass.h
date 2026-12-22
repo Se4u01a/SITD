@@ -41,6 +41,7 @@ namespace SITD::Engine
     float                                      playerRelPosX{0.0f};
     float                                      playerRelPosY{0.0f};
     float                                      playerRelPosZ{0.0f};
+    Domain::Vec3                               playerWorldPos{};
     float                                      shadowFade{0.0f};
     float                                      shadowWorldDesaturation{0.0f};
     float                                      shadowWorldDarken{0.0f};
@@ -58,6 +59,7 @@ namespace SITD::Engine
     std::array<float, 4>                       highAlertCircleColorRGBA{1.0f, 0.58f, 0.18f, 0.68f};
     std::array<float, 4>                       coneColorRGBA{0.58f, 0.05f, 0.05f, 0.62f};
     std::array<DecalEnemyGpuData, kMaxEnemies> enemies{};
+    std::array<Domain::Vec3, kMaxEnemies>      enemyWorldPos{};
   };
 
   // Native Direct3D 11 single-pass post-process & ground lighting renderer:
@@ -87,8 +89,16 @@ namespace SITD::Engine
       float               outInvViewProj[4][4]) noexcept;
 
     // Executes the fullscreen stealth vision + ground lighting pass on the render thread.
+    // When targetSceneFramebuffer is true (Pre-UI 3D hook), targets kFRAMEBUFFER.RTV directly
+    // before UI buffer redirection (Community Shaders FrameGen / HDRDisplay).
     // Fully saves and restores all modified D3D11 pipeline state.
-    void Render(const D3D11DecalFrameData& frame, float viewportX, float viewportY, float viewportW, float viewportH);
+    void Render(
+      const D3D11DecalFrameData& frame,
+      float                      viewportX,
+      float                      viewportY,
+      float                      viewportW,
+      float                      viewportH,
+      bool                       targetSceneFramebuffer = false);
 
   private:
     struct Impl;

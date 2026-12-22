@@ -17,6 +17,10 @@ namespace SITD::Engine
   {
     std::atomic<ImGuiOpenStealthRenderer*> g_activeRenderer{nullptr};
 
+    using DrawUIFn = void (*)(void*);
+    REL::Relocation<DrawUIFn> g_origDrawUI{};
+    bool                      g_preUiHookInstalled{false};
+
     constexpr float kTwoPi = 2.0f * std::numbers::pi_v<float>;
     constexpr float kDegToRad = std::numbers::pi_v<float> / 180.0f;
 
@@ -191,16 +195,20 @@ namespace SITD::Engine
       return false;
     }
 
-    // Initialize D3D11 pass and publish active pointer BEFORE registering the render-thread HUD callback.
+    // Initialize D3D11 pass and publish active pointer BEFORE installing render hooks / HUD callback.
     (void)d3d11Pass_.Initialize();
     g_activeRenderer.store(this, std::memory_order_release);
+    if (d3d11Pass_.IsReady()) {
+      preUiHookActive_ = InstallPreUIHook();
+    }
     hudHandle_   = api.registerHudElement(&ImGuiOpenStealthRenderer::OnHudRenderThunk);
     initialized_ = (hudHandle_ >= 0);
     if (initialized_) {
       logger::info(
-        "Registered ImGuiOpenStealthRenderer HUD element (handle={}, d3d11Decals={})",
+        "Registered ImGuiOpenStealthRenderer HUD element (handle={}, d3d11Decals={}, preUiHook={})",
         hudHandle_,
-        d3d11Pass_.IsReady());
+        d3d11Pass_.IsReady(),
+        preUiHookActive_);
     } else {
       g_activeRenderer.store(nullptr, std::memory_order_release);
       d3d11Pass_.Shutdown();
@@ -330,6 +338,7 @@ namespace SITD::Engine
           next.d3d11Frame.playerRelPosX                = pPos.x - camPos.x;
           next.d3d11Frame.playerRelPosY                = pPos.y - camPos.y;
           next.d3d11Frame.playerRelPosZ                = pPos.z - camPos.z;
+          next.d3d11Frame.playerWorldPos               = Domain::Vec3{pPos.x, pPos.y, pPos.z};
           next.d3d11Frame.shadowFade                   = shadowFade_;
           next.d3d11Frame.shadowWorldDesaturation      = config.enableShadowWorld ? config.shadowWorldDesaturation : 0.0f;
           next.d3d11Frame.shadowWorldDarken            = config.enableShadowWorld ? config.shadowWorldDarken : 0.0f;
@@ -373,7 +382,8 @@ namespace SITD::Engine
             if (enemy.isHighAlert) bits |= 2u;
             if (enemy.isHighLevel) bits |= 4u;
 
-            next.d3d11Frame.enemies[gpuIdx++] = DecalEnemyGpuData{
+            next.d3d11Frame.enemyWorldPos[gpuIdx] = enemy.position;
+            next.d3d11Frame.enemies[gpuIdx++]     = DecalEnemyGpuData{
               .relPosX          = enemy.position.x - camPos.x,
               .relPosY          = enemy.position.y - camPos.y,
               .relPosZ          = enemy.position.z - camPos.z,
@@ -546,11 +556,83 @@ namespace SITD::Engine
     snapshot_ = std::move(next);
   }
 
+  bool ImGuiOpenStealthRenderer::InstallPreUIHook()
+  {
+    if (g_preUiHookInstalled) {
+      return true;
+    }
+    if (!REL::Module::IsSE()) {
+      logger::warn("Pre-UI D3D11 hook skipped on non-SE runtime; using SMF callback fallback");
+      return false;
+    }
+
+    // Skyrim SE 1.5.97 Main::Draw (SE ID 35556) + 0x3AB calls MenuManager::DrawInterfaceStart (SE ID 79947).
+    // Runs after Upscaling::Upscale/UpscaleDepth and Effects11 (enbeffect.fx), strictly before
+    // Community Shaders' SetUIBuffer redirects kFRAMEBUFFER to the transparent FrameGen uiBuffer.
+    const std::uintptr_t site = REL::ID(35556).address() + 0x3AB;
+    if (*reinterpret_cast<const std::uint8_t*>(site) != 0xE8) {
+      logger::warn(
+        "Pre-UI D3D11 hook skipped: expected 0xE8 at {:X}, got {:02X}; using SMF callback fallback",
+        site,
+        *reinterpret_cast<const std::uint8_t*>(site));
+      return false;
+    }
+
+    g_origDrawUI         = SKSE::GetTrampoline().write_call<5>(site, &ImGuiOpenStealthRenderer::OnPreUIDrawThunk);
+    g_preUiHookInstalled = true;
+    logger::info("Installed Pre-UI D3D11 hook at {:X} (Main::Draw -> DrawInterfaceStart)", site);
+    return true;
+  }
+
   void ImGuiOpenStealthRenderer::OnHudRenderThunk()
   {
     if (auto* renderer = g_activeRenderer.load(std::memory_order_acquire)) {
       renderer->RenderHud();
     }
+  }
+
+  void ImGuiOpenStealthRenderer::OnPreUIDrawThunk(void* a_ui)
+  {
+    if (auto* renderer = g_activeRenderer.load(std::memory_order_acquire)) {
+      renderer->RenderPreUI();
+    }
+    if (g_origDrawUI.address() != 0) {
+      g_origDrawUI(a_ui);
+    }
+  }
+
+  void ImGuiOpenStealthRenderer::RenderPreUI()
+  {
+    D3D11DecalFrameData frame{};
+    {
+      std::scoped_lock lock(snapshotMutex_);
+      if (!snapshot_.hasFrame || snapshot_.suppressHud || !snapshot_.config.enableRenderer || !snapshot_.useD3D11 ||
+          snapshot_.shadowFade <= 0.002f) {
+        return;
+      }
+      frame = snapshot_.d3d11Frame;
+    }
+
+    // Refresh camera-relative matrix and positions from the live world camera right before UI redirection.
+    if (auto* cam = RE::Main::WorldRootCamera()) {
+      const Domain::Vec3 liveCamPos{cam->world.translate.x, cam->world.translate.y, cam->world.translate.z};
+      float              liveInvViewProj[4][4]{};
+      if (D3D11DecalPass::BuildCameraRelativeInvViewProj(
+            cam->GetRuntimeData().worldToCam, liveCamPos, liveInvViewProj)) {
+        std::memcpy(frame.invViewProjCamRel, liveInvViewProj, sizeof(frame.invViewProjCamRel));
+        frame.playerRelPosX = frame.playerWorldPos.x - liveCamPos.x;
+        frame.playerRelPosY = frame.playerWorldPos.y - liveCamPos.y;
+        frame.playerRelPosZ = frame.playerWorldPos.z - liveCamPos.z;
+        const auto count    = std::min(frame.enemyCount, D3D11DecalFrameData::kMaxEnemies);
+        for (std::uint32_t i = 0u; i < count; ++i) {
+          frame.enemies[i].relPosX = frame.enemyWorldPos[i].x - liveCamPos.x;
+          frame.enemies[i].relPosY = frame.enemyWorldPos[i].y - liveCamPos.y;
+          frame.enemies[i].relPosZ = frame.enemyWorldPos[i].z - liveCamPos.z;
+        }
+      }
+    }
+
+    d3d11Pass_.Render(frame, 0.0f, 0.0f, 0.0f, 0.0f, true);
   }
 
   void ImGuiOpenStealthRenderer::OnD3D11CallbackThunk(const SMF::ImDrawList*, const void*)
@@ -628,7 +710,7 @@ namespace SITD::Engine
       const bool d3d11HasWork =
         snap.d3d11Frame.shadowWorldDesaturation > 0.002f || snap.d3d11Frame.shadowWorldDarken > 0.002f ||
         snap.d3d11Frame.vignetteStrength > 0.002f || snap.d3d11Frame.enemyCount > 0u;
-      if (snap.useD3D11 && api.addCallback && d3d11HasWork) {
+      if (!preUiHookActive_ && snap.useD3D11 && api.addCallback && d3d11HasWork) {
         pendingD3D11Frame_   = snap.d3d11Frame;
         pendingViewportPos_  = vpPos;
         pendingViewportSize_ = vpSize;

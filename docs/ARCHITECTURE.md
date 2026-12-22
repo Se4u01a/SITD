@@ -1,6 +1,6 @@
 # Архитектура системы — ShadowsInTheDarkness (`SITD`)
 
-> **Статус документа:** `Этап 5.5` — перенос деплоя по умолчанию на `[STB] Mod Organizer` (`STB`), `CombatRadiusMult = 1.5`, цилиндрическое ограничение обнаружения по вертикали (`35%` вверх / `35%` вниз = `70%` высоты) и non-cancel `X` с удержанием `0.50 с` для зарядки кругового индикатора вокруг ромба и запуска `Shadow Blink` (эксперимент `[LightZones]` убран и отложен).
+> **Статус документа:** `Этап 5.5` — Pre-UI 3D-хук для совместимости с `MD's Graphics Lite` (`Community Shaders v2.0.6` FrameGen / DLSS / `Effects11`), деплой по умолчанию на `[STB] Mod Organizer` (`STB`), `CombatRadiusMult = 1.5`, вертикаль `±35%` и non-cancel `X` с удержанием `0.50 с` (эксперимент `[LightZones]` убран и отложен).
 
 ---
 
@@ -52,9 +52,13 @@
 
 ## 3. Внешние контракты
 
-1. **`SKSE Menu Framework` v2.1 (Фаза 1 рендера, `[OK]`, бинарно верифицирован по локальному DLL в MO2):**
-   - `RegisterHudElement` / `UnregisterHudElement` + cimgui `ImDrawList_*` — 2D/3D-проекционный оверлей поверх `Community Shaders` без собственных D3D11-хуков (рендер-поток читает только POD-снимок `RenderSnapshot`, без вызовов движка Skyrim).
+1. **`SKSE Menu Framework` v2.1 / v3.0 (Фаза 1 HUD-рендера, `[OK]`, бинарно верифицирован по локальному DLL в MO2):**
+   - `RegisterHudElement` / `UnregisterHudElement` + cimgui `ImDrawList_*` — 2D-оверлеи (ромб `Shadow Dash` + кольцо зарядки `0.50 с`, 3D-метки `Shadow Mark`, внеэкранные дуги угрозы, полоса таймера) и ImGui fallback (`RendererMode=imgui`). Рендер-поток читает только POD-снимок `RenderSnapshot`, без вызовов движка Skyrim.
    - `AddSectionItem("Shadows in the Darkness/Settings", ...)` — живая панель настройки всех параметров и флагов в игре (изменения маршалятся на главный поток через `AddTask`).
+2. **Pre-UI 3D-хук постпроцесса (`D3D11DecalPass`, `Skyrim SE 1.5.97`, `[OK]`):**
+   - Trampoline `write_call<5>` на `REL::ID(35556) + 0x3AB` (`Main::Draw` → `MenuManager::DrawInterfaceStart` / `SE ID 79947`, RVA `0x5B13CB`), устанавливается в `kDataLoaded` после Detours-хуков `CommunityShaders` и `SKSEMenuFramework::RenderUIHook`.
+   - Выполняется **строго после** `Upscaling::Upscale` (DLSS), `Upscaling::UpscaleDepth` (полноразмерный `kMAIN` depth) и `Effects11` (`enbeffect.fx`), и **строго до** `Upscaling::MenuManagerDrawInterfaceStartHook` / `HDRDisplay::SetUIBuffer` (подмена `kFRAMEBUFFER` на прозрачный `uiBuffer` для DX12 Frame Generation).
+   - Целит напрямую в `renderTargets[kFRAMEBUFFER].RTV`, копирует сцену с учётом `rtvViewDesc.Format` (без двойной гаммы) и `srcDesc.Format` (совместимость с `TYPELESS` для `CopyResource`), выводит `float4(max(col, 0.0), 1.0)` (безопасно для UNORM/HDR и прозрачных буферов), при наличии `CommunityShaders.dll` использует `dynRes=(1.0, 1.0)` (т.к. `UpscaleDepth` уже увеличил `kMAIN`), и обновляет камерно-относительную матрицу по живому `WorldRootCamera()`. Старый `addCallback` в SMF сохранён как автоматический fallback.
 2. **Публичный C++ ABI (`include/ShadowsInTheDarknessAPI.h`, `SITDAPI::IVSITD_1`, заморожен в v0.1.0):**
    - Чистый C++ ABI без CommonLibSSE и не-ABI STL-контейнеров; проверяется отдельным таргетом `ShadowsInTheDarkness.SDKCheck`. Новые расширения в будущем добавляются через `IVSITD_2`.
 3. **Papyrus Native API (`scripts/Source/ShadowsInTheDarkness.psc` / `scripts/ShadowsInTheDarkness.pex`, `[OK]`):**

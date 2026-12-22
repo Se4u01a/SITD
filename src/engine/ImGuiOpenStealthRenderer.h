@@ -93,9 +93,12 @@ namespace SITD::Engine
     };
 
     static void OnHudRenderThunk();
+    static void OnPreUIDrawThunk(void* a_ui);
     static void OnD3D11CallbackThunk(const SMF::ImDrawList* list, const void* cmd);
     void        RenderHud();
+    void        RenderPreUI();
     void        RenderD3D11Callback();
+    bool        InstallPreUIHook();
 
     float SampleGroundHeight(RE::bhkWorld* world, float x, float y, float baseZ) const;
     float InterpolateSampledZ(const std::vector<float>& sampleZ, float baseZ, float angleFraction) const noexcept;
@@ -108,6 +111,7 @@ namespace SITD::Engine
 
     std::int64_t                                        hudHandle_{-1};
     bool                                                initialized_{false};
+    bool                                                preUiHookActive_{false};
     float                                               elapsedTime_{0.0f};
     float                                               shadowFade_{0.0f};
     D3D11DecalPass                                      d3d11Pass_{};

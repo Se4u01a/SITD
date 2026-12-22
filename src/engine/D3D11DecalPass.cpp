@@ -292,7 +292,7 @@ float4 PSMain(VSOut input) : SV_Target
         col             = lerp(col, vigCol, saturate(vigMask * vigStrength));
     }
 
-    return float4(saturate(col), src.a);
+    return float4(max(col, 0.0), 1.0);
 }
 )HLSL";
 
@@ -364,13 +364,18 @@ float4 PSMain(VSOut input) : SV_Target
     ComPtr<ID3D11ShaderResourceView> sceneCopySRV;
     UINT                             sceneCopyW{0};
     UINT                             sceneCopyH{0};
-    DXGI_FORMAT                      sceneCopyFmt{DXGI_FORMAT_UNKNOWN};
+    DXGI_FORMAT                      sceneCopyTexFmt{DXGI_FORMAT_UNKNOWN};
+    DXGI_FORMAT                      sceneCopySrvFmt{DXGI_FORMAT_UNKNOWN};
+    bool                             hasCommunityShaders{false};
+    bool                             loggedFirstDraw{false};
 
-    bool EnsureSceneCopy(ID3D11Device* device, const D3D11_TEXTURE2D_DESC& srcDesc)
+    bool EnsureSceneCopy(ID3D11Device* device, const D3D11_TEXTURE2D_DESC& srcDesc, DXGI_FORMAT viewFormat)
     {
-      const DXGI_FORMAT typedFmt = ToTypedSrvFormat(srcDesc.Format);
+      const DXGI_FORMAT preferredFmt = (viewFormat != DXGI_FORMAT_UNKNOWN) ? viewFormat : srcDesc.Format;
+      const DXGI_FORMAT srvFmt       = ToTypedSrvFormat(preferredFmt);
+      const DXGI_FORMAT texFmt       = (srcDesc.SampleDesc.Count > 1) ? srvFmt : srcDesc.Format;
       if (sceneCopyTex && sceneCopySRV && sceneCopyW == srcDesc.Width && sceneCopyH == srcDesc.Height &&
-          sceneCopyFmt == typedFmt) {
+          sceneCopyTexFmt == texFmt && sceneCopySrvFmt == srvFmt) {
         return true;
       }
 
@@ -382,7 +387,7 @@ float4 PSMain(VSOut input) : SV_Target
       desc.Height             = srcDesc.Height;
       desc.MipLevels          = 1;
       desc.ArraySize          = 1;
-      desc.Format             = typedFmt;
+      desc.Format             = texFmt;
       desc.SampleDesc.Count   = 1;
       desc.SampleDesc.Quality = 0;
       desc.Usage              = D3D11_USAGE_DEFAULT;
@@ -393,7 +398,7 @@ float4 PSMain(VSOut input) : SV_Target
       }
 
       D3D11_SHADER_RESOURCE_VIEW_DESC srvDesc{};
-      srvDesc.Format                    = typedFmt;
+      srvDesc.Format                    = srvFmt;
       srvDesc.ViewDimension             = D3D11_SRV_DIMENSION_TEXTURE2D;
       srvDesc.Texture2D.MostDetailedMip = 0;
       srvDesc.Texture2D.MipLevels       = 1;
@@ -402,9 +407,10 @@ float4 PSMain(VSOut input) : SV_Target
         return false;
       }
 
-      sceneCopyW   = srcDesc.Width;
-      sceneCopyH   = srcDesc.Height;
-      sceneCopyFmt = typedFmt;
+      sceneCopyW      = srcDesc.Width;
+      sceneCopyH      = srcDesc.Height;
+      sceneCopyTexFmt = texFmt;
+      sceneCopySrvFmt = srvFmt;
       return true;
     }
   };
@@ -522,9 +528,13 @@ float4 PSMain(VSOut input) : SV_Target
       return false;
     }
 
-    impl_  = impl.release();
-    ready_ = true;
-    logger::info("Initialized native D3D11DecalPass (Stealth Vision desat/vignette + multiplicative ground lighting)");
+    impl->hasCommunityShaders = (GetModuleHandleW(L"CommunityShaders.dll") != nullptr);
+    impl_                     = impl.release();
+    ready_                    = true;
+    logger::info(
+      "Initialized native D3D11DecalPass (Stealth Vision desat/vignette + multiplicative ground lighting, "
+      "communityShaders={})",
+      impl_->hasCommunityShaders);
     return true;
   }
 
@@ -575,13 +585,13 @@ float4 PSMain(VSOut input) : SV_Target
     float                      viewportX,
     float                      viewportY,
     float                      viewportW,
-    float                      viewportH)
+    float                      viewportH,
+    bool                       targetSceneFramebuffer)
   {
     const bool anyEffect =
       (frame.shadowWorldDesaturation > 0.002f || frame.shadowWorldDarken > 0.002f || frame.vignetteStrength > 0.002f ||
        frame.enemyCount > 0u);
-    if (!ready_ || !impl_ || !frame.valid || frame.shadowFade <= 0.002f || !anyEffect || viewportW <= 1.0f ||
-        viewportH <= 1.0f) {
+    if (!ready_ || !impl_ || !frame.valid || frame.shadowFade <= 0.002f || !anyEffect) {
       return;
     }
 
@@ -601,15 +611,29 @@ float4 PSMain(VSOut input) : SV_Target
     }
     if (!depthSRV) return;
 
-    // Inspect currently bound RTV so we can snapshot the scene color texture for single-pass post-processing.
+    // Save currently bound RTV/DSV so we can restore them cleanly after our pass.
     ComPtr<ID3D11RenderTargetView> prevRTV;
     ComPtr<ID3D11DepthStencilView> prevDSV;
     ctx->OMGetRenderTargets(1, &prevRTV, &prevDSV);
-    if (!prevRTV) return;
+
+    ID3D11RenderTargetView* targetRTV = nullptr;
+    if (targetSceneFramebuffer) {
+      targetRTV = reinterpret_cast<ID3D11RenderTargetView*>(
+        renderer->GetRuntimeData().renderTargets[RE::RENDER_TARGETS::kFRAMEBUFFER].RTV);
+      if (!targetRTV) {
+        targetRTV = prevRTV.Get();
+      }
+    } else {
+      targetRTV = prevRTV.Get();
+    }
+    if (!targetRTV) return;
+
+    D3D11_RENDER_TARGET_VIEW_DESC rtvViewDesc{};
+    targetRTV->GetDesc(&rtvViewDesc);
 
     ComPtr<ID3D11Resource>  rtvRes;
     ComPtr<ID3D11Texture2D> rtvTex;
-    prevRTV->GetResource(&rtvRes);
+    targetRTV->GetResource(&rtvRes);
     if (!rtvRes || FAILED(rtvRes.As(&rtvTex)) || !rtvTex) {
       return;
     }
@@ -619,14 +643,55 @@ float4 PSMain(VSOut input) : SV_Target
     if (rtvDesc.Width == 0 || rtvDesc.Height == 0) {
       return;
     }
-    if (!impl_->EnsureSceneCopy(device, rtvDesc)) {
+    if (viewportW <= 1.0f || viewportH <= 1.0f) {
+      viewportX = 0.0f;
+      viewportY = 0.0f;
+      viewportW = static_cast<float>(rtvDesc.Width);
+      viewportH = static_cast<float>(rtvDesc.Height);
+    }
+    if (!impl_->EnsureSceneCopy(device, rtvDesc, rtvViewDesc.Format)) {
       return;
     }
 
     if (rtvDesc.SampleDesc.Count > 1) {
-      ctx->ResolveSubresource(impl_->sceneCopyTex.Get(), 0, rtvTex.Get(), 0, impl_->sceneCopyFmt);
+      ctx->ResolveSubresource(impl_->sceneCopyTex.Get(), 0, rtvTex.Get(), 0, impl_->sceneCopySrvFmt);
     } else {
       ctx->CopyResource(impl_->sceneCopyTex.Get(), rtvTex.Get());
+    }
+
+    float dynResX = frame.dynResScaleX;
+    float dynResY = frame.dynResScaleY;
+    if (targetSceneFramebuffer) {
+      if (impl_->hasCommunityShaders) {
+        // Community Shaders Upscaling::UpscaleDepth already upscales kMAIN depth to 100% full-res
+        // before Main_PostProcessing, whereas dynamicResolutionWidthRatio is not reset until inside SE ID 79947.
+        dynResX = 1.0f;
+        dynResY = 1.0f;
+      } else if (const auto* bsState = RE::BSGraphics::State::GetSingleton()) {
+        const auto& rd = bsState->GetRuntimeData();
+        if (std::isfinite(rd.dynamicResolutionWidthRatio) && rd.dynamicResolutionWidthRatio > 0.1f &&
+            rd.dynamicResolutionWidthRatio <= 1.0f) {
+          dynResX = rd.dynamicResolutionWidthRatio;
+        }
+        if (std::isfinite(rd.dynamicResolutionHeightRatio) && rd.dynamicResolutionHeightRatio > 0.1f &&
+            rd.dynamicResolutionHeightRatio <= 1.0f) {
+          dynResY = rd.dynamicResolutionHeightRatio;
+        }
+      }
+    }
+
+    if (!impl_->loggedFirstDraw) {
+      impl_->loggedFirstDraw = true;
+      logger::info(
+        "D3D11DecalPass first draw: preUI={}, CS={}, rtv={}x{}, texFmt={}, viewFmt={}, dynRes=({:.3f},{:.3f})",
+        targetSceneFramebuffer,
+        impl_->hasCommunityShaders,
+        rtvDesc.Width,
+        rtvDesc.Height,
+        static_cast<int>(rtvDesc.Format),
+        static_cast<int>(rtvViewDesc.Format),
+        dynResX,
+        dynResY);
     }
 
     // Upload per-frame constant buffer.
@@ -668,8 +733,8 @@ float4 PSMain(VSOut input) : SV_Target
     gpu->sceneUvXform[2] = viewportX * invTexW;
     gpu->sceneUvXform[3] = viewportY * invTexH;
 
-    gpu->params[0] = frame.dynResScaleX;
-    gpu->params[1] = frame.dynResScaleY;
+    gpu->params[0] = dynResX;
+    gpu->params[1] = dynResY;
     gpu->params[2] = frame.timeSeconds;
     gpu->params[3] = static_cast<float>(std::min(frame.enemyCount, D3D11DecalFrameData::kMaxEnemies));
     std::memcpy(gpu->enemies, frame.enemies.data(), sizeof(gpu->enemies));
@@ -677,11 +742,13 @@ float4 PSMain(VSOut input) : SV_Target
 
     // Save ImGui/Skyrim D3D11 pipeline state so we leave zero footprint.
     ComPtr<ID3D11VertexShader>       prevVS;
-    ComPtr<ID3D11PixelShader>        prevPS;
+    ComPtr<ID3D11HullShader>         prevHS;
+    ComPtr<ID3D11DomainShader>       prevDS;
     ComPtr<ID3D11GeometryShader>     prevGS;
+    ComPtr<ID3D11PixelShader>        prevPS;
     ComPtr<ID3D11InputLayout>        prevIL;
     ComPtr<ID3D11BlendState>         prevBlend;
-    ComPtr<ID3D11DepthStencilState>  prevDS;
+    ComPtr<ID3D11DepthStencilState>  prevDepthState;
     ComPtr<ID3D11RasterizerState>    prevRS;
     ID3D11ShaderResourceView*        prevPSSRVsRaw[2]{nullptr, nullptr};
     ComPtr<ID3D11SamplerState>       prevPSSamp;
@@ -694,12 +761,14 @@ float4 PSMain(VSOut input) : SV_Target
     D3D11_VIEWPORT                   prevVP{};
 
     ctx->VSGetShader(&prevVS, nullptr, nullptr);
-    ctx->PSGetShader(&prevPS, nullptr, nullptr);
+    ctx->HSGetShader(&prevHS, nullptr, nullptr);
+    ctx->DSGetShader(&prevDS, nullptr, nullptr);
     ctx->GSGetShader(&prevGS, nullptr, nullptr);
+    ctx->PSGetShader(&prevPS, nullptr, nullptr);
     ctx->IAGetInputLayout(&prevIL);
     ctx->IAGetPrimitiveTopology(&prevTopo);
     ctx->OMGetBlendState(&prevBlend, prevBlendFactor, &prevSampleMask);
-    ctx->OMGetDepthStencilState(&prevDS, &prevStencilRef);
+    ctx->OMGetDepthStencilState(&prevDepthState, &prevStencilRef);
     ctx->RSGetState(&prevRS);
     ctx->PSGetShaderResources(0, 2, prevPSSRVsRaw);
     ComPtr<ID3D11ShaderResourceView> prevPSSRV0;
@@ -710,10 +779,10 @@ float4 PSMain(VSOut input) : SV_Target
     ctx->PSGetConstantBuffers(0, 1, &prevPSCB);
     ctx->RSGetViewports(&prevVPCount, &prevVP);
 
-    // Unbind any DSV while sampling depthSRV so D3D11 does not reject the SRV hazard.
-    if (prevDSV) {
-      ID3D11RenderTargetView* rtvRaw = prevRTV.Get();
-      ctx->OMSetRenderTargets(1, &rtvRaw, nullptr);
+    // Bind target scene RTV with no DSV while sampling depthSRV so D3D11 does not reject the SRV hazard.
+    const bool needRebindRT = (targetRTV != prevRTV.Get()) || (prevDSV != nullptr);
+    if (needRebindRT) {
+      ctx->OMSetRenderTargets(1, &targetRTV, nullptr);
     }
 
     D3D11_VIEWPORT vp{};
@@ -736,6 +805,8 @@ float4 PSMain(VSOut input) : SV_Target
     ctx->IASetInputLayout(nullptr);
     ctx->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
     ctx->VSSetShader(impl_->vs.Get(), nullptr, 0);
+    ctx->HSSetShader(nullptr, nullptr, 0);
+    ctx->DSSetShader(nullptr, nullptr, 0);
     ctx->GSSetShader(nullptr, nullptr, 0);
     ctx->PSSetShader(impl_->ps.Get(), nullptr, 0);
     ctx->PSSetConstantBuffers(0, 1, &cbRaw);
@@ -749,19 +820,21 @@ float4 PSMain(VSOut input) : SV_Target
     ID3D11ShaderResourceView* nullSRVs[2] = {nullptr, nullptr};
     ctx->PSSetShaderResources(0, 2, nullSRVs);
 
-    if (prevDSV) {
-      ID3D11RenderTargetView* rtvRaw = prevRTV.Get();
-      ctx->OMSetRenderTargets(1, &rtvRaw, prevDSV.Get());
+    if (needRebindRT) {
+      ID3D11RenderTargetView* restoreRTV = prevRTV.Get();
+      ctx->OMSetRenderTargets(1, &restoreRTV, prevDSV.Get());
     }
     if (prevVPCount > 0) {
       ctx->RSSetViewports(prevVPCount, &prevVP);
     }
     ctx->RSSetState(prevRS.Get());
-    ctx->OMSetDepthStencilState(prevDS.Get(), prevStencilRef);
+    ctx->OMSetDepthStencilState(prevDepthState.Get(), prevStencilRef);
     ctx->OMSetBlendState(prevBlend.Get(), prevBlendFactor, prevSampleMask);
     ctx->IASetInputLayout(prevIL.Get());
     ctx->IASetPrimitiveTopology(prevTopo);
     ctx->VSSetShader(prevVS.Get(), nullptr, 0);
+    ctx->HSSetShader(prevHS.Get(), nullptr, 0);
+    ctx->DSSetShader(prevDS.Get(), nullptr, 0);
     ctx->GSSetShader(prevGS.Get(), nullptr, 0);
     ctx->PSSetShader(prevPS.Get(), nullptr, 0);
 
