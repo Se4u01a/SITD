@@ -39,18 +39,27 @@ namespace SITD::Domain
     float         distance{0.0f};
   };
 
+  struct TurnSlowMarkVisual
+  {
+    std::uint32_t actorFormId{0};
+    Vec3          worldPos{};
+    float         remainingSeconds{0.0f};
+    float         maxDuration{0.0f};
+  };
+
   struct OpenStealthRenderFrame
   {
-    bool                          isActive{false};
-    bool                          isUnlimited{false};
-    float                         remainingDuration{0.0f};
-    float                         maxDuration{0.0f};
-    float                         remainingCooldown{0.0f};
-    float                         maxCooldown{0.0f};
-    float                         maxThreatProgress{0.0f};  // [0.0..1.0]
-    Vec3                          playerPosition{};
-    float                         playerYawRad{0.0f};
-    AmbushTargetMarker            ambushMarker{};
-    std::vector<EnemyRenderTrack> enemies{};
+    bool                            isActive{false};
+    bool                            isUnlimited{false};
+    float                           remainingDuration{0.0f};
+    float                           maxDuration{0.0f};
+    float                           remainingCooldown{0.0f};
+    float                           maxCooldown{0.0f};
+    float                           maxThreatProgress{0.0f};  // [0.0..1.0]
+    Vec3                            playerPosition{};
+    float                           playerYawRad{0.0f};
+    AmbushTargetMarker              ambushMarker{};
+    std::vector<EnemyRenderTrack>   enemies{};
+    std::vector<TurnSlowMarkVisual> markedEnemies{};
   };
 }  // namespace SITD::Domain

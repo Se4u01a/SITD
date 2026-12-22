@@ -126,13 +126,19 @@
 - **Цель:** сделать `Shadow Blink` полностью автономным (вшитый `ShadowsInTheDarkness.esl` на 3 записи VFX + `ApparitionArtSummonFXB.nif` + `ShadowBlink*.wav`), разбить переросший `ShadowDash.cpp` на `StealthForms` / `HavokRayQueries` / `StealthAudio` / `BlinkVfx`, устранить найденные при ревью проблемы безопасности/поддерживаемости и повысить надёжность парного бэкстаба `pa_1HMKillMoveBackStab`.
 - **Критерии приёмки:** `.\tools\Dev.ps1 check` (`5/5` инвариантов, `/W4 /WX`, unit-тесты) и `.\tools\Dev.ps1 deploy` зелёные; `*ShadowsInTheDarkness.esl` включён в профиле `SBORKA`, а `Wizarding Traversal Magic` остаётся отключённым.
 
+### 5.3. Надёжный стаггер со спины и метка замедления разворота (`Shadow Mark`)
+- **Статус:** `DONE`
+- **Зависимости:** `5.2`
+- **Цель:** гарантировать forward-стаггер после сник-атаки в спину (после выхода из `pa_1HMKillMoveBackStab` или `hitstop`) и накладывать на цель метку замедления скорости разворота с 3D-таймером (для серии ударов с 2 рук за спиной врага).
+- **Критерии приёмки:** чистый домен `BackstabDebuff`, lock-free хук `Character::ModifyMovementData` (`0x11A`), синхронность INI/SMF, `.\tools\Dev.ps1 check` и `.\tools\Dev.ps1 deploy` зелёные.
+
 ---
 
 ## Этап 6 — Полевая верификация в MO2 (`SBORKA`) и фиксация `v0.1.0-proto1`
 
 ### 6.1. Прогон ручной матрицы `OS-01..OS-09`
 - **Статус:** `TODO`
-- **Зависимости:** `5.2`
+- **Зависимости:** `5.3`
 - **Цель:** подтвердить работу всей механики в реальной игре (`Skyrim SE 1.5.97`, MO2 `SBORKA`, **`SOF9` отключён**, `Requiem`, `Community Shaders`, `Precision`, `SKSE Menu Framework`) и зафиксировать первый прототип тегом.
 - **Критерии приёмки:** пройдены все кейсы `OS-01..OS-09` из `docs/TESTING.md`, 0 крашей и 0 ошибок в `ShadowsInTheDarkness.log`.
 

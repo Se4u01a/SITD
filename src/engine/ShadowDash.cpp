@@ -2,6 +2,7 @@
 #include "engine/ShadowDash.h"
 
 #include "domain/DetectionFormula.h"
+#include "engine/BackstabDebuffController.h"
 #include "engine/GameEvents.h"
 #include "engine/HavokRayQueries.h"
 #include "engine/PhantomVisualAdapter.h"
@@ -37,6 +38,7 @@ namespace SITD::Engine
     std::atomic<std::uint64_t>          g_pairedGeneration{0u};
     ShadowDash*                         g_dashInstance{nullptr};
     StealthAudio*                       g_audioInstance{nullptr};
+    BackstabDebuffController*           g_debuffsInstance{nullptr};
 
     // --- SE 1.5.97 ModifyAnimationUpdateData (vtable slot 0x79) hooks for synchronized paired animation speed ---
     using ModifyAnimUpdateFn = void (*)(RE::Actor* self, RE::BSAnimationUpdateData& data);
@@ -93,7 +95,7 @@ namespace SITD::Engine
       }
     }
 
-    void ForceExitPairedIdle(RE::PlayerCharacter* player, RE::Actor* victim, bool staggerVictim)
+    void ForceExitPairedIdle(RE::PlayerCharacter* player, RE::Actor* victim)
     {
       GameEvents::ScopedIgnoreSyntheticAnim ignoreAnim;
 
@@ -105,7 +107,7 @@ namespace SITD::Engine
           }
           proc->StopCurrentIdle(player, true);
         }
-        (void)player->NotifyAnimationGraph("IdleStop");
+        (void)player->NotifyAnimationGraph("IdleStopInstant");
       }
 
       if (victim) {
@@ -117,11 +119,7 @@ namespace SITD::Engine
           }
           proc->StopCurrentIdle(victim, true);
         }
-        (void)victim->NotifyAnimationGraph("IdleStop");
-        if (staggerVictim && !victim->IsDead()) {
-          (void)victim->SetGraphVariableFloat("staggerMagnitude", 0.80f);
-          (void)victim->NotifyAnimationGraph("staggerStart");
-        }
+        (void)victim->NotifyAnimationGraph("IdleStopInstant");
       }
     }
 
@@ -244,7 +242,7 @@ namespace SITD::Engine
           if (auto* tasks = SKSE::GetTaskInterface()) {
             tasks->AddTask([gen, victimHandle]() {
               if (g_dashInstance) {
-                g_dashInstance->ResolvePairedBackstabStab(gen, victimHandle, g_audioInstance);
+                g_dashInstance->ResolvePairedBackstabStab(gen, victimHandle, g_audioInstance, g_debuffsInstance);
               }
             });
           }
@@ -565,7 +563,7 @@ namespace SITD::Engine
       }
     }
     if ((ownsPlayerKillMove_ || pairedActive_) && targetPlayer) {
-      ForceExitPairedIdle(targetPlayer, nullptr, /*staggerVictim=*/false);
+      ForceExitPairedIdle(targetPlayer, nullptr);
     }
     ownsPlayerKillMove_         = false;
     activePairedGen_            = 0u;
@@ -577,6 +575,7 @@ namespace SITD::Engine
     blinkDelayDuration_   = 0.22f;
     suppressMidDashHit_   = false;
     pendingArrivalStrike_ = false;
+    lastDashWasBehind_    = false;
     targetFormId_         = 0u;
     startPos_             = {};
     prevPos_              = {};
@@ -614,9 +613,10 @@ namespace SITD::Engine
   }
 
   void ShadowDash::ResolvePairedBackstabStab(
-    std::uint64_t   generation,
-    RE::ActorHandle victimHandle,
-    StealthAudio*   audio)
+    std::uint64_t             generation,
+    RE::ActorHandle           victimHandle,
+    StealthAudio*             audio,
+    BackstabDebuffController* debuffs)
   {
     if (generation == 0u || generation != activePairedGen_) {
       return;
@@ -674,8 +674,12 @@ namespace SITD::Engine
         stbBefore,
         stbAfter);
     } else {
-      ForceExitPairedIdle(player, victim, /*staggerVictim=*/true);
+      ForceExitPairedIdle(player, victim);
       ownsPlayerKillMove_ = false;
+      if (debuffs) {
+        debuffs->QueueBackstabStagger(player, victim, cfgCopy, /*forceBehindDir=*/true, /*waitForHitstop=*/false, 1);
+        debuffs->ApplyTurnSlowMark(victim, cfgCopy);
+      }
       logger::info(
         "Paired backstab NON-LETHAL on '{}' (0x{:08X}): HP {:.0f} -> {:.0f} (dealt {:.1f}, stbStealthPts={:.1f}->{:.1f})",
         victim->GetName(),
@@ -688,7 +692,7 @@ namespace SITD::Engine
     }
 
     if (!impactLanded_) {
-      OnAmbushImpact(player, victim, cfgCopy, audio);
+      OnAmbushImpact(player, victim, cfgCopy, audio, debuffs, /*isBackstab=*/!lethal);
     }
   }
 
@@ -696,7 +700,8 @@ namespace SITD::Engine
     RE::PlayerCharacter*             player,
     RE::Actor*                       target,
     const Domain::OpenStealthConfig& config,
-    StealthAudio*                    audio)
+    StealthAudio*                    audio,
+    BackstabDebuffController*        debuffs)
   {
     if (!config.ambushPairedBackstab || !g_killActorHookInstalled || !player || !target) {
       return false;
@@ -740,6 +745,7 @@ namespace SITD::Engine
 
     g_dashInstance      = this;
     g_audioInstance     = audio;
+    g_debuffsInstance   = debuffs;
     activePairedConfig_ = config;
     const auto gen      = g_pairedGeneration.fetch_add(1u, std::memory_order_acq_rel) + 1u;
     activePairedGen_    = gen;
@@ -840,8 +846,10 @@ namespace SITD::Engine
     RE::Actor*                       target,
     const RE::NiPoint3&              arrivalPos,
     const Domain::OpenStealthConfig& config,
-    StealthAudio*                    audio)
+    StealthAudio*                    audio,
+    BackstabDebuffController*        debuffs)
   {
+    g_debuffsInstance = debuffs;
     if (!player || !target) return;
 
     const auto  targetPos = target->GetPosition();
@@ -880,7 +888,8 @@ namespace SITD::Engine
     const Domain::Command&           cmd,
     const Domain::OpenStealthConfig& config,
     PhantomVisualAdapter*            phantom,
-    StealthAudio*                    audio)
+    StealthAudio*                    audio,
+    BackstabDebuffController*        debuffs)
   {
     Reset(player, /*audio=*/nullptr);
 
@@ -947,13 +956,15 @@ namespace SITD::Engine
       return false;
     }
 
-    g_dashInstance  = this;
-    g_audioInstance = audio;
+    g_dashInstance    = this;
+    g_audioInstance   = audio;
+    g_debuffsInstance = debuffs;
 
     const float dashDist = playerPos.GetDistance(dest);
     const float safeSpd  = std::max(400.0f, config.shadowDashSpeed);
 
     targetFormId_       = cmd.dashTargetFormId;
+    lastDashWasBehind_  = usedPrimary && config.shadowDashBehindTarget;
     startPos_           = playerPos;
     prevPos_            = playerPos;
     offsetFromTarget_   = RE::NiPoint3{dest.x - targetPos.x, dest.y - targetPos.y, dest.z - targetPos.z};
@@ -1003,7 +1014,7 @@ namespace SITD::Engine
 
       player->SetPosition(dest, true);
       prevPos_ = dest;
-      ExecuteArrival(player, target, dest, config, audio);
+      ExecuteArrival(player, target, dest, config, audio, debuffs);
 
       logger::info(
         "ShadowBlink behind '{}' (0x{:08X}): dist={:.0f}, usedPrimary={}, pairedBackstab={}, internalVfx={}",
@@ -1041,7 +1052,9 @@ namespace SITD::Engine
     RE::PlayerCharacter*             player,
     RE::Actor*                       target,
     const Domain::OpenStealthConfig& config,
-    StealthAudio*                    audio)
+    StealthAudio*                    audio,
+    BackstabDebuffController*        debuffs,
+    bool                             isBackstab)
   {
     if (!player || !target) return;
 
@@ -1082,6 +1095,11 @@ namespace SITD::Engine
 
     if (!pairedActive_) {
       recoveryExitTimer_ = kRecoveryExitDelaySec;
+      if (debuffs && isBackstab && !target->IsDead()) {
+        const bool waitForHitstop = (config.ambushHitstop > 0.005f);
+        debuffs->QueueBackstabStagger(player, target, config, /*forceBehindDir=*/lastDashWasBehind_, waitForHitstop, 1);
+        debuffs->ApplyTurnSlowMark(target, config);
+      }
     }
   }
 
@@ -1091,6 +1109,7 @@ namespace SITD::Engine
     const Domain::OpenStealthConfig& config,
     PhantomVisualAdapter*            /*phantom*/,
     StealthAudio*                    audio,
+    BackstabDebuffController*        debuffs,
     bool                             isAmbushWindowOpen)
   {
     const auto now = Clock::now();
@@ -1118,7 +1137,7 @@ namespace SITD::Engine
         pendingBackstab_      = false;
         activePairedGen_      = 0u;
 
-        ForceExitPairedIdle(player, target, /*staggerVictim=*/false);
+        ForceExitPairedIdle(player, target);
         ownsPlayerKillMove_ = false;
 
         if (!pairedDamageDealt_ && !impactLanded_ && prev != 0u && player && target && !target->IsDead()) {
@@ -1128,6 +1147,9 @@ namespace SITD::Engine
             target->GetFormID());
           TriggerRealMeleeHit(player, target);
           pairedDamageDealt_ = true;
+        } else if (target && !target->IsDead() && debuffs && (pairedDamageDealt_ || impactLanded_)) {
+          debuffs->QueueBackstabStagger(player, target, config, /*forceBehindDir=*/true, /*waitForHitstop=*/false, 1);
+          debuffs->ApplyTurnSlowMark(target, config);
         }
       }
     }
@@ -1150,7 +1172,7 @@ namespace SITD::Engine
         postLethalKillMoveWatchdog_ -= dt;
         if (postLethalKillMoveWatchdog_ <= 0.0f) {
           postLethalKillMoveWatchdog_ = -1.0f;
-          ForceExitPairedIdle(player, nullptr, /*staggerVictim=*/false);
+          ForceExitPairedIdle(player, nullptr);
           ownsPlayerKillMove_ = false;
         }
       }
@@ -1207,19 +1229,23 @@ namespace SITD::Engine
           liveTargetPos.z + offsetFromTarget_.z,
         };
 
-        RE::bhkWorld* world = playerCell->GetbhkWorld();
-        RE::NiPoint3  dest  = RE::NiPoint3{liveFallback.x, liveFallback.y, liveFallback.z};
+        RE::bhkWorld* world          = playerCell->GetbhkWorld();
+        RE::NiPoint3  dest           = RE::NiPoint3{liveFallback.x, liveFallback.y, liveFallback.z};
+        bool          usedLiveBehind = false;
         if (config.shadowDashBehindTarget) {
-          if (!ProbeSafeDestination(world, livePlayerPos, liveTargetPos, liveBehind, player, target, dest)) {
+          if (ProbeSafeDestination(world, livePlayerPos, liveTargetPos, liveBehind, player, target, dest)) {
+            usedLiveBehind = true;
+          } else {
             (void)ProbeSafeDestination(world, livePlayerPos, liveTargetPos, liveFallback, player, target, dest);
           }
         } else {
           (void)ProbeSafeDestination(world, livePlayerPos, liveTargetPos, liveFallback, player, target, dest);
         }
+        lastDashWasBehind_ = usedLiveBehind;
 
         player->SetPosition(dest, true);
         prevPos_ = dest;
-        ExecuteArrival(player, target, dest, config, audio);
+        ExecuteArrival(player, target, dest, config, audio, debuffs);
       }
       return;
     }
@@ -1234,7 +1260,7 @@ namespace SITD::Engine
         ApplyPlayerYawAndCamera(
           player, Domain::ComputeHeadingYaw(Domain::Vec3{p.x, p.y, p.z}, Domain::Vec3{t.x, t.y, t.z}));
 
-        if (!TryStartPairedBackstab(player, target, config, audio)) {
+        if (!TryStartPairedBackstab(player, target, config, audio, debuffs)) {
           StartFallbackMeleeStrike(player, target, config, audio);
         }
       }
@@ -1389,7 +1415,7 @@ namespace SITD::Engine
     const bool finished = (t >= 1.0f) || hitObstacle;
     if (finished) {
       active_ = false;
-      ExecuteArrival(player, target, stepPos, config, audio);
+      ExecuteArrival(player, target, stepPos, config, audio, debuffs);
     }
   }
 }  // namespace SITD::Engine

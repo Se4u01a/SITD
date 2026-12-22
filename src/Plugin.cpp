@@ -6,6 +6,7 @@
 #include "domain/OpenStealthConfig.h"
 #include "domain/OpenStealthController.h"
 #include "engine/AmbushSystem.h"
+#include "engine/BackstabDebuffController.h"
 #include "engine/DebugMenu.h"
 #include "engine/DetectionOverrides.h"
 #include "engine/DetectionReveal.h"
@@ -49,10 +50,12 @@ namespace
     Engine::EnemySensor                           sensor{};
     Engine::PhantomVisualAdapter                  phantom{};
     Engine::StealthAudio                          audio{};
+    Engine::BackstabDebuffController              debuffs{};
     Engine::ShadowDash                            dash{};
     std::unique_ptr<Engine::IOpenStealthRenderer> renderer{};
-    std::vector<Domain::EnemySample>           scratchSamples{};
-    std::vector<Domain::Command>               scratchCommands{};
+    std::vector<Domain::EnemySample>              scratchSamples{};
+    std::vector<Domain::Command>                  scratchCommands{};
+    std::vector<Domain::TurnSlowMarkVisual>       scratchMarks{};
     std::uint64_t                              nextSessionId{1};
     bool                                       hooksInstalled{false};
     bool                                       dataLoaded{false};
@@ -198,7 +201,8 @@ namespace
           break;
         }
         case Domain::CommandType::ExecuteShadowDash: {
-          (void)g_runtime->dash.Start(player, cmd, g_runtime->config, &g_runtime->phantom, &g_runtime->audio);
+          (void)g_runtime->dash.Start(
+            player, cmd, g_runtime->config, &g_runtime->phantom, &g_runtime->audio, &g_runtime->debuffs);
           break;
         }
       }
@@ -216,6 +220,7 @@ namespace
     g_runtime->snapshot.Clear();
     g_runtime->sensor.Reset();
     g_runtime->phantom.Reset();
+    g_runtime->debuffs.Reset();
     g_runtime->dash.Reset(player, &g_runtime->audio);
     if (g_runtime->renderer) {
       g_runtime->renderer->Reset();
@@ -245,7 +250,9 @@ namespace
       g_runtime->config,
       &g_runtime->phantom,
       &g_runtime->audio,
+      &g_runtime->debuffs,
       g_runtime->controller.IsAmbushWindowOpen());
+    g_runtime->debuffs.Tick(player, dt, g_runtime->dash.IsHitstopActive(), g_runtime->config);
     if (g_runtime->pendingSnapshotClear && !g_runtime->dash.IsInPreStrikeTransit()) {
       g_runtime->pendingSnapshotClear = false;
       g_runtime->snapshot.Clear();
@@ -293,6 +300,13 @@ namespace
     } else {
       SyncMirrors();
     }
+
+    if (g_runtime->config.enableMarkVisual) {
+      g_runtime->debuffs.FillRenderMarks(g_runtime->scratchMarks);
+    } else {
+      g_runtime->scratchMarks.clear();
+    }
+    g_runtime->controller.SetMarkedEnemies(g_runtime->scratchMarks);
 
     if (g_runtime->renderer) {
       g_runtime->renderer->UpdateFrame(g_runtime->controller.GetRenderFrame(), g_runtime->config, player, dt);
@@ -563,6 +577,7 @@ namespace
             OnFrameTick,
             []() { ResetSession(RE::PlayerCharacter::GetSingleton(), "MainMenu"); });
           (void)Engine::ShadowDash::InstallHooks();
+          (void)Engine::BackstabDebuffController::InstallHooks();
           const bool ambOk    = Engine::AmbushSystem::Install(Engine::AmbushSystemHooks{
               .config            = &g_runtime->config,
               .detectionSnapshot = &g_runtime->snapshot,
@@ -596,9 +611,13 @@ namespace
                   }
                 }
               },
-              .onAmbushImpact = [](RE::PlayerCharacter* impactPlayer, RE::Actor* impactTarget) {
+              .isBehindDashTarget = [](const RE::Actor* target) -> bool {
+                return g_runtime && g_runtime->dash.IsBehindDashTarget(target);
+              },
+              .onAmbushImpact = [](RE::PlayerCharacter* impactPlayer, RE::Actor* impactTarget, bool isBackstab) {
                 if (!g_runtime) return;
-                g_runtime->dash.OnAmbushImpact(impactPlayer, impactTarget, g_runtime->config, &g_runtime->audio);
+                g_runtime->dash.OnAmbushImpact(
+                  impactPlayer, impactTarget, g_runtime->config, &g_runtime->audio, &g_runtime->debuffs, isBackstab);
               },
           });
           g_runtime->hooksInstalled = detOk && visOk && frameOk;
@@ -624,6 +643,7 @@ namespace
                 const auto prevConfig = g_runtime->config;
                 g_runtime->config     = updated;
                 g_runtime->controller.SetConfig(g_runtime->config);
+                g_runtime->debuffs.OnConfigChanged(g_runtime->config);
 
                 // Apply live Shroud visual & speed changes immediately if Shroud of Shadow is currently active.
                 if (g_runtime->controller.IsActive()) {

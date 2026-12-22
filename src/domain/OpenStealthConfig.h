@@ -102,6 +102,17 @@ namespace SITD::Domain
     bool        ambushSlashVfx{false};
     bool        shadowDashBehindTarget{true};
     std::string ambushSpell{};
+    bool        ambushBackstabStagger{true};
+    float       ambushStaggerMagnitude{0.85f};
+    bool        ambushStaggerBypassImmunity{true};
+
+    // [ShadowMark]
+    bool  enableTurnSlowMark{true};
+    bool  markOnlyFromBehind{true};
+    float markDuration{5.0f};
+    float markTurnSpeedMult{0.20f};
+    float markMaxTurnDegPerSec{35.0f};
+    bool  enableMarkVisual{true};
 
     // [Triggers]
     std::uint32_t hotkeyScanCode{45};  // 0x2D = 'X'

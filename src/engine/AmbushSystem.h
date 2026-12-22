@@ -22,7 +22,8 @@ namespace SITD::Engine
     std::function<bool()>                                 isSuppressingMidDashHit;
     std::function<bool()>                                 tryConsumeAmbushHit;
     std::function<void(SITDAPI::AmbushContext&)>          invokeCallbacks;
-    std::function<void(RE::PlayerCharacter*, RE::Actor*)> onAmbushImpact;
+    std::function<bool(const RE::Actor*)>                         isBehindDashTarget;
+    std::function<void(RE::PlayerCharacter*, RE::Actor*, bool)>   onAmbushImpact;
   };
 
   class AmbushSystem

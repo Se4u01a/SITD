@@ -506,6 +506,11 @@ namespace SITD::Domain
     return hadCooldown;
   }
 
+  void OpenStealthController::SetMarkedEnemies(std::span<const TurnSlowMarkVisual> marks)
+  {
+    renderFrame_.markedEnemies.assign(marks.begin(), marks.end());
+  }
+
   bool OpenStealthController::IsEnemyHighAlert(std::uint32_t actorFormId) const noexcept
   {
     return GetEnemyHighAlertRemaining(actorFormId) > 0.0f;

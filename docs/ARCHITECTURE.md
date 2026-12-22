@@ -1,6 +1,6 @@
 # Архитектура системы — ShadowsInTheDarkness (`SITD`)
 
-> **Статус документа:** `Этап 5.1` + внутренний VFX-плагин `ShadowsInTheDarkness.esl` + модульная декомпозиция `src/engine/` (`StealthForms`, `HavokRayQueries`, `StealthAudio`, `BlinkVfx`) и исправления безопасности/надёжности по итогам ревью (`C-1..C-3`, `H-1..H-4`, `M-1..M-6`, стабильность `pa_1HMKillMoveBackStab`).
+> **Статус документа:** `Этап 5.3` — добавлены надёжный отложенный стаггер со спины (`staggerDirection = 0.5`) и метка замедления разворота `Shadow Mark` (`BackstabDebuff` + `BackstabDebuffController` с lock-free хуком `Character::ModifyMovementData` слот `0x11A` и 3D-сигилом таймера), поверх `Этапа 5.2` (внутренний VFX-плагин `ShadowsInTheDarkness.esl`, декомпозиция `src/engine/` и исправления ревью).
 
 ---
 
@@ -31,9 +31,10 @@
 | - OpenStealthController  [OK] |--commands-->|   (Alpha, DA02ArmorShadow, Speed)   |
 |   (Shroud, cones, HighAlert,  |             | - EnemySensor + LOS            [OK] |
 |    AmbushWindow, ShadowDash)  |             | - DetectionReveal              [OK] |
-|                               |             | - FrameHook + GameEvents       [OK] |
+| - BackstabDebuff         [OK] |             | - FrameHook + GameEvents       [OK] |
 |                               |             | - StealthForms + HavokRay      [OK] |
 |                               |             | - StealthAudio + BlinkVfx      [OK] |
+|                               |             | - BackstabDebuffController     [OK] |
 |                               |             | - AmbushSystem + ShadowDash    [OK] |
 | - OpenStealthRenderData  [OK] |---frame---->| - IOpenStealthRenderer         [OK] |
 |                               |             |   -> D3D11DecalPass (Z-buf)    [OK] |
@@ -67,6 +68,9 @@
 6. **`HitData::Populate` / `AmbushSystem` (`Skyrim SE 1.5.97`, `[OK]`):**
    - Trampoline `write_call<5>` в `REL::ID(42832) + 0x372` (`HitData::Populate` → `CalculateCriticalAndSneakAttack`, `0x1407442F0`), вызываемый как ванильным ближним боем, так и `Precision.dll`.
    - Для стоячего `Ambush`: временный RAII-флаг `actorState1.sneaking = 1`, базовый множитель оружия через `REL::Offset(0x235200)` (с GMST fallback), вызов `RE::BGSEntryPoint::HandleEntryPoint(kModSneakAttackMult, player, weapon, target, &hitData->bonusHealthDamageMult)`, умножение `hitData->totalDamage` и установка `Flag::kSneakAttack` только при `mult > 1.0f` (полная совместимость с перками и иммунитетами `Requiem`), плюс `SITDAPI::AmbushCallback`, `SKSE::ModCallbackEvent("SITD_AmbushHit")` и отложенный каст `AmbushSpell`.
+7. **`BackstabDebuffController` (`Skyrim SE 1.5.97`, `[OK]`):**
+   - **Надёжный отложенный стаггер:** опрашивает `bIsSynced`, `bInKillMove`, `bSynchronizedState` и `victim->IsInKillMove()` после выхода из парного бэкстаба (`StopCurrentIdle(..., true)` + `IdleStopInstant`) или завершения `hitstop`, затем вызывает нативный `Actor::Stagger` (`REL::ID(36700)`); при `AmbushStaggerBypassImmunity=1` делает fallback через `staggerDirection=0.5`, `staggerMagnitude`, `NotifyAnimationGraph("staggerStart")` (уважает иммунитет боссов `UltimateCombat.dll`), выставляет `actorState2.staggered = 1` и `middleHigh->unk2DC = 3.0f`.
+   - **Замедление разворота NPC (`Shadow Mark`):** lock-free vtable-хук `VTABLE_Character[0]` (`REL::ID(261397)`) слот `0x11A` (`Character::ModifyMovementData`, `REL::ID(36965)`, не затрагивает `PlayerCharacter` и не конфликтует с `TrueDirectionalMovement`), перехватывает и AI `MovementControllerNPC`, и `AMR` root-motion поворот, масштабируя `a_deltaAngle.z` (`MarkTurnSpeedMult`), клампя по `MarkMaxTurnDegPerSec` и синхронизируя `middleHigh->rotationSpeed.z` (`TurnDelta`). До `8` целей в фиксированных атомиках (`g_atomicMarks`), переживает выход из `Shroud`.
 
 ---
 

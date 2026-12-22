@@ -255,12 +255,14 @@ namespace SITD::Engine
     next.shadowFade        = shadowFade_;
     next.timeSeconds       = elapsedTime_;
     next.ambushMarker      = frame.ambushMarker;
+    next.markedEnemies     = frame.markedEnemies;
     next.config            = config;
 
-    if (config.enableRenderer && (frame.isActive || shadowFade_ > 0.002f) && player) {
+    const bool   hasVisibleMarks = config.enableMarkVisual && !frame.markedEnemies.empty();
+    Domain::Vec3 camPos{};
+    if (config.enableRenderer && (frame.isActive || shadowFade_ > 0.002f || hasVisibleMarks) && player) {
       elapsedTime_ += safeDt;
 
-      Domain::Vec3 camPos{};
       if (auto* cam = RE::Main::WorldRootCamera()) {
         std::memcpy(next.camera.worldToCam, cam->GetRuntimeData().worldToCam, sizeof(next.camera.worldToCam));
         next.camera.port      = cam->GetRuntimeData2().port;
@@ -268,7 +270,9 @@ namespace SITD::Engine
         next.camera.valid     = true;
         camPos                = Domain::Vec3{cam->world.translate.x, cam->world.translate.y, cam->world.translate.z};
       }
+    }
 
+    if (config.enableRenderer && (frame.isActive || shadowFade_ > 0.002f) && player) {
       const bool wantD3D11 = (config.rendererMode != "imgui") && d3d11Pass_.IsReady() && next.camera.valid;
       if (wantD3D11) {
         if (D3D11DecalPass::BuildCameraRelativeInvViewProj(
@@ -646,6 +650,77 @@ namespace SITD::Engine
           api.addLine(fg, {pt.x, pt.y - tick}, {pt.x, pt.y - outer - 2.0f}, ringCol, 1.6f);
           api.addLine(fg, {pt.x, pt.y + outer + 2.0f}, {pt.x, pt.y + tick}, ringCol, 1.6f);
         }
+      }
+    }
+
+    // 2b. World-space Shadow Turn-Slow Mark sigils with radial countdown arcs (persists after Shroud ends).
+    if (snap.config.enableMarkVisual && !snap.markedEnemies.empty() && snap.camera.valid) {
+      const auto& m    = snap.camera.worldToCam;
+      const auto& port = snap.camera.port;
+      const float minW = snap.camera.nearPlane;
+
+      constexpr int   kArcSegs  = 24;
+      constexpr float kArcRadius = 17.5f;
+      constexpr float kStartAng  = -std::numbers::pi_v<float> * 0.5f;
+
+      for (const auto& mark : snap.markedEnemies) {
+        if (mark.remainingSeconds <= 0.0f || mark.maxDuration <= 1e-3f) {
+          continue;
+        }
+        if (ComputeClipW(m, mark.worldPos) <= minW) {
+          continue;
+        }
+        SMF::ImVec2 pt{};
+        if (!ProjectClippedPoint(m, port, vpPos, vpSize, mark.worldPos, pt)) {
+          continue;
+        }
+
+        const float frac = std::clamp(mark.remainingSeconds / mark.maxDuration, 0.0f, 1.0f);
+        const float fade = std::clamp(mark.remainingSeconds / 0.30f, 0.0f, 1.0f);
+        const float pulse = 1.0f + 0.06f * std::sin(snap.timeSeconds * 5.0f);
+
+        const SMF::ImU32 backRingCol = SMF::PackRGBA(0.06f, 0.03f, 0.10f, 0.62f * fade);
+        const SMF::ImU32 arcGlowCol  = SMF::PackRGBA(0.76f, 0.32f, 0.98f, 0.94f * fade);
+        const SMF::ImU32 coreCol     = SMF::PackRGBA(0.95f, 0.85f, 1.00f, 0.92f * fade);
+        const SMF::ImU32 rimCol      = SMF::PackRGBA(0.88f, 0.24f, 0.68f, 0.90f * fade);
+
+        // Full dark backing ring for readability against bright snow/torches.
+        std::array<SMF::ImVec2, kArcSegs + 1> fullRing{};
+        for (int s = 0; s <= kArcSegs; ++s) {
+          const float a = kStartAng + kTwoPi * (static_cast<float>(s) / static_cast<float>(kArcSegs));
+          fullRing[static_cast<std::size_t>(s)] = SMF::ImVec2{pt.x + std::cos(a) * kArcRadius, pt.y + std::sin(a) * kArcRadius};
+        }
+        api.addPolyline(fg, fullRing.data(), kArcSegs + 1, backRingCol, SMF::kDrawFlagsNone, 5.2f);
+
+        // Clockwise remaining-duration arc from 12 o'clock.
+        const int activeSegs = std::max(1, static_cast<int>(std::ceil(frac * static_cast<float>(kArcSegs))));
+        std::array<SMF::ImVec2, kArcSegs + 1> arcPts{};
+        for (int s = 0; s <= activeSegs; ++s) {
+          const float t = (static_cast<float>(s) / static_cast<float>(activeSegs)) * frac;
+          const float a = kStartAng + kTwoPi * t;
+          arcPts[static_cast<std::size_t>(s)] = SMF::ImVec2{pt.x + std::cos(a) * kArcRadius, pt.y + std::sin(a) * kArcRadius};
+        }
+        api.addPolyline(fg, arcPts.data(), activeSegs + 1, arcGlowCol, SMF::kDrawFlagsNone, 2.8f);
+
+        // Inner shadow-violet diamond + crisp center core.
+        const float outer = 7.5f * pulse;
+        const float inner = 3.2f * pulse;
+        const std::array<SMF::ImVec2, 5> outerDia{
+          SMF::ImVec2{pt.x, pt.y - outer},
+          SMF::ImVec2{pt.x + outer, pt.y},
+          SMF::ImVec2{pt.x, pt.y + outer},
+          SMF::ImVec2{pt.x - outer, pt.y},
+          SMF::ImVec2{pt.x, pt.y - outer},
+        };
+        const std::array<SMF::ImVec2, 4> innerDia{
+          SMF::ImVec2{pt.x, pt.y - inner},
+          SMF::ImVec2{pt.x + inner, pt.y},
+          SMF::ImVec2{pt.x, pt.y + inner},
+          SMF::ImVec2{pt.x - inner, pt.y},
+        };
+        api.addPolyline(fg, outerDia.data(), 5, rimCol, SMF::kDrawFlagsNone, 1.8f);
+        api.addTriangleFilled(fg, innerDia[0], innerDia[1], innerDia[2], coreCol);
+        api.addTriangleFilled(fg, innerDia[0], innerDia[2], innerDia[3], coreCol);
       }
     }
 

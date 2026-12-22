@@ -1,6 +1,8 @@
 #include "PCH.h"
 #include "engine/AmbushSystem.h"
 
+#include "domain/BackstabDebuff.h"
+
 #include <algorithm>
 #include <cctype>
 #include <charconv>
@@ -323,8 +325,24 @@ namespace SITD::Engine
         hitData->totalDamage = std::max(0.0f, (hitData->totalDamage + safeBonus) * safeMult * cfgMult);
       }
 
+      const bool dashBehind = g_hooks.isBehindDashTarget && g_hooks.isBehindDashTarget(target);
+      const auto targetPos  = target->GetPosition();
+      const auto playerPos  = player->GetPosition();
+      const bool isBackstab = Domain::ShouldApplyBackstabEffects(
+        /*isPairedBackstab=*/false,
+        dashBehind,
+        Domain::Vec3{targetPos.x, targetPos.y, targetPos.z},
+        target->GetAngleZ(),
+        Domain::Vec3{playerPos.x, playerPos.y, playerPos.z},
+        g_hooks.config->markOnlyFromBehind);
+
+      // Clear weak vanilla hit stagger when our reliable backstab stagger will take over on the next frame.
+      if (g_hooks.config->ambushBackstabStagger && isBackstab) {
+        hitData->stagger = 0.0f;
+      }
+
       if (g_hooks.onAmbushImpact) {
-        g_hooks.onAmbushImpact(player, target);
+        g_hooks.onAmbushImpact(player, target, isBackstab);
       }
 
       if (auto* modEvents = SKSE::GetModCallbackEventSource()) {

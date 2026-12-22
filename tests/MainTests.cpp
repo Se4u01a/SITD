@@ -1,5 +1,6 @@
 #define SITD_NO_WINDOWS_HELPER
 #include "ShadowsInTheDarknessAPI.h"
+#include "domain/BackstabDebuff.h"
 #include "domain/DetectionFormula.h"
 #include "domain/DetectionSnapshot.h"
 #include "domain/OpenStealthConfig.h"
@@ -7,6 +8,7 @@
 
 #include <cmath>
 #include <iostream>
+#include <limits>
 #include <numbers>
 #include <string_view>
 #include <vector>
@@ -1000,6 +1002,97 @@ LogLevel=nonsense
     EXPECT(NearlyEqual(ctrl.GetRemainingDuration(), 0.0f));
     EXPECT(ctrl.GetRenderFrame().isUnlimited);
   }
+
+  void TestBackstabDebuffAndMarkTracker()
+  {
+    using namespace SITD::Domain;
+
+    // 1. ComputeClampedTurnDeltaRad
+    const float kDeg2Rad = std::numbers::pi_v<float> / 180.0f;
+    // 10 rad/s frame delta * 0.20 = 2.0 rad/s * 0.1s = 0.20 rad; cap 35 deg/s * 0.1s = ~0.06109 rad
+    const float capRad = 35.0f * kDeg2Rad * 0.1f;
+    EXPECT(NearlyEqual(ComputeClampedTurnDeltaRad(1.0f, 0.1f, 0.20f, 35.0f), capRad, 1e-4f));
+    EXPECT(NearlyEqual(ComputeClampedTurnDeltaRad(-1.0f, 0.1f, 0.20f, 35.0f), -capRad, 1e-4f));
+    // Multiplier only (no hard cap)
+    EXPECT(NearlyEqual(ComputeClampedTurnDeltaRad(0.5f, 0.1f, 0.20f, 0.0f), 0.10f, 1e-4f));
+    // Zero dt disables deg/s cap safely
+    EXPECT(NearlyEqual(ComputeClampedTurnDeltaRad(0.5f, 0.0f, 0.20f, 35.0f), 0.10f, 1e-4f));
+    // NaN raw delta returns 0
+    EXPECT(NearlyEqual(ComputeClampedTurnDeltaRad(std::numeric_limits<float>::quiet_NaN(), 0.1f, 0.20f, 35.0f), 0.0f));
+
+    // 2. ComputeStaggerDirectionNormalized
+    EXPECT(NearlyEqual(ComputeStaggerDirectionNormalized({0, 0, 0}, 0.0f, {0, 100, 0}, true), 0.5f));
+    // Victim facing North (+Y, yaw=0), attacker North -> front -> 0.0
+    EXPECT(NearlyEqual(ComputeStaggerDirectionNormalized({0, 0, 0}, 0.0f, {0, 100, 0}, false), 0.0f, 1e-3f));
+    // Victim facing North (+Y, yaw=0), attacker South -> behind -> 0.5
+    EXPECT(NearlyEqual(ComputeStaggerDirectionNormalized({0, 0, 0}, 0.0f, {0, -100, 0}, false), 0.5f, 1e-3f));
+
+    // 3. ShouldApplyBackstabEffects
+    EXPECT(ShouldApplyBackstabEffects(true, false, {0, 0, 0}, 0.0f, {0, 100, 0}, true));
+    EXPECT(ShouldApplyBackstabEffects(false, true, {0, 0, 0}, 0.0f, {0, 100, 0}, true));
+    EXPECT(ShouldApplyBackstabEffects(false, false, {0, 0, 0}, 0.0f, {0, -100, 0}, true));
+    EXPECT(!ShouldApplyBackstabEffects(false, false, {0, 0, 0}, 0.0f, {0, 100, 0}, true));
+    EXPECT(ShouldApplyBackstabEffects(false, false, {0, 0, 0}, 0.0f, {0, 100, 0}, false));
+
+    // 4. TurnSlowMarkTracker: apply, refresh, decay, expiry, live tuning, remove, clear, capacity 8 eviction
+    TurnSlowMarkTracker tracker;
+    EXPECT(tracker.ApplyOrRefresh(101u, 5.0f, 0.20f, 35.0f));
+    EXPECT(tracker.IsMarked(101u));
+    // Single Tick clamps dt <= 1.0s (safeDt guard against lag spikes)
+    tracker.Tick(2.0f);
+    EXPECT(tracker.Find(101u) != nullptr);
+    EXPECT(NearlyEqual(tracker.Find(101u)->remainingSeconds, 4.0f));
+    tracker.Tick(1.0f);
+    EXPECT(NearlyEqual(tracker.Find(101u)->remainingSeconds, 3.0f));
+    // Refresh restores full duration
+    EXPECT(tracker.ApplyOrRefresh(101u, 6.0f, 0.25f, 40.0f));
+    EXPECT(NearlyEqual(tracker.Find(101u)->remainingSeconds, 6.0f));
+    EXPECT(NearlyEqual(tracker.Find(101u)->turnSpeedMult, 0.25f));
+    // Live tuning updates active mark without resetting remaining time
+    tracker.UpdateLiveTuning(0.15f, 25.0f);
+    EXPECT(NearlyEqual(tracker.Find(101u)->remainingSeconds, 6.0f));
+    EXPECT(NearlyEqual(tracker.Find(101u)->turnSpeedMult, 0.15f));
+    EXPECT(NearlyEqual(tracker.Find(101u)->maxTurnDegPerSec, 25.0f));
+    // Evict soonest-expiring when exceeding capacity kMaxActiveTurnSlowMarks (8)
+    for (std::uint32_t i = 2; i <= static_cast<std::uint32_t>(kMaxActiveTurnSlowMarks); ++i) {
+      EXPECT(tracker.ApplyOrRefresh(100u + i, 10.0f + static_cast<float>(i), 0.20f, 35.0f));
+    }
+    EXPECT(tracker.GetActiveMarks().size() == kMaxActiveTurnSlowMarks);
+    EXPECT(tracker.ApplyOrRefresh(999u, 5.0f, 0.20f, 35.0f));
+    EXPECT(tracker.GetActiveMarks().size() == kMaxActiveTurnSlowMarks);
+    EXPECT(!tracker.IsMarked(101u));  // 6.0s was smallest remaining, so 101 was evicted
+    EXPECT(tracker.IsMarked(999u));
+    // Remove & expiry & clear
+    tracker.Remove(999u);
+    EXPECT(!tracker.IsMarked(999u));
+    tracker.Tick(1.0f);
+    EXPECT(tracker.GetActiveMarks().size() == kMaxActiveTurnSlowMarks - 1u);
+    tracker.Clear();
+    EXPECT(tracker.GetActiveMarks().empty());
+
+    // 5. INI parsing & sanitization for all 9 new keys
+    const auto parsed = ParseIniConfig(
+      "[Ambush]\n"
+      "AmbushBackstabStagger=0\n"
+      "AmbushStaggerMagnitude=2.5\n"
+      "AmbushStaggerBypassImmunity=0\n"
+      "[ShadowMark]\n"
+      "EnableTurnSlowMark=1\n"
+      "MarkOnlyFromBehind=0\n"
+      "MarkDuration=99.0\n"
+      "MarkTurnSpeedMult=0.01\n"
+      "MarkMaxTurnDegPerSec=999.0\n"
+      "EnableMarkVisual=0\n");
+    EXPECT(!parsed.ambushBackstabStagger);
+    EXPECT(NearlyEqual(parsed.ambushStaggerMagnitude, 1.00f));
+    EXPECT(!parsed.ambushStaggerBypassImmunity);
+    EXPECT(parsed.enableTurnSlowMark);
+    EXPECT(!parsed.markOnlyFromBehind);
+    EXPECT(NearlyEqual(parsed.markDuration, 30.0f));
+    EXPECT(NearlyEqual(parsed.markTurnSpeedMult, 0.05f));
+    EXPECT(NearlyEqual(parsed.markMaxTurnDegPerSec, 360.0f));
+    EXPECT(!parsed.enableMarkVisual);
+  }
 }  // namespace
 
 int main()
@@ -1016,6 +1109,7 @@ int main()
   TestLifecycleReset();
   TestDetectionSnapshotSeqlock();
   TestCrosshairQueryDistanceAndLiveDurationUpdate();
+  TestBackstabDebuffAndMarkTracker();
 
   std::cout << "ShadowsInTheDarkness.Tests: " << g_passed << " assertions passed, " << g_failed << " failed\n";
   return g_failed == 0 ? 0 : 1;

@@ -176,6 +176,9 @@ namespace SITD::Domain
     [[nodiscard]] float       GetEnemyHighAlertRemaining(std::uint32_t actorFormId) const noexcept;
     [[nodiscard]] float       GetEnemyConeProgress(std::uint32_t actorFormId) const noexcept;
 
+    // Updates world-space Shadow Turn-Slow Mark visuals (persists even after Shroud ends).
+    void SetMarkedEnemies(std::span<const TurnSlowMarkVisual> marks);
+
     [[nodiscard]] const OpenStealthRenderFrame& GetRenderFrame() const noexcept { return renderFrame_; }
 
   private:

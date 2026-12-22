@@ -10,6 +10,7 @@
 
 namespace SITD::Engine
 {
+  class BackstabDebuffController;
   class PhantomVisualAdapter;
   class StealthAudio;
 
@@ -34,13 +35,16 @@ namespace SITD::Engine
       const Domain::Command&           cmd,
       const Domain::OpenStealthConfig& config,
       PhantomVisualAdapter*            phantom,
-      StealthAudio*                    audio);
+      StealthAudio*                    audio,
+      BackstabDebuffController*        debuffs);
 
     void OnAmbushImpact(
       RE::PlayerCharacter*             player,
       RE::Actor*                       target,
       const Domain::OpenStealthConfig& config,
-      StealthAudio*                    audio);
+      StealthAudio*                    audio,
+      BackstabDebuffController*        debuffs,
+      bool                             isBackstab);
 
     void Tick(
       RE::PlayerCharacter*             player,
@@ -48,6 +52,7 @@ namespace SITD::Engine
       const Domain::OpenStealthConfig& config,
       PhantomVisualAdapter*            phantom,
       StealthAudio*                    audio,
+      BackstabDebuffController*        debuffs,
       bool                             isAmbushWindowOpen);
 
     void RestoreWeaponSpeed(RE::PlayerCharacter* player) noexcept;
@@ -57,6 +62,11 @@ namespace SITD::Engine
     [[nodiscard]] bool IsInPreStrikeTransit() const noexcept { return blinkDelayActive_ || active_ || pendingArrivalStrike_; }
     [[nodiscard]] bool IsBusyWithAmbush() const noexcept { return IsInPreStrikeTransit() || pairedActive_; }
     [[nodiscard]] bool IsPairedOrPendingStrike() const noexcept { return pairedActive_ || pendingArrivalStrike_; }
+    [[nodiscard]] bool IsHitstopActive() const noexcept { return hitstopActive_; }
+    [[nodiscard]] bool IsBehindDashTarget(const RE::Actor* target) const noexcept
+    {
+      return target && target->GetFormID() == targetFormId_ && (pairedActive_ || lastDashWasBehind_);
+    }
     [[nodiscard]] bool IsSuppressingMidDashHit() const noexcept
     {
       return IsInPreStrikeTransit() && suppressMidDashHit_;
@@ -73,18 +83,24 @@ namespace SITD::Engine
       RE::Actor*                       target,
       const RE::NiPoint3&              arrivalPos,
       const Domain::OpenStealthConfig& config,
-      StealthAudio*                    audio);
+      StealthAudio*                    audio,
+      BackstabDebuffController*        debuffs);
     bool TryStartPairedBackstab(
       RE::PlayerCharacter*             player,
       RE::Actor*                       target,
       const Domain::OpenStealthConfig& config,
-      StealthAudio*                    audio);
+      StealthAudio*                    audio,
+      BackstabDebuffController*        debuffs);
     void StartFallbackMeleeStrike(
       RE::PlayerCharacter*             player,
       RE::Actor*                       target,
       const Domain::OpenStealthConfig& config,
       StealthAudio*                    audio);
-    void ResolvePairedBackstabStab(std::uint64_t generation, RE::ActorHandle victimHandle, StealthAudio* audio);
+    void ResolvePairedBackstabStab(
+      std::uint64_t             generation,
+      RE::ActorHandle           victimHandle,
+      StealthAudio*             audio,
+      BackstabDebuffController* debuffs);
 
     void SetCollisions(RE::PlayerCharacter* player, bool off) noexcept;
     void SetFade(RE::PlayerCharacter* player, float fade) noexcept;
@@ -103,6 +119,7 @@ namespace SITD::Engine
     float         blinkDelayDuration_{0.22f};
     bool          suppressMidDashHit_{false};
     bool          pendingArrivalStrike_{false};
+    bool          lastDashWasBehind_{false};
     std::uint32_t targetFormId_{0};
     RE::NiPoint3  startPos_{};
     RE::NiPoint3  prevPos_{};

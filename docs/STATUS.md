@@ -1,7 +1,7 @@
 # Status — ShadowsInTheDarkness (`SITD`)
 
 ## Быстрое восстановление контекста (Handover)
-- **Текущая веха:** `Этап 5.2` (`DONE`) — **внутренний 3-записный light-плагин `ShadowsInTheDarkness.esl` для Flash Apparation VFX `Shadow Blink` (`ARTO 0x800`, `IMAD 0x801/0x802` + `ApparitionArtSummonFXB.nif`, без зависимости от `Wizarding Traversal Magic`, с ванильным fallback на тёмную дымку) + вшитые WAV-звуки `ShadowBlinkIn/Out.wav` + модульная декомпозиция `src/engine/` (`StealthForms`, `HavokRayQueries`, `StealthAudio`, `BlinkVfx`) + исправления ревью (`C-1..C-3`, `H-1..H-4`, `M-1..M-6`) и надёжности парного бэкстаба `pa_1HMKillMoveBackStab`**.
+- **Текущая веха:** `Этап 5.3` (`DONE`) — **надёжный отложенный стаггер со спины (`AmbushBackstabStagger`, `staggerDirection = 0.5`) + метка замедления разворота `Shadow Mark` (`[ShadowMark]`, lock-free хук `Character::ModifyMovementData` слот `0x11A`, 3D-сигил с радиальным таймером, переживающий выход из `Shroud`)**. Поверх `Этапа 5.2` (внутренний `ShadowsInTheDarkness.esl` + модульная декомпозиция `src/engine/` + исправления ревью).
 - **Автономность:** `ShadowsInTheDarkness.dll` полностью независим от `SOF9.dll` / `SOF9.esp` и от `WizardingTraversal.esl` (использует собственный минимальный `ShadowsInTheDarkness.esl`, 0 слотов ESP, мастер только `Skyrim.esm`).
 - **Единая команда проверки:** `.\tools\Dev.ps1 check`
 - **Блокеры:** нет.
@@ -13,11 +13,11 @@
   - Добавлен Papyrus API: `scripts/Source/ShadowsInTheDarkness.psc` + скомпилирован `scripts/ShadowsInTheDarkness.pex` (`StartOpenStealth`, `StopOpenStealth`, `ToggleOpenStealth`, `IsOpenStealthActive`, `GetRemainingDuration`, `GetRemainingCooldown`, `GetMaxThreatProgress`, `IsAmbushWindowOpen`), зарегистрирован через `SKSE::GetPapyrusInterface()->Register(...)` в `src/Plugin.cpp`.
   - Добавлен 5-й инвариант `papyrus_sync` в `tools/VerifyInvariants.py`, команда `.\tools\Dev.ps1 papyrus` и деплой/упаковка `Scripts/ShadowsInTheDarkness.pex` + `Scripts/Source/ShadowsInTheDarkness.psc`.
 - **Фактически запущенные автоматические проверки:**
-  - `.\tools\Dev.ps1 check` — **5/5 инвариантов пройдено**, сборка всех 3 таргетов под `/W4 /WX` (0 ошибок, 0 предупреждений), `ShadowsInTheDarkness.Tests` (**448 assertions passed, 0 failed**).
+  - `.\tools\Dev.ps1 check` — **5/5 инвариантов пройдено**, сборка всех 3 таргетов под `/W4 /WX` (0 ошибок, 0 предупреждений), `ShadowsInTheDarkness.Tests` (**496 assertions passed, 0 failed**).
 
 ## Подтверждено в реальной / ручной проверке (Skyrim SE `1.5.97`, MO2 `SBORKA`)
 - Прогоны #1–#5 (Этапы 3.1–4.1 + визуал): подтверждены работа хуков, D3D11 постпроцесса, десатурации, мультипликативного освещения земли, тени-фантома, проверки меча и `Shadow Dash`.
-- Прогон #6 (усиленная виньетка + Этап 5.1) и текущая сборка Этапа 5.2: задеплоено в MO2 (`DLL + PDB + INI + Scripts + ShadowsInTheDarkness.esl + Meshes/ShadowsInTheDarkness/ApparitionArtSummonFXB.nif + Sound/fx/ShadowsInTheDarkness/*.wav`), `*ShadowsInTheDarkness.esl` включён в `SBORKA`, `Wizarding Traversal Magic` отключён; готово к ручной проверке VFX блинка, парного бэкстаба и матрицы `OS-01..OS-09` (`Этап 6.1`).
+- Прогон #6 (усиленная виньетка + Этап 5.1) и Этапы 5.2–5.3: пользователь подтвердил работу внутреннего `ShadowsInTheDarkness.esl` VFX и бэкстабов; сборка Этапа 5.3 (`DLL + PDB + INI`) задеплоена в MO2 (`SBORKA`, `*ShadowsInTheDarkness.esl` включён, `Wizarding Traversal Magic` отключён) и готова к проверке стаггера со спины, метки замедления разворота (`Shadow Mark`) с раскруткой с 2 рук и матрицы `OS-01..OS-09` (`Этап 6.1`).
 
 ## Следующие шаги
 1. Проверить в игре усиленную радиальную виньетку по краям экрана и пройти матрицу `OS-01..OS-09` (`Этап 6.1`).

@@ -75,6 +75,11 @@ namespace SITD::Engine
         changed |= api.sliderFloat("Ambush Extra Damage Mult", &g_uiConfig.ambushDamageMult, 0.25f, 5.0f, "%.2fx", 0);
         changed |= api.sliderFloat("Ambush Hitstop (s)", &g_uiConfig.ambushHitstop, 0.0f, 0.25f, "%.3f", 0);
         changed |= api.checkbox("Ambush Slash VFX (ssex)", &g_uiConfig.ambushSlashVfx);
+        changed |= api.checkbox("Backstab Stagger", &g_uiConfig.ambushBackstabStagger);
+        if (g_uiConfig.ambushBackstabStagger) {
+          changed |= api.sliderFloat("Stagger Strength", &g_uiConfig.ambushStaggerMagnitude, 0.10f, 1.00f, "%.2f", 0);
+          changed |= api.checkbox("Bypass Stagger Immunity Perks", &g_uiConfig.ambushStaggerBypassImmunity);
+        }
 
         api.separator();
         changed |= api.checkbox("Enable Shadow Blink / Rush", &g_uiConfig.enableShadowDash);
@@ -112,6 +117,17 @@ namespace SITD::Engine
           if (g_uiConfig.ambushBackstabAnim) {
             changed |= api.sliderFloat("Fallback Anim Speed", &g_uiConfig.ambushAnimSpeed, 0.5f, 3.5f, "%.2fx", 0);
           }
+        }
+      }
+
+      if (api.collapsingHeader("Shadow Mark (Turn-Slow Debuff)", SMF::kTreeNodeDefaultOpen)) {
+        changed |= api.checkbox("Enable Turn-Slow Mark", &g_uiConfig.enableTurnSlowMark);
+        if (g_uiConfig.enableTurnSlowMark) {
+          changed |= api.checkbox("Only On Backstab (From Behind)", &g_uiConfig.markOnlyFromBehind);
+          changed |= api.sliderFloat("Mark Duration (s)", &g_uiConfig.markDuration, 0.5f, 30.0f, "%.1f", 0);
+          changed |= api.sliderFloat("Turn Speed Mult", &g_uiConfig.markTurnSpeedMult, 0.05f, 1.00f, "%.2fx", 0);
+          changed |= api.sliderFloat("Max Turn Speed (deg/s)", &g_uiConfig.markMaxTurnDegPerSec, 0.0f, 180.0f, "%.0f", 0);
+          changed |= api.checkbox("Show 3D Mark & Timer Ring", &g_uiConfig.enableMarkVisual);
         }
       }
 

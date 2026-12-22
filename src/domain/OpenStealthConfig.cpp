@@ -154,8 +154,13 @@ namespace SITD::Domain
     if (Trim(config.ambushAnimEvent).empty()) {
       config.ambushAnimEvent = "attackStart";
     }
-    config.ambushDamageMult = ClampFinite(config.ambushDamageMult, 0.25f, 10.0f, 1.0f);
-    config.ambushHitstop    = ClampFinite(config.ambushHitstop, 0.0f, 0.25f, 0.06f);
+    config.ambushDamageMult       = ClampFinite(config.ambushDamageMult, 0.25f, 10.0f, 1.0f);
+    config.ambushHitstop          = ClampFinite(config.ambushHitstop, 0.0f, 0.25f, 0.06f);
+    config.ambushStaggerMagnitude = ClampFinite(config.ambushStaggerMagnitude, 0.10f, 1.00f, 0.85f);
+
+    config.markDuration         = ClampFinite(config.markDuration, 0.5f, 30.0f, 5.0f);
+    config.markTurnSpeedMult    = ClampFinite(config.markTurnSpeedMult, 0.05f, 1.00f, 0.20f);
+    config.markMaxTurnDegPerSec = ClampFinite(config.markMaxTurnDegPerSec, 0.0f, 360.0f, 35.0f);
 
     const auto rmode = ToLower(config.rendererMode);
     if (rmode == "auto" || rmode == "d3d11" || rmode == "imgui") {
@@ -301,6 +306,16 @@ namespace SITD::Domain
         else if (key == "ambushslashvfx") cfg.ambushSlashVfx = ParseBool(val, cfg.ambushSlashVfx);
         else if (key == "shadowdashbehindtarget") cfg.shadowDashBehindTarget = ParseBool(val, cfg.shadowDashBehindTarget);
         else if (key == "ambushspell") cfg.ambushSpell = std::string(val);
+        else if (key == "ambushbackstabstagger") cfg.ambushBackstabStagger = ParseBool(val, cfg.ambushBackstabStagger);
+        else if (key == "ambushstaggermagnitude") cfg.ambushStaggerMagnitude = ParseFloat(val, cfg.ambushStaggerMagnitude);
+        else if (key == "ambushstaggerbypassimmunity") cfg.ambushStaggerBypassImmunity = ParseBool(val, cfg.ambushStaggerBypassImmunity);
+      } else if (section == "shadowmark") {
+        if (key == "enableturnslowmark") cfg.enableTurnSlowMark = ParseBool(val, cfg.enableTurnSlowMark);
+        else if (key == "markonlyfrombehind") cfg.markOnlyFromBehind = ParseBool(val, cfg.markOnlyFromBehind);
+        else if (key == "markduration") cfg.markDuration = ParseFloat(val, cfg.markDuration);
+        else if (key == "markturnspeedmult") cfg.markTurnSpeedMult = ParseFloat(val, cfg.markTurnSpeedMult);
+        else if (key == "markmaxturndegpersec") cfg.markMaxTurnDegPerSec = ParseFloat(val, cfg.markMaxTurnDegPerSec);
+        else if (key == "enablemarkvisual") cfg.enableMarkVisual = ParseBool(val, cfg.enableMarkVisual);
       } else if (section == "triggers") {
         if (key == "hotkeyscancode") cfg.hotkeyScanCode = ParseUInt(val, cfg.hotkeyScanCode);
       } else if (section == "visual") {
