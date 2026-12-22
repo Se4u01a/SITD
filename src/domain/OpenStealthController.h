@@ -31,8 +31,7 @@ namespace SITD::Domain
     Activate        = 8,
     DamageTaken     = 9,
     LifecycleReset  = 10,
-    NonDaggerEquip  = 11,
-    ExposedToLight  = 12
+    NonDaggerEquip  = 11
   };
 
   enum class WeaponKind : std::uint8_t
@@ -119,28 +118,18 @@ namespace SITD::Domain
     bool          isValidTarget{false};
   };
 
-  struct LightZoneSample
-  {
-    Vec3  position{};
-    float radius{0.0f};
-    float intensity{0.0f};
-    bool  hasLOS{true};
-  };
-
   struct FrameInput
   {
-    float                           deltaSeconds{0.0f};
-    Vec3                            playerPosition{};
-    float                           playerYawRad{0.0f};
-    float                           playerSneak{15.0f};
-    bool                            isPlayerSprinting{false};
-    bool                            isHotkeyHeldForDash{false};
-    bool                            hasValidAmbushWeapon{true};
-    bool                            isPlayerHoldingTorch{false};
-    bool                            hasCrosshairTarget{false};
-    CrosshairTargetSample           crosshairTarget{};
-    std::span<const EnemySample>    enemies{};
-    std::span<const LightZoneSample> lightZones{};
+    float                        deltaSeconds{0.0f};
+    Vec3                         playerPosition{};
+    float                        playerYawRad{0.0f};
+    float                        playerSneak{15.0f};
+    bool                         isPlayerSprinting{false};
+    bool                         isHotkeyHeldForDash{false};
+    bool                         hasValidAmbushWeapon{true};
+    bool                         hasCrosshairTarget{false};
+    CrosshairTargetSample        crosshairTarget{};
+    std::span<const EnemySample> enemies{};
   };
 
   struct AttackIntent
@@ -227,7 +216,6 @@ namespace SITD::Domain
     float         maxThreatProgress_{0.0f};
     float         dashHoldElapsed_{0.0f};
     std::uint32_t dashHoldTargetId_{0u};
-    float         lightExposureTimer_{0.0f};
     bool          ambushAvailable_{false};
     float         ambushWindowRemaining_{0.0f};
     BreakReason   lastBreakReason_{BreakReason::None};

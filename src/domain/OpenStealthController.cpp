@@ -73,7 +73,6 @@ namespace SITD::Domain
     maxThreatProgress_             = 0.0f;
     dashHoldElapsed_               = 0.0f;
     dashHoldTargetId_              = 0u;
-    lightExposureTimer_            = 0.0f;
     lastBreakReason_               = BreakReason::None;
 
     if (request.useDefaultDuration) {
@@ -156,7 +155,6 @@ namespace SITD::Domain
     maxThreatProgress_             = 0.0f;
     dashHoldElapsed_               = 0.0f;
     dashHoldTargetId_              = 0u;
-    lightExposureTimer_            = 0.0f;
     ambushAvailable_               = false;
     ambushWindowRemaining_         = 0.0f;
     lastBreakReason_               = BreakReason::LifecycleReset;
@@ -201,14 +199,11 @@ namespace SITD::Domain
         track.coneProgress = 0.0f;
       }
       PruneInactiveTracks();
-      maxThreatProgress_                = 0.0f;
-      dashHoldElapsed_                  = 0.0f;
-      dashHoldTargetId_                 = 0u;
-      lightExposureTimer_               = 0.0f;
-      renderFrame_.ambushMarker         = {};
-      renderFrame_.lightExposureProgress = 0.0f;
+      maxThreatProgress_        = 0.0f;
+      dashHoldElapsed_          = 0.0f;
+      dashHoldTargetId_         = 0u;
+      renderFrame_.ambushMarker = {};
       renderFrame_.enemies.clear();
-      renderFrame_.lightZones.clear();
       SyncRenderFrameMetadata(input.playerPosition, input.playerYawRad);
       return;
     }
@@ -369,50 +364,6 @@ namespace SITD::Domain
           .chargeProgress = 0.0f,
         };
       }
-    }
-
-    // 6c. Bright light zones: populate render list and dispel Shroud of Shadow after LightDispelDelay.
-    renderFrame_.lightZones.clear();
-    renderFrame_.lightZones.reserve(input.lightZones.size());
-    bool anyLightInside = false;
-    for (const auto& light : input.lightZones) {
-      const bool inside =
-        light.hasLOS && light.radius > 0.0f && Distance3D(input.playerPosition, light.position) <= light.radius;
-      if (inside) {
-        anyLightInside = true;
-      }
-      renderFrame_.lightZones.push_back(LightZoneRenderData{
-        .position     = light.position,
-        .radius       = light.radius,
-        .intensity    = light.intensity,
-        .hasLOS       = light.hasLOS,
-        .playerInside = inside,
-      });
-    }
-
-    if (config_.breakOnLightZones) {
-      const bool exposedNow = input.isPlayerHoldingTorch || anyLightInside;
-      if (exposedNow) {
-        if (input.isPlayerHoldingTorch || config_.lightDispelDelay <= 1e-4f) {
-          lightExposureTimer_ = config_.lightDispelDelay;
-        } else {
-          lightExposureTimer_ += dt;
-        }
-        renderFrame_.lightExposureProgress =
-          (config_.lightDispelDelay > 1e-4f) ? std::clamp(lightExposureTimer_ / config_.lightDispelDelay, 0.0f, 1.0f) : 1.0f;
-        if (lightExposureTimer_ >= config_.lightDispelDelay) {
-          StopInternal(BreakReason::ExposedToLight, /*clearAmbush=*/true, /*triggerCooldown=*/true, outCommands);
-          SyncRenderFrameMetadata(input.playerPosition, input.playerYawRad);
-          return;
-        }
-      } else {
-        lightExposureTimer_ = std::max(0.0f, lightExposureTimer_ - dt * 2.0f);
-        renderFrame_.lightExposureProgress =
-          (config_.lightDispelDelay > 1e-4f) ? std::clamp(lightExposureTimer_ / config_.lightDispelDelay, 0.0f, 1.0f) : 0.0f;
-      }
-    } else {
-      lightExposureTimer_                = 0.0f;
-      renderFrame_.lightExposureProgress = 0.0f;
     }
 
     // 7. Handle full cone detection.
@@ -657,7 +608,6 @@ namespace SITD::Domain
     maxThreatProgress_           = 0.0f;
     dashHoldElapsed_             = 0.0f;
     dashHoldTargetId_            = 0u;
-    lightExposureTimer_          = 0.0f;
     lastBreakReason_             = reason;
 
     if (clearAmbush) {
@@ -673,10 +623,8 @@ namespace SITD::Domain
     for (auto& [id, track] : tracks_) {
       track.coneProgress = 0.0f;
     }
-    renderFrame_.ambushMarker         = {};
-    renderFrame_.lightExposureProgress = 0.0f;
+    renderFrame_.ambushMarker = {};
     renderFrame_.enemies.clear();
-    renderFrame_.lightZones.clear();
 
     Command cmd{};
     cmd.type        = CommandType::DisableStealth;

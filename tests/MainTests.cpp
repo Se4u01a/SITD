@@ -74,17 +74,6 @@ namespace
     EXPECT(NearlyEqual(defaults.combatRadiusMult, 1.5f));
     EXPECT(NearlyEqual(defaults.verticalUpRatio, 0.35f));
     EXPECT(NearlyEqual(defaults.verticalDownRatio, 0.35f));
-    EXPECT(defaults.breakOnLightZones);
-    EXPECT(defaults.highlightLightZones);
-    EXPECT(NearlyEqual(defaults.lightMinSourceRadius, 120.0f));
-    EXPECT(NearlyEqual(defaults.lightMaxSourceRadius, 900.0f));
-    EXPECT(NearlyEqual(defaults.lightMinIntensity, 0.65f));
-    EXPECT(NearlyEqual(defaults.lightZoneRadiusScale, 0.55f));
-    EXPECT(NearlyEqual(defaults.lightDispelDelay, 0.20f));
-    EXPECT(NearlyEqual(defaults.lightZoneColorRGBA[0], 1.0f));
-    EXPECT(NearlyEqual(defaults.lightZoneColorRGBA[1], 0.78f));
-    EXPECT(NearlyEqual(defaults.lightZoneColorRGBA[2], 0.32f));
-    EXPECT(NearlyEqual(defaults.lightZoneColorRGBA[3], 0.55f));
     EXPECT(NearlyEqual(defaults.peripheralSpeedMult, 0.45f));
     EXPECT(NearlyEqual(defaults.backSpeedMult, 0.50f));
     EXPECT(NearlyEqual(defaults.maxProximityMult, 1.60f));
@@ -173,16 +162,6 @@ CloseActivationRatio=0.9
 VerticalUpRatio=0.42
 VerticalDownRatio=0.28
 ScanRadius=3000.0
-
-[LightZones]
-BreakOnLightZones=0
-HighlightLightZones=0
-LightMinSourceRadius=160.0
-LightMaxSourceRadius=780.0
-LightMinIntensity=0.95
-LightZoneRadiusScale=0.62
-LightDispelDelay=0.35
-LightZoneColorRGBA=0.9,0.7,0.2,0.45
 
 [AlertCone]
 ConeHalfAngleDeg=25.0
@@ -303,18 +282,6 @@ LogLevel=debug
     EXPECT(NearlyEqual(cfg.verticalDownRatio, 0.28f));
     EXPECT(NearlyEqual(cfg.scanRadius, 3000.0f));
 
-    EXPECT(!cfg.breakOnLightZones);
-    EXPECT(!cfg.highlightLightZones);
-    EXPECT(NearlyEqual(cfg.lightMinSourceRadius, 160.0f));
-    EXPECT(NearlyEqual(cfg.lightMaxSourceRadius, 780.0f));
-    EXPECT(NearlyEqual(cfg.lightMinIntensity, 0.95f));
-    EXPECT(NearlyEqual(cfg.lightZoneRadiusScale, 0.62f));
-    EXPECT(NearlyEqual(cfg.lightDispelDelay, 0.35f));
-    EXPECT(NearlyEqual(cfg.lightZoneColorRGBA[0], 0.9f));
-    EXPECT(NearlyEqual(cfg.lightZoneColorRGBA[1], 0.7f));
-    EXPECT(NearlyEqual(cfg.lightZoneColorRGBA[2], 0.2f));
-    EXPECT(NearlyEqual(cfg.lightZoneColorRGBA[3], 0.45f));
-
     EXPECT(NearlyEqual(cfg.coneHalfAngleDeg, 25.0f));
     EXPECT(NearlyEqual(cfg.baseFillSpeed, 1.10f));
     EXPECT(NearlyEqual(cfg.decaySpeed, 1.50f));
@@ -409,12 +376,6 @@ CombatRadiusMult=0.2
 HighLevelThreshold=-999
 VerticalUpRatio=0.0
 VerticalDownRatio=9.0
-[LightZones]
-LightMinSourceRadius=500
-LightMaxSourceRadius=200
-LightMinIntensity=99
-LightZoneRadiusScale=0.01
-LightDispelDelay=-5
 [AlertCone]
 PeripheralSpeedMult=2.5
 MaxProximityMult=0.2
@@ -443,11 +404,6 @@ LogLevel=nonsense
     EXPECT(NearlyEqual(cfg.highLevelThreshold, -50.0f));
     EXPECT(NearlyEqual(cfg.verticalUpRatio, 0.05f));
     EXPECT(NearlyEqual(cfg.verticalDownRatio, 2.0f));
-    EXPECT(NearlyEqual(cfg.lightMinSourceRadius, 500.0f));
-    EXPECT(NearlyEqual(cfg.lightMaxSourceRadius, 500.0f));  // max >= min
-    EXPECT(NearlyEqual(cfg.lightMinIntensity, 5.0f));
-    EXPECT(NearlyEqual(cfg.lightZoneRadiusScale, 0.15f));
-    EXPECT(NearlyEqual(cfg.lightDispelDelay, 0.0f));
     EXPECT(NearlyEqual(cfg.peripheralSpeedMult, 1.0f));
     EXPECT(NearlyEqual(cfg.maxProximityMult, 1.0f));
     EXPECT(NearlyEqual(cfg.shadowDashHoldDuration, 0.10f));
@@ -1401,86 +1357,6 @@ LogLevel=nonsense
     EXPECT(ctrl.GetEnemyConeProgress(801u) > prevProg);
   }
 
-  void TestLightZoneExposureAndDispel()
-  {
-    using namespace SITD::Domain;
-
-    OpenStealthConfig cfg{};
-    cfg.breakOnLightZones   = true;
-    cfg.highlightLightZones = true;
-    cfg.lightDispelDelay    = 0.20f;
-    cfg.cooldown            = 0.0f;
-
-    std::vector<LightZoneSample> lights{
-      LightZoneSample{.position = {0.0f, 0.0f, 60.0f}, .radius = 250.0f, .intensity = 1.2f, .hasLOS = true},
-    };
-
-    OpenStealthController ctrl(cfg);
-    std::vector<Command>  cmds;
-    EXPECT(ctrl.ToggleHotkey(cmds) == StartResult::Accepted);
-
-    // 1. Inside bright light with LOS for 0.10s -> still active, exposure ~0.50.
-    FrameInput input{};
-    input.deltaSeconds   = 0.10f;
-    input.playerPosition = {0.0f, 50.0f, 0.0f};
-    input.lightZones     = lights;
-    cmds.clear();
-    ctrl.Tick(input, cmds);
-    EXPECT(ctrl.IsActive());
-    EXPECT(NearlyEqual(ctrl.GetRenderFrame().lightExposureProgress, 0.50f));
-    EXPECT(ctrl.GetRenderFrame().lightZones.size() == 1u);
-    EXPECT(ctrl.GetRenderFrame().lightZones[0].playerInside);
-
-    // 2. Step out of light -> decays without dispelling.
-    input.playerPosition = {400.0f, 0.0f, 0.0f};
-    input.deltaSeconds   = 0.20f;
-    ctrl.Tick(input, cmds);
-    EXPECT(ctrl.IsActive());
-    EXPECT(NearlyEqual(ctrl.GetRenderFrame().lightExposureProgress, 0.0f));
-
-    // 3. Light without LOS (behind wall) does NOT dispel.
-    lights[0].hasLOS     = false;
-    input.playerPosition = {0.0f, 50.0f, 0.0f};
-    input.deltaSeconds   = 0.50f;
-    ctrl.Tick(input, cmds);
-    EXPECT(ctrl.IsActive());
-    EXPECT(!ctrl.GetRenderFrame().lightZones[0].playerInside);
-
-    // 4. Inside bright light with LOS for >= 0.20s -> dispels with ExposedToLight.
-    lights[0].hasLOS   = true;
-    input.deltaSeconds = 0.25f;
-    cmds.clear();
-    ctrl.Tick(input, cmds);
-    EXPECT(!ctrl.IsActive());
-    EXPECT(ctrl.GetLastBreakReason() == BreakReason::ExposedToLight);
-    EXPECT(cmds.size() == 1u && cmds[0].type == CommandType::DisableStealth &&
-           cmds[0].breakReason == BreakReason::ExposedToLight);
-
-    // 5. Carrying a torch dispels immediately even with positive LightDispelDelay.
-    cmds.clear();
-    EXPECT(ctrl.ToggleHotkey(cmds) == StartResult::Accepted);
-    input.lightZones           = {};
-    input.isPlayerHoldingTorch = true;
-    input.deltaSeconds         = 0.02f;
-    cmds.clear();
-    ctrl.Tick(input, cmds);
-    EXPECT(!ctrl.IsActive());
-    EXPECT(ctrl.GetLastBreakReason() == BreakReason::ExposedToLight);
-
-    // 6. BreakOnLightZones = false keeps highlight list populated without dispelling.
-    cfg.breakOnLightZones = false;
-    ctrl.SetConfig(cfg);
-    cmds.clear();
-    EXPECT(ctrl.ToggleHotkey(cmds) == StartResult::Accepted);
-    input.isPlayerHoldingTorch = false;
-    input.lightZones           = lights;
-    input.deltaSeconds         = 0.50f;
-    ctrl.Tick(input, cmds);
-    EXPECT(ctrl.IsActive());
-    EXPECT(ctrl.GetRenderFrame().lightZones.size() == 1u);
-    EXPECT(NearlyEqual(ctrl.GetRenderFrame().lightExposureProgress, 0.0f));
-  }
-
   void TestHoldHotkeyChargeRingAndNonCancel()
   {
     using namespace SITD::Domain;
@@ -1603,7 +1479,6 @@ int main()
   TestBackstabDebuffAndMarkTracker();
   TestVisionConeAndPeripheralDetection();
   TestVerticalDetectionRange();
-  TestLightZoneExposureAndDispel();
   TestHoldHotkeyChargeRingAndNonCancel();
 
   std::cout << "ShadowsInTheDarkness.Tests: " << g_passed << " assertions passed, " << g_failed << " failed\n";

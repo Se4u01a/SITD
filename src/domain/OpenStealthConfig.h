@@ -69,16 +69,6 @@ namespace SITD::Domain
     float verticalDownRatio{0.35f};
     float scanRadius{2600.0f};
 
-    // [LightZones]
-    bool                 breakOnLightZones{true};
-    bool                 highlightLightZones{true};
-    float                lightMinSourceRadius{120.0f};
-    float                lightMaxSourceRadius{900.0f};
-    float                lightMinIntensity{0.65f};
-    float                lightZoneRadiusScale{0.55f};
-    float                lightDispelDelay{0.20f};
-    std::array<float, 4> lightZoneColorRGBA{1.0f, 0.78f, 0.32f, 0.55f};
-
     // [AlertCone]
     float coneHalfAngleDeg{22.0f};
     float baseFillSpeed{0.85f};

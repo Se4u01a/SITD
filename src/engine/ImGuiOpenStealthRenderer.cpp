@@ -301,8 +301,6 @@ namespace SITD::Engine
     next.shadowFade        = shadowFade_;
     next.timeSeconds       = elapsedTime_;
     next.ambushMarker      = frame.ambushMarker;
-    next.playerPosition    = frame.playerPosition;
-    next.lightZones        = frame.lightZones;
     next.markedEnemies     = frame.markedEnemies;
     next.config            = config;
 
@@ -364,24 +362,8 @@ namespace SITD::Engine
           next.d3d11Frame.visionConeOnly             = config.visionConeOnly;
           next.d3d11Frame.verticalUpRatio            = config.verticalUpRatio;
           next.d3d11Frame.verticalDownRatio          = config.verticalDownRatio;
-          next.d3d11Frame.highlightLightZones        = config.highlightLightZones;
-          next.d3d11Frame.lightZoneColorRGBA         = config.lightZoneColorRGBA;
           next.d3d11Frame.dynResScaleX               = dynX;
           next.d3d11Frame.dynResScaleY               = dynY;
-
-          std::uint32_t gpuLightIdx = 0u;
-          if (config.highlightLightZones) {
-            for (const auto& light : frame.lightZones) {
-              if (gpuLightIdx >= D3D11DecalFrameData::kMaxLightZones) break;
-              next.d3d11Frame.lightZones[gpuLightIdx++] = LightZoneGpuData{
-                .relPosX = light.position.x - camPos.x,
-                .relPosY = light.position.y - camPos.y,
-                .relPosZ = light.position.z - camPos.z,
-                .radius  = light.radius,
-              };
-            }
-          }
-          next.d3d11Frame.lightZoneCount = gpuLightIdx;
 
           std::uint32_t gpuIdx = 0u;
           for (const auto& enemy : frame.enemies) {
@@ -645,8 +627,7 @@ namespace SITD::Engine
     if ((snap.isActive || snap.shadowFade > 0.002f) && snap.camera.valid) {
       const bool d3d11HasWork =
         snap.d3d11Frame.shadowWorldDesaturation > 0.002f || snap.d3d11Frame.shadowWorldDarken > 0.002f ||
-        snap.d3d11Frame.vignetteStrength > 0.002f || snap.d3d11Frame.enemyCount > 0u ||
-        (snap.d3d11Frame.highlightLightZones && snap.d3d11Frame.lightZoneCount > 0u);
+        snap.d3d11Frame.vignetteStrength > 0.002f || snap.d3d11Frame.enemyCount > 0u;
       if (snap.useD3D11 && api.addCallback && d3d11HasWork) {
         pendingD3D11Frame_   = snap.d3d11Frame;
         pendingViewportPos_  = vpPos;
@@ -657,34 +638,6 @@ namespace SITD::Engine
       const auto& m    = snap.camera.worldToCam;
       const auto& port = snap.camera.port;
       const float minW = snap.camera.nearPlane;
-
-      // ImGui fallback: draw bright local light dispel zones on ground plane.
-      if (!snap.useD3D11 && snap.config.highlightLightZones && !snap.lightZones.empty()) {
-        constexpr int kLightSegs = 28;
-        const float   planeZ     = snap.playerPosition.z + kGroundLift;
-        for (const auto& light : snap.lightZones) {
-          const float dz = planeZ - light.position.z;
-          const float r2 = light.radius * light.radius - dz * dz;
-          if (r2 <= 64.0f) {
-            continue;
-          }
-          const float        horizR  = std::sqrt(r2);
-          const float        losMul  = light.hasLOS ? 1.0f : 0.35f;
-          const SMF::ImU32   fillCol = SMF::PackColor(snap.config.lightZoneColorRGBA, 0.30f * losMul);
-          const SMF::ImU32   rimCol  = SMF::PackColor(snap.config.lightZoneColorRGBA, 0.85f * losMul);
-          const Domain::Vec3 center{light.position.x, light.position.y, planeZ};
-          Domain::Vec3       prev{};
-          for (int s = 0; s <= kLightSegs; ++s) {
-            const float        ang = kTwoPi * (static_cast<float>(s) / static_cast<float>(kLightSegs));
-            const Domain::Vec3 cur{light.position.x + std::sin(ang) * horizR, light.position.y + std::cos(ang) * horizR, planeZ};
-            if (s > 0) {
-              DrawClippedTriangle3D(api, bg, m, port, minW, vpPos, vpSize, center, prev, cur, fillCol);
-              DrawClippedSegment3D(api, bg, m, port, minW, vpPos, vpSize, prev, cur, rimCol, 1.8f);
-            }
-            prev = cur;
-          }
-        }
-      }
 
       for (const auto& enemy : snap.enemies) {
         if (!snap.useD3D11) {
@@ -864,34 +817,6 @@ namespace SITD::Engine
       const auto& m    = snap.camera.worldToCam;
       const auto& port = snap.camera.port;
       const float minW = snap.camera.nearPlane;
-
-      // ImGui fallback: draw bright local light dispel zones on ground plane.
-      if (!snap.useD3D11 && snap.config.highlightLightZones && !snap.lightZones.empty()) {
-        constexpr int kLightSegs = 28;
-        const float   planeZ     = snap.playerPosition.z + kGroundLift;
-        for (const auto& light : snap.lightZones) {
-          const float dz = planeZ - light.position.z;
-          const float r2 = light.radius * light.radius - dz * dz;
-          if (r2 <= 64.0f) {
-            continue;
-          }
-          const float        horizR  = std::sqrt(r2);
-          const float        losMul  = light.hasLOS ? 1.0f : 0.35f;
-          const SMF::ImU32   fillCol = SMF::PackColor(snap.config.lightZoneColorRGBA, 0.30f * losMul);
-          const SMF::ImU32   rimCol  = SMF::PackColor(snap.config.lightZoneColorRGBA, 0.85f * losMul);
-          const Domain::Vec3 center{light.position.x, light.position.y, planeZ};
-          Domain::Vec3       prev{};
-          for (int s = 0; s <= kLightSegs; ++s) {
-            const float        ang = kTwoPi * (static_cast<float>(s) / static_cast<float>(kLightSegs));
-            const Domain::Vec3 cur{light.position.x + std::sin(ang) * horizR, light.position.y + std::cos(ang) * horizR, planeZ};
-            if (s > 0) {
-              DrawClippedTriangle3D(api, bg, m, port, minW, vpPos, vpSize, center, prev, cur, fillCol);
-              DrawClippedSegment3D(api, bg, m, port, minW, vpPos, vpSize, prev, cur, rimCol, 1.8f);
-            }
-            prev = cur;
-          }
-        }
-      }
 
       constexpr int   kArcSegs  = 24;
       constexpr float kArcRadius = 17.5f;

@@ -22,13 +22,12 @@ namespace SITD::Engine
       if (g_getStatus) {
         const auto st = g_getStatus();
         api.text(
-          "Status: %s | Remaining: %.1fs | Cooldown: %.1fs | Threat: %.0f%% | Tracked NPCs: %u | Lights: %u",
+          "Status: %s | Remaining: %.1fs | Cooldown: %.1fs | Threat: %.0f%% | Tracked NPCs: %u",
           st.isActive ? "ACTIVE" : "Inactive",
           st.remainingDuration,
           st.remainingCooldown,
           st.maxThreatProgress * 100.0f,
-          st.trackedEnemyCount,
-          st.trackedLightCount);
+          st.trackedEnemyCount);
       }
       api.separator();
 
@@ -233,17 +232,6 @@ namespace SITD::Engine
         }
         changed |= api.sliderFloat("Sneak Slowdown Factor", &g_uiConfig.sneakSlowdownFactor, 0.0f, 0.75f, "%.2f", 0);
         changed |= api.sliderFloat("Max Proximity Speed Mult", &g_uiConfig.maxProximityMult, 1.0f, 3.0f, "%.2f", 0);
-      }
-
-      if (api.collapsingHeader("Light Zones (Dispel & Highlight)", 0)) {
-        changed |= api.checkbox("Break Shroud On Bright Light Zones", &g_uiConfig.breakOnLightZones);
-        changed |= api.checkbox("Highlight Bright Light Zones", &g_uiConfig.highlightLightZones);
-        changed |= api.sliderFloat("Min Light Source Radius", &g_uiConfig.lightMinSourceRadius, 20.0f, 800.0f, "%.0f", 0);
-        changed |= api.sliderFloat("Max Light Source Radius", &g_uiConfig.lightMaxSourceRadius, g_uiConfig.lightMinSourceRadius, 3000.0f, "%.0f", 0);
-        changed |= api.sliderFloat("Min Light Intensity", &g_uiConfig.lightMinIntensity, 0.05f, 5.0f, "%.2f", 0);
-        changed |= api.sliderFloat("Light Dispel Radius Scale", &g_uiConfig.lightZoneRadiusScale, 0.15f, 1.50f, "%.2f", 0);
-        changed |= api.sliderFloat("Light Dispel Delay (s)", &g_uiConfig.lightDispelDelay, 0.0f, 3.0f, "%.2f", 0);
-        changed |= api.colorEdit4("Light Zone Color", g_uiConfig.lightZoneColorRGBA.data(), 0);
       }
 
       if (api.collapsingHeader("GhostTrails (Optional)", 0)) {
