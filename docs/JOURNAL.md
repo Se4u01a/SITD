@@ -341,3 +341,21 @@
   - `[Ambush] AmbushHitSound=1` — `0x000C06CE UISneakAttack` (чистый 2D отклик скрытной атаки) + `0x000DAB81 NPCKillSlash` на непарных ударах.
 - `AmbushMuteAmbient` переведён в `0` по умолчанию (сохранён как опция в INI и меню).
 - По запросу пользователя для входа в Покров теней (`ShroudEnterSound=1`) возвращён классический звук `0x0010F720 MAGPerkShadowWarriorFire2D` через управляемый `g_shroudEnterSoundHandle` (`flags = 0x10`, `SetPosition(player)` + `SetObjectToFollow(player->Get3D())`, т.к. у `0x0010F720` модель вывода `ONAM=SOMStereoRad02100_verb` требует 3D-позиции — иначе звук играл в `(0, 0, 0)` вне радиуса слышимости), с остановкой предыдущего экземпляра при спаме `X` и на `Reset()`.
+
+---
+
+## 2026-12-22 — Вшитые звуки блинка (отказ от `WizardingTraversal.esl`) и полная ревизия меню `SKSE Menu Framework`
+
+### 1. Автономный звук блинка без `WizardingTraversal.esl`
+- Из `WizardingTraversal.bsa` извлечены родные звуки телепорта `apparate.wav` (~1.33с) и `apparateout.wav` (~0.59с) и вшиты в репозиторий в `sound/fx/ShadowsInTheDarkness/ShadowBlinkIn.wav` и `ShadowBlinkOut.wav`.
+- В [ShadowDash.cpp](file:///D:/projects/ShadowsInTheDarkness/src/engine/ShadowDash.cpp) удалена любая зависимость от `WizardingTraversal.esl`; воспроизведение идёт напрямую через `RE::BSResource::ID::GenerateFromPath` + `BSAudioManager::GetSoundHandleByFile` (с защитой от наслоения при спаме и ванильным fallback `0x0003F3D7`).
+- Обновлены [DeployToMO2.ps1](file:///D:/projects/ShadowsInTheDarkness/tools/DeployToMO2.ps1) и [Package.ps1](file:///D:/projects/ShadowsInTheDarkness/tools/Package.ps1) для автоматического деплоя и упаковки `Sound\fx\ShadowsInTheDarkness\*.wav`.
+
+### 2. Ревизия и починка `SKSE Menu Framework` ([DebugMenu.cpp](file:///D:/projects/ShadowsInTheDarkness/src/engine/DebugMenu.cpp))
+- **Починен live-apply при активном `Shroud`:** в [Plugin.cpp](file:///D:/projects/ShadowsInTheDarkness/src/Plugin.cpp) и [PlayerVisualController.cpp](file:///D:/projects/ShadowsInTheDarkness/src/engine/PlayerVisualController.cpp) (`UpdateLiveAlpha`) изменение `Player Opacity`, `Speed Bonus (%)` и `Shadow Body Shader` в меню теперь применяется немедленно, без перезапуска `Shroud`.
+- **Убраны логические дубли и нерабочие кнопки:**
+  - 4 разбросанных чекбокса про кинжал (`RequireDaggerToEnter`, `BreakOnEquipNonDagger`, `BreakOnNonDaggerAttack`, `RequireDagger`) сведены в единый переключатель `Dagger-Only Mode` (при выключении раскрываются тонкие флаги).
+  - Кнопка `Cycle Renderer (Auto / D3D11 / ImGui)`, где `Auto` и `D3D11` делали одно и то же, заменена на честный чекбокс `Use Native D3D11 Post-Process`.
+  - Убран дублирующий дальность `Shadow Blink Circle Ratio` из меню (оставлен в INI), устаревшая подпись `Flash Apparation` заменена на `Shadow Blink (Teleport)`.
+  - Все звуковые настройки собраны в отдельную секцию **`Audio`**.
+  - Контекстные под-настройки (`Cooldown*`, `Blink Vanish Delay`, `Rush Speed`, `Paired Backstab Speed`, `Slow-Mo*`, `Fallback Anim Speed`, `Stealth Vision*`, `Vignette Strength`, `ImGui Circle Segments / Ground Samples`, `GhostTrails*`) показываются **только** когда активен их родительский режим — в меню не осталось «мёртвых» слайдеров.

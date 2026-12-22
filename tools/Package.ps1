@@ -37,10 +37,11 @@ if (Test-Path -LiteralPath $zipPath) {
 $pluginsDir = Join-Path $stageRoot "SKSE\Plugins"
 $scriptsDir = Join-Path $stageRoot "Scripts"
 $sourceDir  = Join-Path $scriptsDir "Source"
+$soundDir   = Join-Path $stageRoot "Sound\fx\ShadowsInTheDarkness"
 $sdkDir     = Join-Path $stageRoot "SDK\include"
 $docsDir    = Join-Path $stageRoot "Docs"
 
-foreach ($dir in @($stageRoot, $pluginsDir, $scriptsDir, $sourceDir, $sdkDir, $docsDir)) {
+foreach ($dir in @($stageRoot, $pluginsDir, $scriptsDir, $sourceDir, $soundDir, $sdkDir, $docsDir)) {
     [System.IO.Directory]::CreateDirectory($dir) | Out-Null
 }
 
@@ -56,6 +57,12 @@ if (Test-Path -LiteralPath $pexSource) {
 }
 if (Test-Path -LiteralPath $pscSource) {
     Copy-Item -LiteralPath $pscSource -Destination (Join-Path $sourceDir "ShadowsInTheDarkness.psc") -Force
+}
+$soundSource = Join-Path $repoRoot "sound\fx\ShadowsInTheDarkness"
+if (Test-Path -LiteralPath $soundSource) {
+    Get-ChildItem -LiteralPath $soundSource -Filter "*.wav" -File | ForEach-Object {
+        Copy-Item -LiteralPath $_.FullName -Destination (Join-Path $soundDir $_.Name) -Force
+    }
 }
 Copy-Item -LiteralPath (Join-Path $repoRoot "include\ShadowsInTheDarknessAPI.h") -Destination (Join-Path $sdkDir "ShadowsInTheDarknessAPI.h") -Force
 Copy-Item -LiteralPath (Join-Path $repoRoot "README.md") -Destination (Join-Path $docsDir "README.md") -Force

@@ -550,8 +550,26 @@ namespace
             if (auto* tasks = SKSE::GetTaskInterface()) {
               tasks->AddTask([updated]() {
                 if (!g_runtime) return;
-                g_runtime->config = updated;
+                const auto prevConfig = g_runtime->config;
+                g_runtime->config     = updated;
                 g_runtime->controller.SetConfig(g_runtime->config);
+
+                // Apply live Shroud visual & speed changes immediately if Shroud of Shadow is currently active.
+                if (g_runtime->controller.IsActive()) {
+                  if (auto* player = RE::PlayerCharacter::GetSingleton()) {
+                    auto& visuals = Engine::GetPlayerVisualController();
+                    if (prevConfig.shadowEffectShader != updated.shadowEffectShader) {
+                      const float rem = g_runtime->controller.GetRemainingDuration();
+                      const float dur = (updated.duration <= 0.0f) ? -1.0f : std::max(0.1f, rem);
+                      visuals.ApplyStealthVisuals(player, updated.playerStealthAlpha, updated.shadowEffectShader, dur);
+                    } else if (std::fabs(prevConfig.playerStealthAlpha - updated.playerStealthAlpha) > 1e-4f) {
+                      visuals.UpdateLiveAlpha(player, updated.playerStealthAlpha);
+                    }
+                    if (std::fabs(prevConfig.speedBonus - updated.speedBonus) > 1e-3f) {
+                      visuals.ApplySpeedBonus(player, updated.speedBonus);
+                    }
+                  }
+                }
                 SyncMirrors();
               });
             }

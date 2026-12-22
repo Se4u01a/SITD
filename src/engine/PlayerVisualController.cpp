@@ -139,6 +139,15 @@ namespace SITD::Engine
     }
   }
 
+  void PlayerVisualController::UpdateLiveAlpha(RE::PlayerCharacter* player, float alpha) noexcept
+  {
+    const float clamped = std::clamp(alpha, 0.05f, 1.0f);
+    targetAlpha_.store(clamped, std::memory_order_release);
+    if (player && active_.load(std::memory_order_acquire) && !dashCloakActive_.load(std::memory_order_acquire)) {
+      player->SetAlpha(clamped);
+    }
+  }
+
   void PlayerVisualController::StopTrackedShadowShader(RE::PlayerCharacter* player)
   {
     if (!hasAppliedShadowShader_ && !trackedShader_ && trackedShaderId_ == 0) {

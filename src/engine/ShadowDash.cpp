@@ -28,12 +28,10 @@ namespace SITD::Engine
     constexpr RE::FormID   kActorTypeNpcKeywordId  = 0x00013794u;  // Skyrim.esm ActorTypeNPC
     constexpr auto         kShadowAmbushGraphVar   = "bSITD_ShadowAmbush";
     constexpr RE::FormID   kShroudEnterSoundId     = 0x0010F720u;  // Skyrim.esm MAGPerkShadowWarriorFire2D (classic Shroud of Shadow entry sound)
-    constexpr RE::FormID   kBlinkWhooshSoundId     = 0x0003F3D7u;  // Skyrim.esm VOCShoutFXSprintFireSD (crisp whirlwind dash whoosh, no voice)
+    constexpr RE::FormID   kBlinkFallbackSoundId   = 0x0003F3D7u;  // Skyrim.esm VOCShoutFXSprintFireSD (fallback if embedded WAVs are missing)
     constexpr RE::FormID   kAmbushSneakHitSoundId  = 0x000C06CEu;  // Skyrim.esm UISneakAttack (2D crisp sneak-attack impact stinger)
-    constexpr auto         kWizardingPlugin        = "WizardingTraversal.esl";
-    constexpr RE::FormID   kApparitionSummonArtId  = 0x00000822u;  // _PU_ApparitionArtSummonFX (managed via ApplyArtObject so EndAnim cleans it up!)
-    constexpr RE::FormID   kApparitionImadInId     = 0x0000081Du;  // _PU_ApparateAImod
-    constexpr RE::FormID   kApparitionImadOutId    = 0x0000081Eu;  // _PU_ApparateBImod
+    constexpr auto         kBlinkInWavPath         = "Sound\\fx\\ShadowsInTheDarkness\\ShadowBlinkIn.wav";
+    constexpr auto         kBlinkOutWavPath        = "Sound\\fx\\ShadowsInTheDarkness\\ShadowBlinkOut.wav";
     constexpr RE::FormID   kVanillaTeleportArtId   = 0x000EC353u;  // Skyrim.esm TimeTeleportTargetFX
     constexpr RE::FormID   kVanillaFadeInShaderId  = 0x000EC354u;  // Skyrim.esm TimeFadeIn01FXS
     constexpr RE::FormID   kVanillaFadeOutShaderId = 0x000EC355u;  // Skyrim.esm TimeFadeOut01FXS
@@ -59,6 +57,12 @@ namespace SITD::Engine
     std::atomic<bool>                   g_localHitstopActive{false};
     std::atomic<RE::FormID>             g_localHitstopTargetId{0u};
     RE::BSSoundHandle                   g_shroudEnterSoundHandle{};
+    RE::BSSoundHandle                   g_blinkInSoundHandle{};
+    RE::BSSoundHandle                   g_blinkOutSoundHandle{};
+    RE::BSResource::ID                  g_blinkInWavId{};
+    RE::BSResource::ID                  g_blinkOutWavId{};
+    bool                                g_blinkWavsInitialized{false};
+    bool                                g_loggedMissingBlinkWav{false};
 
     void PlayerModifyAnimUpdateThunk(RE::Actor* self, RE::BSAnimationUpdateData& data)
     {
@@ -319,64 +323,78 @@ namespace SITD::Engine
       });
     }
 
-    void PlayBlinkOriginEffects(RE::PlayerCharacter* player, const RE::NiPoint3& originPos, bool playSound)
+    void PlayEmbeddedBlinkWav(
+      const RE::BSResource::ID& wavId,
+      const char*               wavPath,
+      RE::BSSoundHandle&        handleSlot,
+      const RE::NiPoint3&       pos,
+      bool                      allowVanillaFallback)
     {
-      if (!player) return;
-      auto* data = RE::TESDataHandler::GetSingleton();
+      auto* audio = RE::BSAudioManager::GetSingleton();
+      if (!audio) return;
 
-      const bool hasWizarding = data && data->LookupModByName(kWizardingPlugin) != nullptr;
-      if (hasWizarding) {
-        // Use ApplyArtObject (ModelReferenceEffect) ONLY — never BSTempEffectParticle::Spawn on IdleOnLoad.hkx NIFs,
-        // which otherwise never receive EndAnim and stay frozen in mid-air!
-        if (auto* summonArt = data->LookupForm<RE::BGSArtObject>(kApparitionSummonArtId, kWizardingPlugin)) {
-          player->ApplyArtObject(summonArt, 0.35f);
+      if (handleSlot.IsPlaying()) {
+        (void)handleSlot.Stop();
+      }
+
+      if (g_blinkWavsInitialized) {
+        audio->GetSoundHandleByFile(handleSlot, wavId, 0x1Au, 100u);
+        if (handleSlot.IsValid()) {
+          handleSlot.SetVolume(1.0f);
+          handleSlot.SetPosition(pos);
+          (void)handleSlot.Play();
+          return;
         }
-        if (auto* imadIn = data->LookupForm<RE::TESImageSpaceModifier>(kApparitionImadInId, kWizardingPlugin)) {
-          (void)RE::ImageSpaceModifierInstanceForm::Trigger(imadIn, 0.85f, nullptr);
-        }
-      } else {
-        // Built-in vanilla Skyrim.esm dark shadow-smoke teleport vanish VFX (ShadowmereTransFXS + TimeFadeOut + TimeTeleportTargetFX).
-        StopBlinkSmokeShaders(player);
-        if (auto* shadowBurst = RE::TESForm::LookupByID<RE::TESEffectShader>(kVanillaShadowBurstId)) {
-          player->ApplyEffectShader(shadowBurst, 0.35f);
-        }
-        if (auto* fadeOut = RE::TESForm::LookupByID<RE::TESEffectShader>(kVanillaFadeOutShaderId)) {
-          player->ApplyEffectShader(fadeOut, 0.25f);
-        }
-        if (auto* tpArt = RE::TESForm::LookupByID<RE::BGSArtObject>(kVanillaTeleportArtId)) {
-          player->ApplyArtObject(tpArt, 0.40f);
+        if (!g_loggedMissingBlinkWav) {
+          g_loggedMissingBlinkWav = true;
+          logger::warn("ShadowBlink embedded WAV '{}' failed to load (expected under Data\\Sound); using vanilla fallback", wavPath);
         }
       }
 
-      if (playSound) {
-        // Play at fixed departure coordinates (no SetObjectToFollow) so teleporting never causes a 3D Doppler glitch.
-        PlaySoundByFormId(kBlinkWhooshSoundId, &originPos);
+      if (allowVanillaFallback) {
+        PlaySoundByFormId(kBlinkFallbackSoundId, &pos);
       }
     }
 
-    void PlayBlinkArrivalEffects(RE::PlayerCharacter* player, const RE::NiPoint3& /*arrivalPos*/, bool /*playSound*/)
+    void PlayBlinkOriginEffects(RE::PlayerCharacter* player, const RE::NiPoint3& originPos, bool playSound)
     {
       if (!player) return;
-      auto* data = RE::TESDataHandler::GetSingleton();
 
-      const bool hasWizarding = data && data->LookupModByName(kWizardingPlugin) != nullptr;
-      if (hasWizarding) {
-        // Clean arrival warp only (no lingering world particle meshes or attached mist after the backstab).
-        if (auto* imadOut = data->LookupForm<RE::TESImageSpaceModifier>(kApparitionImadOutId, kWizardingPlugin)) {
-          (void)RE::ImageSpaceModifierInstanceForm::Trigger(imadOut, 0.75f, nullptr);
-        }
-      } else {
-        // Short dark shadow-smoke arrival burst; emitters are cut after kBlinkSmokeFadeCutSec (0.25s) so smoke clears in <= 1.0s.
-        StopBlinkSmokeShaders(player);
-        if (auto* shadowBurst = RE::TESForm::LookupByID<RE::TESEffectShader>(kVanillaShadowBurstId)) {
-          player->ApplyEffectShader(shadowBurst, 0.25f);
-        }
-        if (auto* fadeIn = RE::TESForm::LookupByID<RE::TESEffectShader>(kVanillaFadeInShaderId)) {
-          player->ApplyEffectShader(fadeIn, 0.22f);
-        }
-        if (auto* tpArt = RE::TESForm::LookupByID<RE::BGSArtObject>(kVanillaTeleportArtId)) {
-          player->ApplyArtObject(tpArt, 0.30f);
-        }
+      // Built-in standalone vanilla Skyrim.esm dark shadow-smoke teleport vanish VFX (zero external mod dependencies).
+      StopBlinkSmokeShaders(player);
+      if (auto* shadowBurst = RE::TESForm::LookupByID<RE::TESEffectShader>(kVanillaShadowBurstId)) {
+        player->ApplyEffectShader(shadowBurst, 0.35f);
+      }
+      if (auto* fadeOut = RE::TESForm::LookupByID<RE::TESEffectShader>(kVanillaFadeOutShaderId)) {
+        player->ApplyEffectShader(fadeOut, 0.25f);
+      }
+      if (auto* tpArt = RE::TESForm::LookupByID<RE::BGSArtObject>(kVanillaTeleportArtId)) {
+        player->ApplyArtObject(tpArt, 0.40f);
+      }
+
+      if (playSound) {
+        PlayEmbeddedBlinkWav(g_blinkInWavId, kBlinkInWavPath, g_blinkInSoundHandle, originPos, true);
+      }
+    }
+
+    void PlayBlinkArrivalEffects(RE::PlayerCharacter* player, const RE::NiPoint3& arrivalPos, bool playSound)
+    {
+      if (!player) return;
+
+      // Short dark shadow-smoke arrival burst; emitters are cut after kBlinkSmokeFadeCutSec (0.25s) so smoke clears in <= 1.0s.
+      StopBlinkSmokeShaders(player);
+      if (auto* shadowBurst = RE::TESForm::LookupByID<RE::TESEffectShader>(kVanillaShadowBurstId)) {
+        player->ApplyEffectShader(shadowBurst, 0.25f);
+      }
+      if (auto* fadeIn = RE::TESForm::LookupByID<RE::TESEffectShader>(kVanillaFadeInShaderId)) {
+        player->ApplyEffectShader(fadeIn, 0.22f);
+      }
+      if (auto* tpArt = RE::TESForm::LookupByID<RE::BGSArtObject>(kVanillaTeleportArtId)) {
+        player->ApplyArtObject(tpArt, 0.30f);
+      }
+
+      if (playSound) {
+        PlayEmbeddedBlinkWav(g_blinkOutWavId, kBlinkOutWavPath, g_blinkOutSoundHandle, arrivalPos, false);
       }
     }
 
@@ -610,11 +628,11 @@ namespace SITD::Engine
       logger::info("Installed synchronized paired animation speed hooks on ModifyAnimationUpdateData (slot 0x79)");
     }
 
-    auto* data = RE::TESDataHandler::GetSingleton();
-    if (data && data->LookupModByName(kWizardingPlugin) != nullptr) {
-      logger::info("ShadowBlink VFX: WizardingTraversal.esl detected (Flash Apparation smoke & warp enabled)");
-    } else {
-      logger::info("ShadowBlink VFX: WizardingTraversal.esl not enabled in MO2; using vanilla Skyrim.esm shadow/teleport fallback");
+    if (!g_blinkWavsInitialized) {
+      g_blinkInWavId.GenerateFromPath(kBlinkInWavPath);
+      g_blinkOutWavId.GenerateFromPath(kBlinkOutWavPath);
+      g_blinkWavsInitialized = true;
+      logger::info("ShadowBlink standalone VFX + embedded WAV audio initialized ('{}', '{}')", kBlinkInWavPath, kBlinkOutWavPath);
     }
     return true;
   }
@@ -958,6 +976,12 @@ namespace SITD::Engine
   {
     if (g_shroudEnterSoundHandle.IsPlaying()) {
       (void)g_shroudEnterSoundHandle.Stop();
+    }
+    if (g_blinkInSoundHandle.IsPlaying()) {
+      (void)g_blinkInSoundHandle.Stop();
+    }
+    if (g_blinkOutSoundHandle.IsPlaying()) {
+      (void)g_blinkOutSoundHandle.Stop();
     }
     ambushAudioDuckTimer_ = 0.0f;
     bool anyRestored      = false;

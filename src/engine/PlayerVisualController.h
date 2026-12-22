@@ -24,6 +24,7 @@ namespace SITD::Engine
       float                alpha,
       bool                 enableShadowShader,
       float                shadowDuration);
+    void UpdateLiveAlpha(RE::PlayerCharacter* player, float alpha) noexcept;
     void RestoreVisuals(RE::PlayerCharacter* player);
 
     // Temporary shadow-dissolve cloak during Shadow Dash flight (overrides RestoreVisuals until EndDashCloak).

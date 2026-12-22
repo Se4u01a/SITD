@@ -121,7 +121,7 @@ def check_ini_sync(errors: list[str]) -> None:
 
 def check_encoding_hygiene(errors: list[str]) -> None:
     skip_dirs = {".git", ".xmake", "build", "dist", "__pycache__", ".vscode"}
-    binary_exts = {".esp", ".esm", ".esl", ".pex", ".dll", ".pdb", ".lib", ".obj", ".zip", ".exe"}
+    binary_exts = {".esp", ".esm", ".esl", ".pex", ".dll", ".pdb", ".lib", ".obj", ".zip", ".exe", ".wav", ".xwm", ".fuz"}
 
     for p in sorted(ROOT.rglob("*")):
         if not p.is_file():
