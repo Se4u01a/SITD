@@ -51,13 +51,22 @@ namespace SITD::Engine
     {
       Domain::Vec3              center{};
       float                     visualRadius{0.0f};
+      float                     facingYawRad{0.0f};
       float                     coneProgress{0.0f};
       float                     coneYawRad{0.0f};
       float                     coneHalfAngleDeg{22.0f};
       bool                      hasLOS{false};
       bool                      isHighAlert{false};
       bool                      isHighLevel{false};
-      std::vector<Domain::Vec3> ringPoints{};
+      bool                      hasGazeIndicator{false};
+      Domain::Vec3              gazeStart{};
+      Domain::Vec3              gazeTip{};
+      Domain::Vec3              chevLeft{};
+      Domain::Vec3              chevRight{};
+      std::vector<Domain::Vec3> mainArcPoints{};
+      std::vector<Domain::Vec3> leftPeriphArcPoints{};
+      std::vector<Domain::Vec3> rightPeriphArcPoints{};
+      std::vector<Domain::Vec3> backArcPoints{};
       std::vector<Domain::Vec3> coneArcPoints{};
     };
 

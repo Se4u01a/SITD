@@ -112,6 +112,52 @@ namespace SITD::Engine
       }
     }
 
+    void DrawClippedSegment3D(
+      const SMF::Api&          api,
+      SMF::ImDrawList*         drawList,
+      const float              m[4][4],
+      const RE::NiRect<float>& port,
+      float                    minW,
+      const SMF::ImVec2&       vpPos,
+      const SMF::ImVec2&       vpSize,
+      const Domain::Vec3&      p0,
+      const Domain::Vec3&      p1,
+      SMF::ImU32               color,
+      float                    thickness)
+    {
+      Domain::Vec3 a   = p0;
+      Domain::Vec3 b   = p1;
+      float        wa  = ComputeClipW(m, a);
+      float        wb  = ComputeClipW(m, b);
+      const bool   inA = (wa >= minW);
+      const bool   inB = (wb >= minW);
+      if (!inA && !inB) {
+        return;
+      }
+      if (inA != inB) {
+        const float denom = wb - wa;
+        if (std::fabs(denom) < 1e-6f) {
+          return;
+        }
+        const float        t = (minW - wa) / denom;
+        const Domain::Vec3 clipped{
+          a.x + (b.x - a.x) * t,
+          a.y + (b.y - a.y) * t,
+          a.z + (b.z - a.z) * t,
+        };
+        if (!inA) {
+          a = clipped;
+        } else {
+          b = clipped;
+        }
+      }
+      SMF::ImVec2 sa{};
+      SMF::ImVec2 sb{};
+      if (ProjectClippedPoint(m, port, vpPos, vpSize, a, sa) && ProjectClippedPoint(m, port, vpPos, vpSize, b, sb)) {
+        api.addLine(drawList, sa, sb, color, thickness);
+      }
+    }
+
     bool ShouldSuppressHud()
     {
       auto* ui = RE::UI::GetSingleton();
@@ -308,8 +354,14 @@ namespace SITD::Engine
               dynY = rd.dynamicResolutionHeightRatio;
             }
           }
-          next.d3d11Frame.dynResScaleX = dynX;
-          next.d3d11Frame.dynResScaleY = dynY;
+          const float mainHalfDeg  = std::clamp(config.mainVisionAngleDeg, 15.0f, 180.0f) * 0.5f;
+          const float totalHalfDeg = std::min(180.0f, mainHalfDeg + std::max(0.0f, config.peripheralAngleDeg));
+          next.d3d11Frame.visionMainHalfRad          = mainHalfDeg * kDegToRad;
+          next.d3d11Frame.visionTotalHalfRad         = totalHalfDeg * kDegToRad;
+          next.d3d11Frame.visionPeripheralRadiusMult = config.peripheralRadiusMult;
+          next.d3d11Frame.visionConeOnly             = config.visionConeOnly;
+          next.d3d11Frame.dynResScaleX               = dynX;
+          next.d3d11Frame.dynResScaleY               = dynY;
 
           std::uint32_t gpuIdx = 0u;
           for (const auto& enemy : frame.enemies) {
@@ -328,6 +380,7 @@ namespace SITD::Engine
               .coneYawRad       = enemy.coneYawRad,
               .coneHalfAngleRad = enemy.coneHalfAngleDeg * kDegToRad,
               .flags            = static_cast<float>(bits),
+              .facingYawRad     = enemy.facingYawRad,
             };
           }
           next.d3d11Frame.enemyCount = gpuIdx;
@@ -402,6 +455,7 @@ namespace SITD::Engine
           PreparedEnemyVisual vis{};
           vis.center           = Domain::Vec3{enemy.position.x, enemy.position.y, enemy.position.z + kGroundLift};
           vis.visualRadius     = enemy.visualRadius;
+          vis.facingYawRad     = enemy.facingYawRad;
           vis.coneProgress     = enemy.coneProgress;
           vis.coneYawRad       = enemy.coneYawRad;
           vis.coneHalfAngleDeg = enemy.coneHalfAngleDeg;
@@ -409,15 +463,57 @@ namespace SITD::Engine
           vis.isHighAlert      = enemy.isHighAlert;
           vis.isHighLevel      = enemy.isHighLevel;
 
-          vis.ringPoints.resize(circleSegs);
-          for (std::uint32_t i = 0; i < circleSegs; ++i) {
-            const float frac  = static_cast<float>(i) / static_cast<float>(circleSegs);
-            const float angle = kTwoPi * frac;
-            const float px    = enemy.position.x + std::sin(angle) * enemy.visualRadius;
-            const float py    = enemy.position.y + std::cos(angle) * enemy.visualRadius;
-            const float pz    = InterpolateSampledZ(entry.sampleZ, enemy.position.z, frac);
-            vis.ringPoints[i] = Domain::Vec3{px, py, pz};
+          auto buildArc = [&](float startYaw, float endYaw, float rad, std::uint32_t steps, std::vector<Domain::Vec3>& outPts) {
+            if (endYaw - startYaw <= 1e-3f || steps == 0u) {
+              return;
+            }
+            outPts.resize(steps + 1u);
+            for (std::uint32_t i = 0; i <= steps; ++i) {
+              const float t   = static_cast<float>(i) / static_cast<float>(steps);
+              const float yaw = startYaw + (endYaw - startYaw) * t;
+              const float px  = enemy.position.x + std::sin(yaw) * rad;
+              const float py  = enemy.position.y + std::cos(yaw) * rad;
+              const float pz  = InterpolateSampledZ(entry.sampleZ, enemy.position.z, yaw / kTwoPi);
+              outPts[i]       = Domain::Vec3{px, py, pz};
+            }
+          };
+
+          const float mainHalfRad  = std::clamp(config.mainVisionAngleDeg, 15.0f, 180.0f) * 0.5f * kDegToRad;
+          const float totalHalfRad = std::min(std::numbers::pi_v<float>, mainHalfRad + std::max(0.0f, config.peripheralAngleDeg) * kDegToRad);
+          const float periphRadius = enemy.visualRadius * config.peripheralRadiusMult;
+          const auto  mainSteps    = std::max(6u, circleSegs / 3u);
+          const auto  wingSteps    = std::max(4u, circleSegs / 6u);
+
+          buildArc(enemy.facingYawRad - mainHalfRad, enemy.facingYawRad + mainHalfRad, enemy.visualRadius, mainSteps, vis.mainArcPoints);
+          if (totalHalfRad > mainHalfRad + 1e-3f) {
+            buildArc(enemy.facingYawRad - totalHalfRad, enemy.facingYawRad - mainHalfRad, periphRadius, wingSteps, vis.leftPeriphArcPoints);
+            buildArc(enemy.facingYawRad + mainHalfRad, enemy.facingYawRad + totalHalfRad, periphRadius, wingSteps, vis.rightPeriphArcPoints);
           }
+          if (!config.visionConeOnly && totalHalfRad < std::numbers::pi_v<float> - 1e-3f) {
+            buildArc(
+              enemy.facingYawRad + totalHalfRad,
+              enemy.facingYawRad + kTwoPi - totalHalfRad,
+              enemy.visualRadius,
+              std::max(6u, circleSegs / 2u),
+              vis.backArcPoints);
+          }
+
+          // Directional gaze sightline + forward chevron on ground plane.
+          const float fx        = std::sin(enemy.facingYawRad);
+          const float fy        = std::cos(enemy.facingYawRad);
+          const float rx        = fy;
+          const float ry        = -fx;
+          const float tipDist   = std::clamp(enemy.visualRadius * 0.30f, 55.0f, 125.0f);
+          const float startDist = 26.0f;
+          const float chevHalfW = std::clamp(enemy.visualRadius * 0.09f, 18.0f, 32.0f);
+          const float gazeZ     = vis.center.z + 1.5f;
+          vis.hasGazeIndicator  = true;
+          vis.gazeStart         = Domain::Vec3{enemy.position.x + fx * startDist, enemy.position.y + fy * startDist, gazeZ};
+          vis.gazeTip           = Domain::Vec3{enemy.position.x + fx * tipDist, enemy.position.y + fy * tipDist, gazeZ};
+          vis.chevLeft          = Domain::Vec3{
+            vis.gazeTip.x - fx * chevHalfW - rx * chevHalfW, vis.gazeTip.y - fy * chevHalfW - ry * chevHalfW, gazeZ};
+          vis.chevRight = Domain::Vec3{
+            vis.gazeTip.x - fx * chevHalfW + rx * chevHalfW, vis.gazeTip.y - fy * chevHalfW + ry * chevHalfW, gazeZ};
 
           if (enemy.coneProgress > 0.01f) {
             const float coneLen = enemy.visualRadius * std::clamp(enemy.coneProgress, 0.0f, 1.0f);
@@ -544,16 +640,33 @@ namespace SITD::Engine
       for (const auto& enemy : snap.enemies) {
         if (!snap.useD3D11) {
           const auto& baseRgba = enemy.isHighAlert ? snap.config.highAlertCircleColorRGBA : snap.config.circleColorRGBA;
+          const float fillMult = enemy.isHighLevel ? 0.58f : (enemy.isHighAlert ? 0.52f : 0.46f);
+          const float losScale = enemy.hasLOS ? 1.0f : 0.34f;
 
-          const std::size_t n = enemy.ringPoints.size();
-          if (n >= 3) {
-            const float fillMult    = enemy.isHighLevel ? 0.58f : (enemy.isHighAlert ? 0.52f : 0.46f);
-            const auto  discFillCol = SMF::PackColor(baseRgba, fillMult * (enemy.hasLOS ? 1.0f : 0.34f));
-            for (std::size_t i = 0; i < n; ++i) {
-              const auto& p0 = enemy.ringPoints[i];
-              const auto& p1 = enemy.ringPoints[(i + 1) % n];
-              DrawClippedTriangle3D(api, bg, m, port, minW, vpPos, vpSize, enemy.center, p0, p1, discFillCol);
+          auto drawFan = [&](const std::vector<Domain::Vec3>& arc, float mult) {
+            if (arc.size() < 2) return;
+            const auto col = SMF::PackColor(baseRgba, mult * losScale);
+            for (std::size_t i = 0; i + 1 < arc.size(); ++i) {
+              DrawClippedTriangle3D(api, bg, m, port, minW, vpPos, vpSize, enemy.center, arc[i], arc[i + 1], col);
             }
+          };
+
+          drawFan(enemy.backArcPoints, fillMult * 0.22f);
+          drawFan(enemy.leftPeriphArcPoints, fillMult * 0.40f);
+          drawFan(enemy.rightPeriphArcPoints, fillMult * 0.40f);
+          drawFan(enemy.mainArcPoints, fillMult);
+
+          // Main/peripheral dividers & forward gaze indicator.
+          const auto lineCol = SMF::PackColor(baseRgba, 0.78f * losScale);
+          if (enemy.mainArcPoints.size() >= 2 && !enemy.leftPeriphArcPoints.empty()) {
+            DrawClippedSegment3D(api, bg, m, port, minW, vpPos, vpSize, enemy.center, enemy.mainArcPoints.front(), lineCol, 1.5f);
+            DrawClippedSegment3D(api, bg, m, port, minW, vpPos, vpSize, enemy.center, enemy.mainArcPoints.back(), lineCol, 1.5f);
+          }
+          if (enemy.hasGazeIndicator) {
+            const auto gazeCol = SMF::PackColor(baseRgba, 0.95f * losScale);
+            DrawClippedSegment3D(api, bg, m, port, minW, vpPos, vpSize, enemy.gazeStart, enemy.gazeTip, gazeCol, 2.0f);
+            DrawClippedSegment3D(api, bg, m, port, minW, vpPos, vpSize, enemy.chevLeft, enemy.gazeTip, gazeCol, 2.2f);
+            DrawClippedSegment3D(api, bg, m, port, minW, vpPos, vpSize, enemy.chevRight, enemy.gazeTip, gazeCol, 2.2f);
           }
 
           if (enemy.coneProgress > 0.01f && enemy.coneArcPoints.size() >= 2) {

@@ -24,6 +24,7 @@ namespace SITD::Engine
       float             shadowTint[4];     // rgb = cool grade multiplier, a = grade strength
       float             shadowParams[4];   // x=desaturation, y=darken, z=shadowFade, w=circleLightIntensity
       float             vignetteParams[4]; // x=vignetteStrength, y=maxThreat, z=unused, w=unused
+      float             visionParams[4];   // x=mainHalfRad, y=totalHalfRad, z=periphRadMult, w=visionConeOnly
       float             playerRelPos[4];   // xyz = playerPos - camPos, w=unused
       float             sceneUvXform[4];   // xy = scale, zw = offset for viewport -> RTV texture UV
       float             params[4];         // x=dynResX, y=dynResY, z=time, w=enemyCount
@@ -52,6 +53,7 @@ struct EnemyData
 {
     float4 relPosAndRadius; // xyz = enemyPos - camPos (at actor feet), w = visualRadius
     float4 coneAndFlags;    // x = coneProgress, y = coneYawRad, z = halfAngleRad, w = bitmask
+    float4 facingAndPad;    // x = facingYawRad
 };
 
 cbuffer DecalCB : register(b0)
@@ -63,6 +65,7 @@ cbuffer DecalCB : register(b0)
     float4             g_ShadowTint;     // rgb = cool grade tint, a = grade strength
     float4             g_ShadowParams;   // x = desaturation, y = darken, z = shadowFade, w = circleLightIntensity
     float4             g_VignetteParams; // x = vignetteStrength, y = maxThreat
+    float4             g_VisionParams;   // x = mainHalfRad, y = totalHalfRad, z = periphRadMult, w = visionConeOnly
     float4             g_PlayerRelPos;   // xyz = playerPos - camPos
     float4             g_SceneUvXform;   // xy = scale, zw = offset
     float4             g_Params;         // x = dynResX, y = dynResY, z = time, w = enemyCount
@@ -132,11 +135,17 @@ float4 PSMain(VSOut input) : SV_Target
             float  selfExclude = saturate(1.0 - max(playerBody, viewModel));
 
             if (slopeMask * selfExclude > 0.002) {
-                float  bestLitWeight = 0.0;
-                float3 bestLitTint   = g_CircleColor.rgb;
-                float  bestLitBoost  = 0.0;
+                float  bestVisStrength = 0.0;
+                float  bestLitWeight   = 0.0;
+                float3 bestLitTint     = g_CircleColor.rgb;
+                float  bestLitBoost    = 0.0;
 
-                float  maxConeAlpha  = 0.0;
+                float  maxConeAlpha    = 0.0;
+
+                float mainHalf      = g_VisionParams.x;
+                float totalHalf     = max(mainHalf, g_VisionParams.y);
+                float periphRadMult = g_VisionParams.z;
+                float coneOnly      = g_VisionParams.w;
 
                 [loop]
                 for (uint i = 0; i < count; ++i)
@@ -169,21 +178,62 @@ float4 PSMain(VSOut input) : SV_Target
 
                     float aa       = clamp(fwidth(r) * 1.25, 1.5, 16.0);
                     float edgeSoft = max(aa, 12.0);
-                    float poolMask = 1.0 - smoothstep(radius - edgeSoft, radius + max(aa, 4.0), r);
+                    float mainRad  = 1.0 - smoothstep(radius - edgeSoft, radius + max(aa, 4.0), r);
 
-                    // Soft radial lighting falloff (slightly brighter near center, natural toward edge).
-                    float normR      = saturate(r / max(radius, 1.0));
-                    float falloff    = lerp(1.0, 0.78, normR * normR);
-                    float litWeight  = poolMask * groundMask * losAlpha;
+                    // Enemy-local forward/right basis (Skyrim yaw: 0 = +Y North, +pi/2 = +X East).
+                    float  facingYaw = g_Enemies[i].facingAndPad.x;
+                    float2 fwd       = float2(sin(facingYaw), cos(facingYaw));
+                    float2 right     = float2(cos(facingYaw), -sin(facingYaw));
+                    float  localFwd  = dot(delta.xy, fwd);
+                    float  localSide = abs(dot(delta.xy, right));
+                    float  lookDiff  = atan2(localSide, localFwd);  // [0, pi], symmetric & branch-cut free in front
+                    float  lookAA    = clamp(aa / max(r, 12.0), 0.008, 0.08);
+
+                    // 90-degree primary vision cone (brighter near gaze centerline).
+                    float mainAng     = 1.0 - smoothstep(mainHalf - lookAA, mainHalf + lookAA, lookDiff);
+                    float mainMask    = mainAng * mainRad;
+                    float centerFocus = lerp(0.86, 1.08, cos(saturate(lookDiff / max(mainHalf, 0.05)) * 1.5707963));
+
+                    // 30-degree left + 30-degree right peripheral vision wings (softer illumination).
+                    float periphR    = max(radius * periphRadMult, 1.0);
+                    float periphRad  = 1.0 - smoothstep(periphR - edgeSoft, periphR + max(aa, 4.0), r);
+                    float outerAng   = 1.0 - smoothstep(totalHalf - lookAA, totalHalf + lookAA, lookDiff);
+                    float periphMask = saturate(outerAng - mainAng) * periphRad;
+
+                    // Rear blind spot stays unlit when VisionConeOnly=1 (faint when legacy 360 mode).
+                    float backMask = (1.0 - coneOnly) * saturate(1.0 - outerAng) * mainRad;
+
+                    // Crisp gaze direction cues: +/-45 deg wing dividers + center sightline + forward chevron.
+                    float dDiv    = abs(lookDiff - mainHalf) * r;
+                    float divLine = (1.0 - smoothstep(1.2, 3.6, dDiv)) * min(mainRad, periphRad) *
+                                    smoothstep(24.0, 56.0, r) * step(mainHalf + 0.02, totalHalf);
+
+                    float tipDist   = clamp(radius * 0.30, 55.0, 125.0);
+                    float chevHalfW = clamp(radius * 0.09, 18.0, 32.0);
+                    float chevDist  = abs((localFwd + localSide) - tipDist);
+                    float chevMask  = (1.0 - smoothstep(1.8, 5.2, chevDist)) *
+                                      (1.0 - smoothstep(chevHalfW - 4.0, chevHalfW + 4.0, localSide)) *
+                                      step(0.0, localFwd) * mainRad;
+                    float axisLine  = (1.0 - smoothstep(1.5, 4.8, localSide)) *
+                                      smoothstep(26.0, 52.0, localFwd) *
+                                      (1.0 - smoothstep(tipDist - 6.0, tipDist + 4.0, localFwd)) * mainRad;
+                    float gazeAccent = max(chevMask * 0.45, max(axisLine * 0.25, divLine * 0.20));
+
+                    float zoneBrightness = max(mainMask * centerFocus, max(periphMask * 0.40, backMask * 0.22));
+                    float normR          = saturate(r / max(radius, 1.0));
+                    float falloff        = lerp(1.0, 0.78, normR * normR);
+                    float litWeight      = saturate(max(zoneBrightness, gazeAccent)) * groundMask * losAlpha;
 
                     float4 baseCol   = isHighAlert ? g_HighAlertColor : g_CircleColor;
                     float  threatMul = isHighAlert ? 1.35 : (isHighLevel ? 1.18 : 1.0);
-                    float  boost     = g_ShadowParams.w * baseCol.a * threatMul * falloff;
+                    float  boost     = g_ShadowParams.w * baseCol.a * threatMul * falloff * (1.0 + gazeAccent * 0.85);
+                    float  visStr    = litWeight * boost;
 
-                    if (litWeight > bestLitWeight) {
-                        bestLitWeight = litWeight;
-                        bestLitTint   = baseCol.rgb;
-                        bestLitBoost  = boost;
+                    if (visStr > bestVisStrength) {
+                        bestVisStrength = visStr;
+                        bestLitWeight   = litWeight;
+                        bestLitTint     = baseCol.rgb;
+                        bestLitBoost    = boost;
                     }
 
                     // Growing dark crimson Alert Cone on the ground.
@@ -594,6 +644,10 @@ float4 PSMain(VSOut input) : SV_Target
     gpu->vignetteParams[1] = frame.maxThreatProgress;
     gpu->vignetteParams[2] = 0.0f;
     gpu->vignetteParams[3] = 0.0f;
+    gpu->visionParams[0]   = frame.visionMainHalfRad;
+    gpu->visionParams[1]   = frame.visionTotalHalfRad;
+    gpu->visionParams[2]   = frame.visionPeripheralRadiusMult;
+    gpu->visionParams[3]   = frame.visionConeOnly ? 1.0f : 0.0f;
     gpu->playerRelPos[0]   = frame.playerRelPosX;
     gpu->playerRelPos[1]   = frame.playerRelPosY;
     gpu->playerRelPos[2]   = frame.playerRelPosZ;

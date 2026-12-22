@@ -242,24 +242,27 @@ namespace SITD::Domain
       auto& track        = tracks_[enemy.actorFormId];
       track.seenThisTick = true;
 
-      const bool isBehind = IsPlayerBehindEnemy(enemy.position, enemy.facingYawRad, input.playerPosition);
+      const bool       isBehind   = IsPlayerBehindEnemy(enemy.position, enemy.facingYawRad, input.playerPosition);
+      const VisionZone zone       = ClassifyVisionZone(enemy.position, enemy.facingYawRad, input.playerPosition, config_);
+      const bool       canSeeZone = (zone != VisionZone::Outside) || !config_.visionConeOnly;
 
-      // Close-activation HighAlert check on first tick after entering Shroud of Shadow.
-      if (runCloseCheck && config_.highAlertDuration > 0.0f && config_.closeActivationRatio > 0.0f) {
-        const auto baseRadii = ComputeDetectionRadius(
-          input.playerSneak, enemy.level, isBehind, track.highAlertRemaining > 0.0f, config_);
-        if (dist <= (baseRadii.effectiveRadius * config_.closeActivationRatio)) {
+      // Close-activation HighAlert check on first tick after entering Shroud of Shadow (only when enemy can see player).
+      if (runCloseCheck && canSeeZone && enemy.hasLOS && config_.highAlertDuration > 0.0f &&
+          config_.closeActivationRatio > 0.0f) {
+        const auto baseRadii = ComputeVisionDetectionRadius(
+          input.playerSneak, enemy.level, zone, track.highAlertRemaining > 0.0f, config_);
+        if (baseRadii.effectiveRadius > 0.0f && dist <= (baseRadii.effectiveRadius * config_.closeActivationRatio)) {
           track.highAlertRemaining = std::max(track.highAlertRemaining, config_.highAlertDuration);
         }
       }
 
       const bool isHighAlert = track.highAlertRemaining > 0.0f;
-      const auto radii       = ComputeDetectionRadius(input.playerSneak, enemy.level, isBehind, isHighAlert, config_);
+      const auto radii       = ComputeVisionDetectionRadius(input.playerSneak, enemy.level, zone, isHighAlert, config_);
 
-      if (dist <= radii.effectiveRadius && enemy.hasLOS) {
+      if (canSeeZone && radii.effectiveRadius > 0.0f && dist <= radii.effectiveRadius && enemy.hasLOS) {
         track.coneYawRad = ComputeHeadingYaw(enemy.position, input.playerPosition);
-        const float rate = ComputeConeFillRate(
-          input.playerSneak, dist, radii.effectiveRadius, isBehind, isHighAlert, config_);
+        const float rate = ComputeVisionConeFillRate(
+          input.playerSneak, dist, radii.effectiveRadius, zone, isHighAlert, config_);
         track.coneProgress = std::min(1.0f, track.coneProgress + rate * dt);
         if (track.coneProgress >= 1.0f && !detector) {
           detector          = &enemy;
@@ -269,7 +272,7 @@ namespace SITD::Domain
           detectorBehind    = isBehind;
         }
       } else {
-        // Freeze coneYawRad and smoothly decay coneProgress.
+        // Freeze coneYawRad and smoothly decay coneProgress (also covers slipping behind enemy into blind spot).
         track.coneProgress = std::max(0.0f, track.coneProgress - config_.decaySpeed * dt);
       }
 

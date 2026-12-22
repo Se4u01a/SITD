@@ -5,6 +5,13 @@
 
 namespace SITD::Domain
 {
+  enum class VisionZone : std::uint8_t
+  {
+    Outside    = 0,
+    Main       = 1,
+    Peripheral = 2
+  };
+
   struct DetectionRadiusResult
   {
     float visualRadius{0.0f};
@@ -31,6 +38,11 @@ namespace SITD::Domain
 
   [[nodiscard]] bool IsHighLevelEnemy(float enemyLevel, float playerSneak, const OpenStealthConfig& cfg) noexcept;
   [[nodiscard]] bool IsPlayerBehindEnemy(Vec3 enemyPos, float enemyYawRad, Vec3 playerPos) noexcept;
+  [[nodiscard]] VisionZone ClassifyVisionZone(
+    Vec3                     enemyPos,
+    float                    enemyYawRad,
+    Vec3                     playerPos,
+    const OpenStealthConfig& cfg) noexcept;
 
   [[nodiscard]] DetectionRadiusResult ComputeDetectionRadius(
     float                    playerSneak,
@@ -39,11 +51,26 @@ namespace SITD::Domain
     bool                     isHighAlert,
     const OpenStealthConfig& cfg) noexcept;
 
+  [[nodiscard]] DetectionRadiusResult ComputeVisionDetectionRadius(
+    float                    playerSneak,
+    float                    enemyLevel,
+    VisionZone               zone,
+    bool                     isHighAlert,
+    const OpenStealthConfig& cfg) noexcept;
+
   [[nodiscard]] float ComputeConeFillRate(
     float                    playerSneak,
     float                    distance,
     float                    effectiveRadius,
     bool                     isBehindEnemy,
+    bool                     isHighAlert,
+    const OpenStealthConfig& cfg) noexcept;
+
+  [[nodiscard]] float ComputeVisionConeFillRate(
+    float                    playerSneak,
+    float                    distance,
+    float                    effectiveRadius,
+    VisionZone               zone,
     bool                     isHighAlert,
     const OpenStealthConfig& cfg) noexcept;
 

@@ -20,8 +20,13 @@ namespace SITD::Engine
     float coneYawRad{0.0f};
     float coneHalfAngleRad{0.384f};
     float flags{0.0f};  // bit0=hasLOS, bit1=isHighAlert, bit2=isHighLevel
+
+    float facingYawRad{0.0f};
+    float pad0{0.0f};
+    float pad1{0.0f};
+    float pad2{0.0f};
   };
-  static_assert(sizeof(DecalEnemyGpuData) == 32);
+  static_assert(sizeof(DecalEnemyGpuData) == 48);
 
   struct D3D11DecalFrameData
   {
@@ -42,6 +47,10 @@ namespace SITD::Engine
     float                                      circleLightIntensity{0.55f};
     float                                      vignetteStrength{0.0f};
     float                                      maxThreatProgress{0.0f};
+    float                                      visionMainHalfRad{0.785398f};   // 45 deg (90 deg full main cone)
+    float                                      visionTotalHalfRad{1.308997f};  // 75 deg (+30 deg peripheral each side)
+    float                                      visionPeripheralRadiusMult{1.0f};
+    bool                                       visionConeOnly{true};
     std::array<float, 4>                       shadowWorldTintRGBA{0.68f, 0.82f, 1.00f, 0.65f};
     std::array<float, 4>                       circleColorRGBA{0.85f, 0.92f, 1.0f, 0.45f};
     std::array<float, 4>                       highAlertCircleColorRGBA{1.0f, 0.58f, 0.18f, 0.68f};

@@ -54,6 +54,10 @@ namespace SITD::Domain
     float baseRadius{420.0f};
     float sneakWeight{3.0f};
     float levelWeight{6.0f};
+    bool  visionConeOnly{true};
+    float mainVisionAngleDeg{90.0f};
+    float peripheralAngleDeg{30.0f};
+    float peripheralRadiusMult{1.0f};
     float backRadiusMult{0.72f};
     float highLevelThreshold{0.0f};
     float highLevelRadiusMult{1.25f};
@@ -67,6 +71,7 @@ namespace SITD::Domain
     float baseFillSpeed{0.85f};
     float decaySpeed{1.40f};
     float highAlertSpeedMult{1.75f};
+    float peripheralSpeedMult{0.45f};
     float backSpeedMult{0.50f};
     float sneakSlowdownFactor{0.45f};
     float maxProximityMult{1.60f};

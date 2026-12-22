@@ -122,6 +122,9 @@ namespace SITD::Domain
     config.baseRadius           = ClampFinite(config.baseRadius, 50.0f, 3000.0f, 420.0f);
     config.sneakWeight          = ClampFinite(config.sneakWeight, 0.0f, 50.0f, 3.0f);
     config.levelWeight          = ClampFinite(config.levelWeight, 0.0f, 50.0f, 6.0f);
+    config.mainVisionAngleDeg   = ClampFinite(config.mainVisionAngleDeg, 15.0f, 180.0f, 90.0f);
+    config.peripheralAngleDeg   = ClampFinite(config.peripheralAngleDeg, 0.0f, 90.0f, 30.0f);
+    config.peripheralRadiusMult = ClampFinite(config.peripheralRadiusMult, 0.30f, 1.00f, 1.0f);
     config.backRadiusMult       = ClampFinite(config.backRadiusMult, 0.25f, 1.0f, 0.72f);
     config.highLevelThreshold   = ClampFinite(config.highLevelThreshold, -50.0f, 100.0f, 0.0f);
     config.highLevelRadiusMult  = ClampFinite(config.highLevelRadiusMult, 1.0f, 2.5f, 1.25f);
@@ -134,6 +137,7 @@ namespace SITD::Domain
     config.baseFillSpeed       = ClampFinite(config.baseFillSpeed, 0.1f, 5.0f, 0.85f);
     config.decaySpeed          = ClampFinite(config.decaySpeed, 0.1f, 5.0f, 1.40f);
     config.highAlertSpeedMult  = ClampFinite(config.highAlertSpeedMult, 1.0f, 4.0f, 1.75f);
+    config.peripheralSpeedMult = ClampFinite(config.peripheralSpeedMult, 0.10f, 1.00f, 0.45f);
     config.backSpeedMult       = ClampFinite(config.backSpeedMult, 0.2f, 1.0f, 0.50f);
     config.sneakSlowdownFactor = ClampFinite(config.sneakSlowdownFactor, 0.0f, 0.75f, 0.45f);
     config.maxProximityMult    = ClampFinite(config.maxProximityMult, 1.0f, 3.0f, 1.60f);
@@ -260,6 +264,10 @@ namespace SITD::Domain
         else if (key == "baseradius") cfg.baseRadius = ParseFloat(val, cfg.baseRadius);
         else if (key == "sneakweight") cfg.sneakWeight = ParseFloat(val, cfg.sneakWeight);
         else if (key == "levelweight") cfg.levelWeight = ParseFloat(val, cfg.levelWeight);
+        else if (key == "visionconeonly") cfg.visionConeOnly = ParseBool(val, cfg.visionConeOnly);
+        else if (key == "mainvisionangledeg") cfg.mainVisionAngleDeg = ParseFloat(val, cfg.mainVisionAngleDeg);
+        else if (key == "peripheralangledeg") cfg.peripheralAngleDeg = ParseFloat(val, cfg.peripheralAngleDeg);
+        else if (key == "peripheralradiusmult") cfg.peripheralRadiusMult = ParseFloat(val, cfg.peripheralRadiusMult);
         else if (key == "backradiusmult") cfg.backRadiusMult = ParseFloat(val, cfg.backRadiusMult);
         else if (key == "highlevelthreshold") cfg.highLevelThreshold = ParseFloat(val, cfg.highLevelThreshold);
         else if (key == "highlevelradiusmult") cfg.highLevelRadiusMult = ParseFloat(val, cfg.highLevelRadiusMult);
@@ -272,6 +280,7 @@ namespace SITD::Domain
         else if (key == "basefillspeed") cfg.baseFillSpeed = ParseFloat(val, cfg.baseFillSpeed);
         else if (key == "decayspeed") cfg.decaySpeed = ParseFloat(val, cfg.decaySpeed);
         else if (key == "highalertspeedmult") cfg.highAlertSpeedMult = ParseFloat(val, cfg.highAlertSpeedMult);
+        else if (key == "peripheralspeedmult") cfg.peripheralSpeedMult = ParseFloat(val, cfg.peripheralSpeedMult);
         else if (key == "backspeedmult") cfg.backSpeedMult = ParseFloat(val, cfg.backSpeedMult);
         else if (key == "sneakslowdownfactor") cfg.sneakSlowdownFactor = ParseFloat(val, cfg.sneakSlowdownFactor);
         else if (key == "maxproximitymult") cfg.maxProximityMult = ParseFloat(val, cfg.maxProximityMult);

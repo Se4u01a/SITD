@@ -68,6 +68,29 @@ namespace SITD::Domain
     return dot < 0.0f;
   }
 
+  VisionZone ClassifyVisionZone(
+    Vec3                     enemyPos,
+    float                    enemyYawRad,
+    Vec3                     playerPos,
+    const OpenStealthConfig& cfg) noexcept
+  {
+    if (Distance2D(enemyPos, playerPos) < 1e-3f) {
+      return VisionZone::Main;
+    }
+    const float yawToPlayer = ComputeHeadingYaw(enemyPos, playerPos);
+    const float absDeg      = std::fabs(WrapAnglePi(yawToPlayer - enemyYawRad)) * (180.0f / std::numbers::pi_v<float>);
+    const float mainHalf    = std::clamp(cfg.mainVisionAngleDeg, 15.0f, 180.0f) * 0.5f;
+    const float totalHalf   = std::min(180.0f, mainHalf + std::max(0.0f, cfg.peripheralAngleDeg));
+
+    if (absDeg <= mainHalf) {
+      return VisionZone::Main;
+    }
+    if (absDeg <= totalHalf) {
+      return VisionZone::Peripheral;
+    }
+    return VisionZone::Outside;
+  }
+
   DetectionRadiusResult ComputeDetectionRadius(
     float                    playerSneak,
     float                    enemyLevel,
@@ -97,6 +120,31 @@ namespace SITD::Domain
     };
   }
 
+  DetectionRadiusResult ComputeVisionDetectionRadius(
+    float                    playerSneak,
+    float                    enemyLevel,
+    VisionZone               zone,
+    bool                     isHighAlert,
+    const OpenStealthConfig& cfg) noexcept
+  {
+    auto        result  = ComputeDetectionRadius(playerSneak, enemyLevel, false, isHighAlert, cfg);
+    const float hardMax = cfg.maxRadius * cfg.hardMaxMultiplier;
+
+    switch (zone) {
+      case VisionZone::Main:
+        result.effectiveRadius = result.visualRadius;
+        break;
+      case VisionZone::Peripheral:
+        result.effectiveRadius = std::clamp(result.visualRadius * cfg.peripheralRadiusMult, cfg.minRadius, hardMax);
+        break;
+      case VisionZone::Outside:
+        result.effectiveRadius =
+          cfg.visionConeOnly ? 0.0f : std::clamp(result.visualRadius * cfg.backRadiusMult, cfg.minRadius, hardMax);
+        break;
+    }
+    return result;
+  }
+
   float ComputeConeFillRate(
     float                    playerSneak,
     float                    distance,
@@ -118,6 +166,38 @@ namespace SITD::Domain
     const float mBackSpeed  = isBehindEnemy ? cfg.backSpeedMult : 1.0f;
 
     return cfg.baseFillSpeed * mAlertSpeed * mBackSpeed * sneakFactor * proximityFactor;
+  }
+
+  float ComputeVisionConeFillRate(
+    float                    playerSneak,
+    float                    distance,
+    float                    effectiveRadius,
+    VisionZone               zone,
+    bool                     isHighAlert,
+    const OpenStealthConfig& cfg) noexcept
+  {
+    if (zone == VisionZone::Outside && cfg.visionConeOnly) {
+      return 0.0f;
+    }
+
+    const float clampedSneak = std::isfinite(playerSneak) ? std::clamp(playerSneak, 0.0f, 100.0f) : 0.0f;
+    const float sneakFactor  = std::clamp(1.0f - (clampedSneak / 100.0f) * cfg.sneakSlowdownFactor, 0.35f, 1.25f);
+
+    float normDist = 0.0f;
+    if (effectiveRadius > 1e-3f && std::isfinite(distance)) {
+      normDist = std::clamp(distance / effectiveRadius, 0.0f, 1.0f);
+    }
+    const float proximityFactor = 1.0f + (1.0f - normDist) * (cfg.maxProximityMult - 1.0f);
+
+    const float mAlertSpeed = isHighAlert ? cfg.highAlertSpeedMult : 1.0f;
+    float       mZoneSpeed  = 1.0f;
+    if (zone == VisionZone::Peripheral) {
+      mZoneSpeed = cfg.peripheralSpeedMult;
+    } else if (zone == VisionZone::Outside) {
+      mZoneSpeed = cfg.backSpeedMult;
+    }
+
+    return cfg.baseFillSpeed * mAlertSpeed * mZoneSpeed * sneakFactor * proximityFactor;
   }
 
   float ComputeMaxCrosshairQueryDistance(const OpenStealthConfig& cfg) noexcept

@@ -132,13 +132,19 @@
 - **Цель:** гарантировать forward-стаггер после сник-атаки в спину (после выхода из `pa_1HMKillMoveBackStab` или `hitstop`) и накладывать на цель метку замедления скорости разворота с 3D-таймером (для серии ударов с 2 рук за спиной врага).
 - **Критерии приёмки:** чистый домен `BackstabDebuff`, lock-free хук `Character::ModifyMovementData` (`0x11A`), синхронность INI/SMF, `.\tools\Dev.ps1 check` и `.\tools\Dev.ps1 deploy` зелёные.
 
+### 5.4. Зоны видимости (`90°` + `30°`/`30°`, слепая зона сзади) и индикация взгляда
+- **Статус:** `DONE`
+- **Зависимости:** `5.3`
+- **Цель:** враги замечают игрока только в пределах сектора видимости (`90°` основной + `30°`/`30°` периферийный с замедленным заполнением, слепая зона `210°` за спиной), а игрок наглядно видит направление взгляда врага в D3D11 и ImGui fallback.
+- **Критерии приёмки:** `ClassifyVisionZone` / `ComputeVisionDetectionRadius` / `ComputeVisionConeFillRate` в `src/domain/`, `Actor::GetHeading(false)` в `EnemySensor`, 48-байтная `DecalEnemyGpuData` + шейдер секторов/шеврона, ImGui fallback, `DebugMenu`, `.\tools\Dev.ps1 check` и `.\tools\Dev.ps1 deploy` зелёные.
+
 ---
 
 ## Этап 6 — Полевая верификация в MO2 (`SBORKA`) и фиксация `v0.1.0-proto1`
 
 ### 6.1. Прогон ручной матрицы `OS-01..OS-09`
 - **Статус:** `TODO`
-- **Зависимости:** `5.3`
+- **Зависимости:** `5.4`
 - **Цель:** подтвердить работу всей механики в реальной игре (`Skyrim SE 1.5.97`, MO2 `SBORKA`, **`SOF9` отключён**, `Requiem`, `Community Shaders`, `Precision`, `SKSE Menu Framework`) и зафиксировать первый прототип тегом.
 - **Критерии приёмки:** пройдены все кейсы `OS-01..OS-09` из `docs/TESTING.md`, 0 крашей и 0 ошибок в `ShadowsInTheDarkness.log`.
 

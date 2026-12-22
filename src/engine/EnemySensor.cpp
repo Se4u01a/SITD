@@ -57,6 +57,16 @@ namespace SITD::Engine
     {
       return Domain::Vec3{p.x, p.y, p.z};
     }
+
+    float GetActorFacingYaw(const RE::Actor* actor) noexcept
+    {
+      if (!actor) {
+        return 0.0f;
+      }
+      // Verified in SE 1.5.97 (ID 36225): matches Character::GetEyeVector yaw and handles immobile races.
+      const float h = actor->GetHeading(false);
+      return std::isfinite(h) ? h : actor->GetAngleZ();
+    }
   }  // namespace
 
   bool EnemySensor::HasGeometricLOS(RE::bhkWorld* world, RE::Actor* source, RE::Actor* target)
@@ -145,7 +155,7 @@ namespace SITD::Engine
         .actorFormId         = formId,
         .combatGroupId       = groupId,
         .position            = ToVec3(actorPos),
-        .facingYawRad        = actor->GetAngleZ(),
+        .facingYawRad        = GetActorFacingYaw(actor),
         .level               = static_cast<float>(actor->GetLevel()),
         .hasLOS              = hasLOS,
         .isHostileOrInCombat = isHostileOrInCombat,
@@ -176,7 +186,7 @@ namespace SITD::Engine
       result.actorFormId   = candidate->GetFormID();
       result.position      = ToVec3(candidate->GetPosition());
       result.torsoPosition = ToVec3(ComputeEyePoint(candidate, 0.58f));
-      result.facingYawRad  = candidate->GetAngleZ();
+      result.facingYawRad  = GetActorFacingYaw(candidate);
       result.level         = static_cast<float>(candidate->GetLevel());
       result.hasLOS        = hasPrecomputedLOS ? knownLOS : (world ? HasGeometricLOS(world, player, candidate) : true);
       result.isValidTarget = (result.actorFormId != 0u);

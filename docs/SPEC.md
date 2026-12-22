@@ -11,11 +11,11 @@
 - **Входит в scope v0.1:**
   - собственный встроенный слой невидимости (адаптированные наработки из `SOF9`: перехват `DoDetect`, `SetActorsDetectionEvent`, подавление `ActorKnowledge` / `CombatGroup` / bump-detection, прозрачность `SetAlpha`/`UpdateAlpha`, теневой шейдер `DA02ArmorShadow`, настраиваемый бонус скорости `SpeedMult` с cosave-защитой `'SITD'`/`'SPDB'`);
   - сессия `Shroud of Shadow` (вход и досрочный выход по toggle-хоткею `X`, работа в бою и вне боя, конечный таймер + поддержка безлимитного режима `<= 0` через API, кулдаун с паузой во время активности);
-  - расчёт кругов обнаружения живых не-союзных NPC по формуле `PlayerSneak` vs `EnemyLevel` с клампами `[MinRadius, MaxRadius]`, множителем опасного врага (`EnemyLevel >= PlayerSneak + k`), `High Alert` и ослаблением со спины (круг рисуется ровным по переднему радиусу, `BackRadiusMult` применяется к логике);
-  - механика растущего красного конуса поиска (поворот к игроку `coneYaw`, рост от центра к границе круга при наличии LOS, откат на последнем `coneYaw`, `High Alert` на всю `CombatGroup` в бою или `detectLevel = 100` без принудительного агра вне боя);
+  - расчёт зон видимости живых не-союзных NPC по формуле `PlayerSneak` vs `EnemyLevel` с клампами `[MinRadius, MaxRadius]`, множителем опасного врага (`EnemyLevel >= PlayerSneak + k`) и `High Alert` (**режим `VisionConeOnly = 1` по умолчанию**: основной сектор `90°` `±45°`, периферийные крылья по `30°` слева и справа `45°..75°` с замедленным заполнением `PeripheralSpeedMult = 0.45`, и полная слепая зона `210°` за спиной врага — со спины враги игрока не замечают);
+  - механика растущего красного конуса поиска (поворот к игроку `coneYaw`, рост от центра к границе круга при нахождении в зоне видимости и наличии LOS, откат на последнем `coneYaw`, `High Alert` на всю `CombatGroup` в бою или `detectLevel = 100` без принудительного агра вне боя);
   - сохранение скрытности при беге и **спринте** (`BreakOnSprint = 0` по умолчанию), флаговые правила раннего срыва (`BreakOnSpellCast`, `BreakOnNonDaggerAttack`, `BreakOnActivate`, `BreakOnDamageTaken`);
   - система **`Ambush` кинжалом** (полноценная стоячая сник-атака с расчётом перков и иммунитетов `Requiem` + `Precision`, C++ колбэки `SITDAPI`, `ModCallbackEvent("SITD_AmbushHit")`, опциональный `AmbushSpell`) + конфигурируемый рывок **`Shadow Dash`** к врагу в прицеле при атаке из `Shroud of Shadow`;
-  - визуализация через `IOpenStealthRenderer` (однопроходный нативный **D3D11 Post-Process & Ground Lighting** с копированием backbuffer RTV: десатурация и холодный синий грейдинг в стиле *Splinter Cell: Conviction* (`ShadowWorldDesaturation`, `ShadowWorldTintRGBA`), мягкая радиальная виньетка по краям экрана в стиле *The Last of Us* / *Assassin's Creed* (`VignetteStrength`), физическое мультипликативное освещение земли внутри радиусов врагов (`CircleLightIntensity`) с исключением игрока, тел врагов и вертикальных поверхностей + тёмно-красный конус поиска; ImGui fallback, off-screen дуга угроз, HUD-таймер и живая панель тюнинга);
+  - визуализация через `IOpenStealthRenderer` (однопроходный нативный **D3D11 Post-Process & Ground Lighting** с копированием backbuffer RTV: десатурация и холодный синий грейдинг в стиле *Splinter Cell: Conviction* (`ShadowWorldDesaturation`, `ShadowWorldTintRGBA`), мягкая радиальная виньетка по краям экрана в стиле *The Last of Us* / *Assassin's Creed* (`VignetteStrength`), физическое мультипликативное освещение земли внутри зоны видимости врагов (`CircleLightIntensity`) — яркий основной сектор `90°`, приглушённые периферийные крылья `30°`/`30°` с разделителями `±45°`, тёмная слепая зона сзади и направленный указатель взгляда (короткая ось + шеврон вдоль `facingYawRad`), с исключением игрока, тел врагов и вертикальных поверхностей + тёмно-красный конус поиска; ImGui fallback, off-screen дуга угроз, HUD-таймер и живая панель тюнинга);
   - публичный C++ ABI (`include/ShadowsInTheDarknessAPI.h`) и Papyrus-обёртки.
 - **Вынесено в последующие этапы (v0.2+, не входит в v0.1, но учитывается в границах домена):**
   - отдельные правила для **лука** в `Shroud of Shadow` (Этап 8);
@@ -63,29 +63,32 @@ $$M_{\text{alert}} = \text{isHighAlert}\ ?\ \text{HighAlertRadiusMult}\ :\ 1.0$$
 
 - **Визуальный (передний) радиус круга:**
   $$\text{visualRadius} = \text{clamp}\big(\text{clampedRadius} \cdot M_{\text{highLevel}} \cdot M_{\text{alert}},\ \text{MinRadius},\ \text{MaxRadius} \cdot \text{HardMaxMultiplier}\big)$$
-- **Эффективный логический радиус обнаружения:**
-  $$\text{effectiveRadius} = \text{clamp}\big(\text{visualRadius} \cdot M_{\text{facing}},\ \text{MinRadius},\ \text{MaxRadius} \cdot \text{HardMaxMultiplier}\big)$$
-  где $M_{\text{facing}} = 1.0$ в передней полусфере врага ($|\Delta\theta| \le 90^\circ$) и $M_{\text{facing}} = \text{BackRadiusMult}$ (дефолт `0.72`) со спины ($|\Delta\theta| > 90^\circ$).
-- **Инвариант стабильного визуала:** вокруг врага всегда рисуется ровный круг радиуса `visualRadius`, не зависящий от угла положения игрока — при обходе врага за спину круг не дёргается, а реальный порог срабатывания конуса со спины уменьшается на `BackRadiusMult`.
+- **Эффективный логический радиус обнаружения (по зоне видимости `VisionZone`):**
+  - При `VisionConeOnly = 1` (по умолчанию):
+    - **Основная зона (`Main`):** $|\Delta\theta| \le \text{MainVisionAngleDeg} / 2$ (дефолт `±45°`, ширина `90°`) → `effectiveRadius = visualRadius`;
+    - **Периферийная зона (`Peripheral`):** от `±45°` до `±(MainVisionAngleDeg / 2 + PeripheralAngleDeg)` (дефолт `45°..75°` слева и справа, суммарная дуга `150°`) → `effectiveRadius = clamp(visualRadius * PeripheralRadiusMult, MinRadius, MaxRadius * HardMaxMultiplier)` (`PeripheralRadiusMult = 1.0` по умолчанию);
+    - **Слепая зона (`Outside`):** $|\Delta\theta| > 75^\circ$ (дуга `210°` за спиной врага) → `effectiveRadius = 0` (**полное отсутствие обнаружения**).
+  - При `VisionConeOnly = 0` (legacy `360°` режим): применяется $M_{\text{facing}} = 1.0$ спереди ($|\Delta\theta| \le 90^\circ$) и `BackRadiusMult` (`0.72`) со спины ($|\Delta\theta| > 90^\circ$).
+- **Инвариант читаемого направления взгляда:** земля подсвечивается строго по секторам (`90°` яркий основной сектор, `30°`/`30°` приглушённые периферийные крылья с разделителями `±45°`, не подсвеченная слепая зона сзади) и помечается направленной осью с шевроном вдоль `facingYawRad` (`Actor::GetHeading(false)`).
 - `HighLevelThreshold` — знаковый сдвиг `k` (`[-50..+100]`, дефолт `0.0`), задающий порог `EnemyLevel >= PlayerSneak + k` для применения `HighLevelRadiusMult` (дефолт `1.25`).
 - `HardMaxMultiplier` (дефолт `1.50`) ограничивает итоговый радиус при одновременном `HighLevel + HighAlert`.
 
 ### 2.3. Конус поиска (`AlertCone`) и `High Alert`
 - У каждого отслеживаемого NPC ведётся `coneProgress ∈ [0.0, 1.0]` и направление `coneYaw`:
-  - **Условие роста:** игрок находится внутри логического круга (`distance <= effectiveRadius`) **и** есть прямая видимость (`hasLOS == true`).
+  - **Условие роста:** игрок находится внутри видимой зоны (`zone != Outside`, либо `VisionConeOnly = 0`), в пределах `effectiveRadius > 0`, `distance <= effectiveRadius` **и** есть прямая видимость (`hasLOS == true`).
   - **Геометрия:** пока конус растёт, `coneYaw` направлен от врага к игроку; длина красного конуса растёт радиально от центра врага к границе круга пропорционально `coneProgress`, с полууглом `ConeHalfAngleDeg`.
   - **Скорость роста (`fillRate` в долях/сек):**
-    $$\text{fillRate} = \text{BaseFillSpeed} \cdot M_{\text{alertSpeed}} \cdot M_{\text{backSpeed}} \cdot \text{sneakFactor} \cdot \text{proximityFactor}$$
-    - `M_backSpeed = isBehind ? BackSpeedMult : 1.0` (`BackSpeedMult = 0.50` по умолчанию — на 50% медленнее при заходе/атаке со спины);
+    $$\text{fillRate} = \text{BaseFillSpeed} \cdot M_{\text{alertSpeed}} \cdot M_{\text{zoneSpeed}} \cdot \text{sneakFactor} \cdot \text{proximityFactor}$$
+    - `M_zoneSpeed`: `1.0` в `Main`, `PeripheralSpeedMult` (`0.45` по умолчанию — заметно медленнее в периферийных крыльях `30°`/`30°`), `0.0` в `Outside` при `VisionConeOnly = 1` (и `BackSpeedMult = 0.50` в legacy-режиме `VisionConeOnly = 0`);
     - `sneakFactor = clamp(1.0 - (PlayerSneak / 100.0) * SneakSlowdownFactor, 0.35, 1.25)`
     - `proximityFactor = 1.0 + (1.0 - clamp(distance / effectiveRadius, 0.0, 1.0)) * (MaxProximityMult - 1.0)` (линейно от `1.0` у границы до `MaxProximityMult = 1.6` вплотную).
-  - **Откат:** при выходе игрока из круга или потере LOS `coneYaw` **замирает** на последнем направлении, а `coneProgress` плавно убывает со скоростью `DecaySpeed` до `0.0`.
+  - **Откат:** при выходе игрока из зоны видимости (в том числе за спину врага) или потере LOS `coneYaw` **замирает** на последнем направлении, а `coneProgress` плавно убывает со скоростью `DecaySpeed` до `0.0`.
   - **Обнаружение (`coneProgress >= 1.0`):**
     1. Немедленный срыв `Shroud of Shadow` (`BreakReason::DetectedByCone`);
     2. Снятие встроенного слоя невидимости (`DetectionOverrides` + `PlayerVisualController`);
     3. **Если враг враждебен / в бою:** раскрытие актуальной позиции игрока заметившему и всей его `CombatGroup` (`detectLevel = 100`, `kTargetKnown`, `lastKnownLoc = playerPos`) + наложение `HighAlert` (`HighAlertDuration`, дефолт `7.0 с`) на заметившего и **всех членов его `CombatGroup`**;
     4. **Если NPC нейтральный вне боя:** просто раскрытие `detectLevel = 100` в `ActorKnowledge` **без принудительного перевода в бой / агра** (плюс `HighAlert` на самого NPC).
-- **Близкая активация (`High Alert`):** если игрок активирует `Shroud of Shadow` уже внутри `effectiveRadius * CloseActivationRatio` врага, на этого врага сразу вешается `High Alert`.
+- **Близкая активация (`High Alert`):** если игрок активирует `Shroud of Shadow` уже внутри видимой зоны врага (`zone != Outside` или `VisionConeOnly = 0`), при `hasLOS = true` и дистанции `<= effectiveRadius * CloseActivationRatio`, на этого врага сразу вешается `High Alert`. Со спины врага `High Alert` при активации **не** срабатывает.
 
 ### 2.4. Система `Ambush` (кинжал v0.1) и `Shadow Dash`
 - **Квалификация оружия (`RequireDagger = 1` по умолчанию):**
@@ -119,8 +122,8 @@ $$M_{\text{alert}} = \text{isHighAlert}\ ?\ \text{HighAlertRadiusMult}\ :\ 1.0$$
 - `[Timings]`: `Duration`, `Cooldown`, `PauseCooldownWhileActive`, `ResetCooldownOnKill`, `AmbushWindow`, `HighAlertDuration`
 - `[Shroud]`: `SpeedBonus`, `PlayerStealthAlpha`, `ShadowEffectShader`, `ShroudEnterSound`, `ShroudAmbientVolume`, `RequireDaggerToEnter`, `BreakOnEquipNonDagger`, `BreakOnSprint`, `BreakOnSpellCast`, `BreakOnNonDaggerAttack`, `BreakOnActivate`, `BreakOnDamageTaken`
 - `[Phantom]`: `EnableEntryPhantom`, `EntryPhantomDuration`, `UseGhostTrailsDefault`, `PhantomColorRGBA`, `PhantomIntensity`, `PhantomRimPower`, `EnableDashGhosts`, `DashGhostCount`, `DashGhostInterval`, `DashGhostLifetime`, `DashGhostColorRGBA`, `DashGhostIntensity`, `DashGhostRimPower`
-- `[DetectionCircle]`: `MinRadius`, `MaxRadius`, `BaseRadius`, `SneakWeight`, `LevelWeight`, `BackRadiusMult`, `HighLevelThreshold`, `HighLevelRadiusMult`, `HighAlertRadiusMult`, `HardMaxMultiplier`, `CloseActivationRatio`, `ScanRadius`
-- `[AlertCone]`: `ConeHalfAngleDeg`, `BaseFillSpeed`, `DecaySpeed`, `HighAlertSpeedMult`, `BackSpeedMult`, `SneakSlowdownFactor`, `MaxProximityMult`
+- `[DetectionCircle]`: `MinRadius`, `MaxRadius`, `BaseRadius`, `SneakWeight`, `LevelWeight`, `VisionConeOnly`, `MainVisionAngleDeg`, `PeripheralAngleDeg`, `PeripheralRadiusMult`, `BackRadiusMult`, `HighLevelThreshold`, `HighLevelRadiusMult`, `HighAlertRadiusMult`, `HardMaxMultiplier`, `CloseActivationRatio`, `ScanRadius`
+- `[AlertCone]`: `ConeHalfAngleDeg`, `BaseFillSpeed`, `DecaySpeed`, `HighAlertSpeedMult`, `PeripheralSpeedMult`, `BackSpeedMult`, `SneakSlowdownFactor`, `MaxProximityMult`
 - `[Ambush]`: `ApplySneakAttack`, `RequireDagger`, `EnableShadowDash`, `ShadowBlink`, `ShadowBlinkDelay`, `AmbushPairedBackstab`, `AmbushPairedSpeed`, `ShadowDashMaxDistance`, `ShadowDashCircleRatio`, `ShadowDashStopOffset`, `ShadowDashSpeed`, `ShadowDashDissolveAlpha`, `ShadowDashFovBoost`, `ShadowDashSound`, `AmbushHitSound`, `AmbushMuteAmbient`, `AmbushMuteKillMoveSound`, `AmbushSlowMo`, `AmbushSlowWorld`, `AmbushSlowPlayer`, `AmbushSlowHold`, `AmbushSlowEaseOut`, `AmbushBackstabAnim`, `AmbushAnimSpeed`, `AmbushAnimEvent`, `AmbushDamageMult`, `AmbushHitstop`, `AmbushSlashVfx`, `ShadowDashBehindTarget`, `AmbushSpell`, `AmbushBackstabStagger`, `AmbushStaggerMagnitude`, `AmbushStaggerBypassImmunity`
 - `[ShadowMark]`: `EnableTurnSlowMark`, `MarkOnlyFromBehind`, `MarkDuration`, `MarkTurnSpeedMult`, `MarkMaxTurnDegPerSec`, `EnableMarkVisual`
 - `[Triggers]`: `HotkeyScanCode` (`45` = `X`)
@@ -137,18 +140,19 @@ $$M_{\text{alert}} = \text{isHighAlert}\ ?\ \text{HighAlertRadiusMult}\ :\ 1.0$$
    - *Then* на `10.0 с` `Shroud of Shadow` завершается, снимается невидимость/визуал/`SpeedBonus`, и только после этого запускается КД `8.0 с`.
    - *When* игрок повторно нажимает `X` на `3.0 с`.
    - *Then* режим досрочно выключается и запускается КД `8.0 с`.
-2. **Расчёт круга `Sneak` vs `EnemyLevel`, порог `HighLevel` и стабильный визуал со спины:**
-   - *Given* `MinRadius = 180`, `MaxRadius = 700`, `BaseRadius = 420`, `SneakWeight = 3.0`, `LevelWeight = 6.0`, `HighLevelThreshold = 0.0`, `HighLevelRadiusMult = 1.25`, `BackRadiusMult = 0.72`.
-   - *When* `Sneak = 100`, `EnemyLevel = 1` → `visualRadius = 180`, `effectiveRadius = 180`.
+2. **Расчёт зоны видимости (`90°` + `30°`/`30°`), порог `HighLevel` и слепая зона сзади:**
+   - *Given* `MinRadius = 180`, `MaxRadius = 700`, `BaseRadius = 420`, `SneakWeight = 3.0`, `LevelWeight = 6.0`, `HighLevelThreshold = 0.0`, `HighLevelRadiusMult = 1.25`, `VisionConeOnly = 1`, `MainVisionAngleDeg = 90.0`, `PeripheralAngleDeg = 30.0`, `PeripheralSpeedMult = 0.45`.
+   - *When* `Sneak = 100`, `EnemyLevel = 1` → `visualRadius = 180`, в `Main` (`±45°`) `effectiveRadius = 180`.
    - *When* `Sneak = 30`, `EnemyLevel = 35` (`35 >= 30 + 0`) → применяется `HighLevelRadiusMult = 1.25`.
-   - *When* игрок обходит врага за спину (`angle > 90°`) → `visualRadius` **не меняется**, а `effectiveRadius` уменьшается на `BackRadiusMult`.
+   - *When* игрок стоит сзади врага (`|Δθ| > 75°`) → `effectiveRadius = 0`, конус не растёт, `HighAlert` при близкой активации не срабатывает.
+   - *When* игрок стоит в периферийном крыле (`45° < |Δθ| <= 75°`) → конус растёт в `PeripheralSpeedMult = 0.45` раза медленнее, чем в основном секторе `±45°`.
 3. **Спринт не ломает режим, каст и не-кинжал сбрасывают:**
    - *Given* активен `Shroud of Shadow`, `BreakOnSprint = 0`, `BreakOnSpellCast = 1`, `BreakOnNonDaggerAttack = 1`.
    - *When* игрок спринтит вне кругов → режим остаётся активным.
    - *When* игрок кастует заклинание или бьёт мечом/луком → режим немедленно сбрасывается без открытия `AmbushWindow`.
-4. **Рост и откат конуса, `CombatGroup` vs нейтральный NPC:**
-   - *Given* игрок входит в логический круг врага при `hasLOS = true`.
-   - *When* `coneProgress` доходит до `0.6`, затем игрок выходит за укрытие (`hasLOS = false`) → `coneYaw` замирает, `coneProgress` откатывается к `0.0` без срыва.
+4. **Рост и откат конуса, уход за спину, `CombatGroup` vs нейтральный NPC:**
+   - *Given* игрок входит в видимую зону врага при `hasLOS = true`.
+   - *When* `coneProgress` доходит до `0.6`, затем игрок выходит за укрытие (`hasLOS = false`) **или** заходит за спину врага (`|Δθ| > 75°`) → `coneYaw` замирает, `coneProgress` откатывается к `0.0` без срыва.
    - *When* конус доходит до `1.0` у врага в бою → срыв режима, раскрытие позиции и `HighAlert` на всю `CombatGroup`.
    - *When* конус доходит до `1.0` у нейтрального NPC вне боя → срыв режима и `detectLevel = 100` без принудительного агра.
 5. **`Ambush` кинжалом стоя и `Shadow Dash`:**

@@ -66,7 +66,12 @@ namespace
     EXPECT(!defaults.breakOnDamageTaken);
     EXPECT(NearlyEqual(defaults.minRadius, 180.0f));
     EXPECT(NearlyEqual(defaults.maxRadius, 700.0f));
+    EXPECT(defaults.visionConeOnly);
+    EXPECT(NearlyEqual(defaults.mainVisionAngleDeg, 90.0f));
+    EXPECT(NearlyEqual(defaults.peripheralAngleDeg, 30.0f));
+    EXPECT(NearlyEqual(defaults.peripheralRadiusMult, 1.0f));
     EXPECT(NearlyEqual(defaults.highLevelThreshold, 0.0f));
+    EXPECT(NearlyEqual(defaults.peripheralSpeedMult, 0.45f));
     EXPECT(NearlyEqual(defaults.backSpeedMult, 0.50f));
     EXPECT(NearlyEqual(defaults.maxProximityMult, 1.60f));
     EXPECT(NearlyEqual(defaults.coneColorRGBA[0], 0.58f));
@@ -136,6 +141,10 @@ MaxRadius=850.0
 BaseRadius=450.0
 SneakWeight=3.5
 LevelWeight=7.0
+VisionConeOnly=0
+MainVisionAngleDeg=110.0
+PeripheralAngleDeg=25.0
+PeripheralRadiusMult=0.80
 BackRadiusMult=0.65
 HighLevelThreshold=-5.0
 HighLevelRadiusMult=1.40
@@ -149,6 +158,7 @@ ConeHalfAngleDeg=25.0
 BaseFillSpeed=1.10
 DecaySpeed=1.50
 HighAlertSpeedMult=2.0
+PeripheralSpeedMult=0.35
 BackSpeedMult=0.60
 SneakSlowdownFactor=0.50
 MaxProximityMult=1.80
@@ -243,6 +253,10 @@ LogLevel=debug
     EXPECT(NearlyEqual(cfg.baseRadius, 450.0f));
     EXPECT(NearlyEqual(cfg.sneakWeight, 3.5f));
     EXPECT(NearlyEqual(cfg.levelWeight, 7.0f));
+    EXPECT(!cfg.visionConeOnly);
+    EXPECT(NearlyEqual(cfg.mainVisionAngleDeg, 110.0f));
+    EXPECT(NearlyEqual(cfg.peripheralAngleDeg, 25.0f));
+    EXPECT(NearlyEqual(cfg.peripheralRadiusMult, 0.80f));
     EXPECT(NearlyEqual(cfg.backRadiusMult, 0.65f));
     EXPECT(NearlyEqual(cfg.highLevelThreshold, -5.0f));
     EXPECT(NearlyEqual(cfg.highLevelRadiusMult, 1.40f));
@@ -255,6 +269,7 @@ LogLevel=debug
     EXPECT(NearlyEqual(cfg.baseFillSpeed, 1.10f));
     EXPECT(NearlyEqual(cfg.decaySpeed, 1.50f));
     EXPECT(NearlyEqual(cfg.highAlertSpeedMult, 2.0f));
+    EXPECT(NearlyEqual(cfg.peripheralSpeedMult, 0.35f));
     EXPECT(NearlyEqual(cfg.backSpeedMult, 0.60f));
     EXPECT(NearlyEqual(cfg.sneakSlowdownFactor, 0.50f));
     EXPECT(NearlyEqual(cfg.maxProximityMult, 1.80f));
@@ -333,8 +348,12 @@ PlayerStealthAlpha=-5
 [DetectionCircle]
 MinRadius=500
 MaxRadius=200
+MainVisionAngleDeg=500
+PeripheralAngleDeg=-10
+PeripheralRadiusMult=0.05
 HighLevelThreshold=-999
 [AlertCone]
+PeripheralSpeedMult=2.5
 MaxProximityMult=0.2
 [Ambush]
 ShadowDashMaxDistance=5
@@ -353,7 +372,11 @@ LogLevel=nonsense
     EXPECT(NearlyEqual(cfg.playerStealthAlpha, 0.05f));
     EXPECT(NearlyEqual(cfg.minRadius, 500.0f));
     EXPECT(NearlyEqual(cfg.maxRadius, 500.0f));  // maxRadius clamped >= minRadius
+    EXPECT(NearlyEqual(cfg.mainVisionAngleDeg, 180.0f));
+    EXPECT(NearlyEqual(cfg.peripheralAngleDeg, 0.0f));
+    EXPECT(NearlyEqual(cfg.peripheralRadiusMult, 0.30f));
     EXPECT(NearlyEqual(cfg.highLevelThreshold, -50.0f));
+    EXPECT(NearlyEqual(cfg.peripheralSpeedMult, 1.0f));
     EXPECT(NearlyEqual(cfg.maxProximityMult, 1.0f));
     EXPECT(NearlyEqual(cfg.shadowDashMaxDistance, 100.0f));
     EXPECT(NearlyEqual(cfg.shadowDashStopOffset, 200.0f));
@@ -1098,6 +1121,112 @@ LogLevel=nonsense
     EXPECT(NearlyEqual(parsed.markMaxTurnDegPerSec, 360.0f));
     EXPECT(!parsed.enableMarkVisual);
   }
+
+  void TestVisionConeAndPeripheralDetection()
+  {
+    using namespace SITD::Domain;
+
+    const float kDeg2Rad = std::numbers::pi_v<float> / 180.0f;
+    auto        posAtDeg = [kDeg2Rad](float deg, float dist) {
+      return Vec3{std::sin(deg * kDeg2Rad) * dist, std::cos(deg * kDeg2Rad) * dist, 0.0f};
+    };
+
+    OpenStealthConfig cfg{};
+    cfg.visionConeOnly       = true;
+    cfg.mainVisionAngleDeg   = 90.0f;  // +/-45 deg
+    cfg.peripheralAngleDeg   = 30.0f;  // 45..75 deg L/R
+    cfg.peripheralRadiusMult = 1.0f;
+    cfg.peripheralSpeedMult  = 0.45f;
+    cfg.baseFillSpeed        = 1.0f;
+    cfg.decaySpeed           = 2.0f;
+    cfg.cooldown             = 0.0f;
+    cfg.closeActivationRatio = 0.80f;
+    cfg.highAlertDuration    = 7.0f;
+
+    const Vec3 origin{0.0f, 0.0f, 0.0f};
+    // 1. Angle zone classification (enemy facing North, yaw = 0).
+    EXPECT(ClassifyVisionZone(origin, 0.0f, posAtDeg(0.0f, 200.0f), cfg) == VisionZone::Main);
+    EXPECT(ClassifyVisionZone(origin, 0.0f, posAtDeg(44.0f, 200.0f), cfg) == VisionZone::Main);
+    EXPECT(ClassifyVisionZone(origin, 0.0f, posAtDeg(-44.0f, 200.0f), cfg) == VisionZone::Main);
+    EXPECT(ClassifyVisionZone(origin, 0.0f, posAtDeg(46.0f, 200.0f), cfg) == VisionZone::Peripheral);
+    EXPECT(ClassifyVisionZone(origin, 0.0f, posAtDeg(-46.0f, 200.0f), cfg) == VisionZone::Peripheral);
+    EXPECT(ClassifyVisionZone(origin, 0.0f, posAtDeg(74.0f, 200.0f), cfg) == VisionZone::Peripheral);
+    EXPECT(ClassifyVisionZone(origin, 0.0f, posAtDeg(-74.0f, 200.0f), cfg) == VisionZone::Peripheral);
+    EXPECT(ClassifyVisionZone(origin, 0.0f, posAtDeg(76.0f, 200.0f), cfg) == VisionZone::Outside);
+    EXPECT(ClassifyVisionZone(origin, 0.0f, posAtDeg(-90.0f, 200.0f), cfg) == VisionZone::Outside);
+    EXPECT(ClassifyVisionZone(origin, 0.0f, posAtDeg(180.0f, 200.0f), cfg) == VisionZone::Outside);
+
+    // 2. Effective radius & fill rate per zone.
+    const auto rMain   = ComputeVisionDetectionRadius(20.0f, 10.0f, VisionZone::Main, false, cfg);
+    const auto rPeriph = ComputeVisionDetectionRadius(20.0f, 10.0f, VisionZone::Peripheral, false, cfg);
+    const auto rOut    = ComputeVisionDetectionRadius(20.0f, 10.0f, VisionZone::Outside, false, cfg);
+    EXPECT(rMain.effectiveRadius > 0.0f);
+    EXPECT(NearlyEqual(rPeriph.effectiveRadius, rMain.visualRadius));
+    EXPECT(NearlyEqual(rOut.effectiveRadius, 0.0f));
+
+    const float mainRate   = ComputeVisionConeFillRate(0.0f, 200.0f, rMain.effectiveRadius, VisionZone::Main, false, cfg);
+    const float periphRate = ComputeVisionConeFillRate(0.0f, 200.0f, rPeriph.effectiveRadius, VisionZone::Peripheral, false, cfg);
+    const float outRate    = ComputeVisionConeFillRate(0.0f, 200.0f, 0.0f, VisionZone::Outside, false, cfg);
+    EXPECT(NearlyEqual(periphRate, mainRate * 0.45f));
+    EXPECT(NearlyEqual(outRate, 0.0f));
+
+    // Legacy 360-degree mode preserves backRadiusMult & backSpeedMult.
+    auto legacyCfg           = cfg;
+    legacyCfg.visionConeOnly = false;
+    const auto  rLegacyBack  = ComputeVisionDetectionRadius(20.0f, 10.0f, VisionZone::Outside, false, legacyCfg);
+    const float legacyBackRt = ComputeVisionConeFillRate(0.0f, 400.0f, 400.0f, VisionZone::Outside, false, legacyCfg);
+    EXPECT(rLegacyBack.effectiveRadius > 0.0f);
+    EXPECT(NearlyEqual(legacyBackRt, legacyCfg.baseFillSpeed * legacyCfg.backSpeedMult));
+
+    // 3. Controller: blind spot behind enemy (no cone growth, no close-activation HighAlert).
+    OpenStealthController ctrl(cfg);
+    std::vector<Command>  cmds;
+    EXPECT(ctrl.ToggleHotkey(cmds) == StartResult::Accepted);
+
+    std::vector<EnemySample> enemy{
+      EnemySample{501u, 0u, origin, 0.0f, 10.0f, true, true},
+    };
+    FrameInput input{};
+    input.deltaSeconds   = 0.25f;
+    input.playerPosition = posAtDeg(180.0f, 50.0f);  // right behind enemy!
+    input.playerSneak    = 15.0f;
+    input.enemies        = enemy;
+    for (int i = 0; i < 8; ++i) {
+      cmds.clear();
+      ctrl.Tick(input, cmds);
+    }
+    EXPECT(ctrl.IsActive());
+    EXPECT(NearlyEqual(ctrl.GetEnemyConeProgress(501u), 0.0f));
+    EXPECT(!ctrl.IsEnemyHighAlert(501u));
+
+    // 4. Peripheral wing (60 deg) fills slower than Main (0 deg) at the same distance.
+    input.playerPosition = posAtDeg(60.0f, 200.0f);
+    ctrl.Tick(input, cmds);
+    const float periphProg = ctrl.GetEnemyConeProgress(501u);
+    EXPECT(periphProg > 0.0f);
+
+    cmds.clear();
+    ctrl.Reset(cmds);
+    cmds.clear();
+    EXPECT(ctrl.ToggleHotkey(cmds) == StartResult::Accepted);
+    input.playerPosition = posAtDeg(0.0f, 200.0f);
+    ctrl.Tick(input, cmds);
+    const float mainProg = ctrl.GetEnemyConeProgress(501u);
+    EXPECT(mainProg > periphProg * 1.9f);
+    EXPECT(ctrl.IsEnemyHighAlert(501u));  // front close activation DOES trigger HighAlert!
+
+    // 5. Slipping behind enemy freezes coneYaw and decays coneProgress to 0 without breaking stealth.
+    const float frozenYaw = ctrl.GetRenderFrame().enemies[0].coneYawRad;
+    input.playerPosition  = posAtDeg(180.0f, 120.0f);
+    input.deltaSeconds    = 0.10f;
+    ctrl.Tick(input, cmds);
+    EXPECT(ctrl.IsActive());
+    EXPECT(ctrl.GetEnemyConeProgress(501u) < mainProg);
+    EXPECT(NearlyEqual(ctrl.GetRenderFrame().enemies[0].coneYawRad, frozenYaw));
+    input.deltaSeconds = 1.0f;
+    ctrl.Tick(input, cmds);
+    EXPECT(NearlyEqual(ctrl.GetEnemyConeProgress(501u), 0.0f));
+  }
 }  // namespace
 
 int main()
@@ -1115,6 +1244,7 @@ int main()
   TestDetectionSnapshotSeqlock();
   TestCrosshairQueryDistanceAndLiveDurationUpdate();
   TestBackstabDebuffAndMarkTracker();
+  TestVisionConeAndPeripheralDetection();
 
   std::cout << "ShadowsInTheDarkness.Tests: " << g_passed << " assertions passed, " << g_failed << " failed\n";
   return g_failed == 0 ? 0 : 1;

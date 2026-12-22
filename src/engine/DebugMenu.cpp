@@ -197,7 +197,16 @@ namespace SITD::Engine
         changed |= api.sliderFloat("Base Radius", &g_uiConfig.baseRadius, 100.0f, 1500.0f, "%.0f", 0);
         changed |= api.sliderFloat("Sneak Weight", &g_uiConfig.sneakWeight, 0.0f, 15.0f, "%.2f", 0);
         changed |= api.sliderFloat("Level Weight", &g_uiConfig.levelWeight, 0.0f, 20.0f, "%.2f", 0);
-        changed |= api.sliderFloat("Back Radius Mult (Logic)", &g_uiConfig.backRadiusMult, 0.25f, 1.0f, "%.2f", 0);
+        changed |= api.checkbox("Vision Cone Only (Blind Behind)", &g_uiConfig.visionConeOnly);
+        changed |= api.sliderFloat("Main Vision Angle (deg)", &g_uiConfig.mainVisionAngleDeg, 15.0f, 180.0f, "%.0f", 0);
+        changed |= api.sliderFloat("Peripheral Wing (deg each side)", &g_uiConfig.peripheralAngleDeg, 0.0f, 90.0f, "%.0f", 0);
+        if (g_uiConfig.peripheralAngleDeg > 0.5f) {
+          changed |= api.sliderFloat("Peripheral Radius Mult", &g_uiConfig.peripheralRadiusMult, 0.30f, 1.00f, "%.2f", 0);
+          changed |= api.sliderFloat("Peripheral Fill Speed Mult", &g_uiConfig.peripheralSpeedMult, 0.10f, 1.00f, "%.2f", 0);
+        }
+        if (!g_uiConfig.visionConeOnly) {
+          changed |= api.sliderFloat("Back Radius Mult (Logic)", &g_uiConfig.backRadiusMult, 0.25f, 1.0f, "%.2f", 0);
+        }
         changed |= api.sliderFloat("High-Level Threshold (k)", &g_uiConfig.highLevelThreshold, -50.0f, 50.0f, "%.0f", 0);
         changed |= api.sliderFloat("High-Level Radius Mult", &g_uiConfig.highLevelRadiusMult, 1.0f, 2.5f, "%.2f", 0);
         changed |= api.sliderFloat("High Alert Radius Mult", &g_uiConfig.highAlertRadiusMult, 1.0f, 2.5f, "%.2f", 0);
@@ -209,7 +218,9 @@ namespace SITD::Engine
         changed |= api.sliderFloat("Cone Base Fill Speed (/s)", &g_uiConfig.baseFillSpeed, 0.1f, 4.0f, "%.2f", 0);
         changed |= api.sliderFloat("Cone Decay Speed (/s)", &g_uiConfig.decaySpeed, 0.1f, 5.0f, "%.2f", 0);
         changed |= api.sliderFloat("High Alert Fill Speed Mult", &g_uiConfig.highAlertSpeedMult, 1.0f, 4.0f, "%.2f", 0);
-        changed |= api.sliderFloat("Behind Enemy Fill Speed Mult", &g_uiConfig.backSpeedMult, 0.2f, 1.0f, "%.2f", 0);
+        if (!g_uiConfig.visionConeOnly) {
+          changed |= api.sliderFloat("Behind Enemy Fill Speed Mult", &g_uiConfig.backSpeedMult, 0.2f, 1.0f, "%.2f", 0);
+        }
         changed |= api.sliderFloat("Sneak Slowdown Factor", &g_uiConfig.sneakSlowdownFactor, 0.0f, 0.75f, "%.2f", 0);
         changed |= api.sliderFloat("Max Proximity Speed Mult", &g_uiConfig.maxProximityMult, 1.0f, 3.0f, "%.2f", 0);
       }
