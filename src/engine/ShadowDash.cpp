@@ -27,7 +27,7 @@ namespace SITD::Engine
     constexpr RE::FormID   kPairedBackstabIdleId   = 0x000F465Au;  // Skyrim.esm pa_1HMKillMoveBackStab (zero CTDA conditions)
     constexpr RE::FormID   kActorTypeNpcKeywordId  = 0x00013794u;  // Skyrim.esm ActorTypeNPC
     constexpr auto         kShadowAmbushGraphVar   = "bSITD_ShadowAmbush";
-    constexpr RE::FormID   kShroudEnterSoundId     = 0x0007E5C1u;  // Skyrim.esm MAGIllusionInvisibilityInMonoSD (clean ~1.0s shadow entry)
+    constexpr RE::FormID   kShroudEnterSoundId     = 0x0010F720u;  // Skyrim.esm MAGPerkShadowWarriorFire2D (classic Shroud of Shadow entry sound)
     constexpr RE::FormID   kBlinkWhooshSoundId     = 0x0003F3D7u;  // Skyrim.esm VOCShoutFXSprintFireSD (crisp whirlwind dash whoosh, no voice)
     constexpr RE::FormID   kAmbushSneakHitSoundId  = 0x000C06CEu;  // Skyrim.esm UISneakAttack (2D crisp sneak-attack impact stinger)
     constexpr auto         kWizardingPlugin        = "WizardingTraversal.esl";
@@ -58,6 +58,7 @@ namespace SITD::Engine
     std::atomic<float>                  g_speedBoostMult{1.0f};
     std::atomic<bool>                   g_localHitstopActive{false};
     std::atomic<RE::FormID>             g_localHitstopTargetId{0u};
+    RE::BSSoundHandle                   g_shroudEnterSoundHandle{};
 
     void PlayerModifyAnimUpdateThunk(RE::Actor* self, RE::BSAnimationUpdateData& data)
     {
@@ -623,8 +624,17 @@ namespace SITD::Engine
     if (!config.shroudEnterSound || !player) {
       return;
     }
-    const auto pos = player->GetPosition();
-    PlaySoundByFormId(kShroudEnterSoundId, &pos);
+    if (g_shroudEnterSoundHandle.IsPlaying()) {
+      (void)g_shroudEnterSoundHandle.Stop();
+    }
+    auto* audio = RE::BSAudioManager::GetSingleton();
+    auto* sound = RE::TESForm::LookupByID<RE::BGSSoundDescriptorForm>(kShroudEnterSoundId);
+    if (!audio || !sound) {
+      return;
+    }
+    if (audio->GetSoundHandle(g_shroudEnterSoundHandle, sound)) {
+      (void)g_shroudEnterSoundHandle.Play();
+    }
   }
 
   void ShadowDash::SetCollisions(RE::PlayerCharacter* player, bool off) noexcept
@@ -940,6 +950,9 @@ namespace SITD::Engine
 
   void ShadowDash::RestoreAudioDuckingNow() noexcept
   {
+    if (g_shroudEnterSoundHandle.IsPlaying()) {
+      (void)g_shroudEnterSoundHandle.Stop();
+    }
     ambushAudioDuckTimer_ = 0.0f;
     bool anyRestored      = false;
     auto restoreOne       = [&anyRestored](CategoryDuckState& st) {

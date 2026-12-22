@@ -340,3 +340,4 @@
   - `[Ambush] ShadowDashSound=1` — `0x0003F3D7 VOCShoutFXSprintFireSD` (стремительный стерео-вжух в фиксированной точке старта `originPos` без `SetObjectToFollow`, чтобы телепорт не вызывал 3D-искажений).
   - `[Ambush] AmbushHitSound=1` — `0x000C06CE UISneakAttack` (чистый 2D отклик скрытной атаки) + `0x000DAB81 NPCKillSlash` на непарных ударах.
 - `AmbushMuteAmbient` переведён в `0` по умолчанию (сохранён как опция в INI и меню).
+- По запросу пользователя для входа в Покров теней (`ShroudEnterSound=1`) возвращён классический 2D-звук `0x0010F720 MAGPerkShadowWarriorFire2D` через управляемый `g_shroudEnterSoundHandle` (с остановкой предыдущего экземпляра при повторном входе/спаме `X` и на `Reset()`).
