@@ -234,9 +234,9 @@ float4 PSMain(VSOut input) : SV_Target
                                        (1.0 - smoothstep(tipDist * 0.65, tipDist + 28.0, localFwd)) * mainRad;
                     float gazeAccent = max(softChev * 0.26, softBeam * 0.18);
 
-                    float zoneBrightness = max(mainMask * centerFocus, max(periphMask * 0.40, backMask * 0.22));
+                    float zoneBrightness = max(mainMask * centerFocus, max(periphMask * 0.48, backMask * 0.22));
                     float normR          = saturate(r / max(radius, 1.0));
-                    float falloff        = lerp(1.0, 0.52, pow(normR, 1.30));
+                    float falloff        = lerp(1.0, 0.68, pow(normR, 1.25));
                     float litWeight      = saturate(max(zoneBrightness, gazeAccent)) * groundMask * losAlpha;
 
                     float4 baseCol   = isHighAlert ? g_HighAlertColor : g_CircleColor;
@@ -285,9 +285,12 @@ float4 PSMain(VSOut input) : SV_Target
                 // Apply physical multiplicative ground lighting inside detection circles:
                 // brightens illuminated ground & restores color contrast while keeping dark grass/shadows crisp!
                 if (bestLitWeight > 0.002) {
-                    float  w           = saturate(bestLitWeight * fade);
-                    float3 litGround   = sceneRGB * (1.0 + bestLitTint * (bestLitBoost * 1.35)) + bestLitTint * (0.022 * bestLitBoost);
-                    col                = lerp(col, litGround, w);
+                    float  w             = saturate(pow(bestLitWeight, 0.75) * fade);
+                    float3 neutralGround = lerp(float3(luma, luma, luma), sceneRGB, 0.18);
+                    float3 tintedBase    = neutralGround * (0.95 + bestLitTint * (bestLitBoost * 1.15));
+                    float3 whiteLift     = bestLitTint * (0.24 + 0.34 * luma) * saturate(bestLitBoost * 1.15);
+                    float3 litGround     = lerp(tintedBase + whiteLift, bestLitTint * (0.58 + 0.42 * luma), saturate(bestLitBoost * 0.38));
+                    col                  = lerp(col, litGround, w);
                 }
 
                 // Apply deep diffused crimson alert shadow (preserves ground contrast without hard painted edges).

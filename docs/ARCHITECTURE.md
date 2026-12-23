@@ -80,11 +80,12 @@
    - `GameEvents` отслеживает состояние клавиши `X` (`g_hotkeyHeld` + `g_hotkeyBlockHoldUntilRelease`, очистка `IsUp()` выполняется до проверки открытых меню), предотвращая выход из `Shroud` при `HotkeyCanCancelShroud = 0` и ложный заряд на первом нажатии входа.
 9. **Эмуляция скрытности стоя (`SneakStateEmulation`, `Skyrim SE 1.5.97`, `[OK]`):**
    - Управляется флагом `[Shroud] CountAsSneaking = 1` (активна во время `Shroud of Shadow` и `AmbushWindow` при `ApplySneakAttack = 1`).
-   - 3 точечных `write_call<5>` хука на вызовы `ActorState::DoGetMoveModeBits(rcx, 0x200)` (`SE ID 38030`), проверяющих **только равенство указателя** `a_state == player->AsActorState()` (без разыменования, т.к. `ID 21118` передаёт `(ActorState*)0xB8` для null/non-Actor):
-     - `REL::ID(21118) + 0x30` (`GameFunc__native::IsSneaking` — все `TESCondition` перков, заклинаний, магических эффектов, диалогов, AI-пакетов и консоли);
-     - `REL::ID(54156) + 0x19` (`papyrus__Actor::IsSneaking` — все Papyrus-скрипты `Actor.IsSneaking()`);
-     - `REL::ID(19632) + 0x19` (`Actor::IsSneaking` — карманная кража, сник-атаки, VATS, скрытность при преступлениях, LOS).
-   - Поле `actorState1.sneaking` намеренно остаётся `0`, что полностью исключает замедление `NPC_Sneaking_MT`, смену анимаций в OAR и конфликты с `STB.dll` (блокировка спринта, присед от `TKDodge`, `AttackBlockLock`, борьба за `SetAlpha`). При смене состояния мгновенно вызывается `ActiveEffect::EvaluateConditions(0.0f, true)` (через предварительный снимок списка эффектов) и нулевой `CarryWeight`-толчок для пересчёта перков скорости.
+   - 6 точечных `write_call<5>` хуков (с RAII `thread_local int g_bypassDepth`):
+     - `REL::ID(21118) + 0x30` (`GameFunc__native::IsSneaking` → `DoGetMoveModeBits(rcx, 0x200)` без разыменования `a_state`, т.к. `ID 21118` передаёт `(ActorState*)0xB8` для null/non-Actor — все `TESCondition` перков, заклинаний, магических эффектов, диалогов, AI-пакетов и консоли);
+     - `REL::ID(54156) + 0x19` (`papyrus__Actor::IsSneaking` → `DoGetMoveModeBits` — все Papyrus-скрипты `Actor.IsSneaking()`);
+     - `REL::ID(42844) + 0x1A9` (`CalculateCriticalAndSneakAttack` → `Actor::IsSneaking`) и `REL::ID(43089) + 0x143` (`VATS` sneak attack → `Actor::IsSneaking`) — **только** боевые сник-атаки (глобальный `ID 19632` убран, поэтому карманная кража/воровство и поведение напарников остаются привязанными к реальному присяду);
+     - `REL::ID(24067) + 0x31` (`TESIdleForm::CheckIdleTree` → `TESCondition::IsTrue(cond, params)`) и `REL::ID(24069) + 0x25` (`TESIdleForm::CheckConditions` → `TESCondition::IsTrue(cond, subj, target)`) — обход эмуляции внутри условий idle-анимаций, чтобы `IdleSneakStart` (`IsSneaking == 0.0`) и `IdleSneakStop` (`IsSneaking == 1.0`) всегда видели реальный присяд и позволяли садиться/вставать на `Ctrl`.
+   - Поле `actorState1.sneaking` намеренно остаётся `0`, что исключает замедление `NPC_Sneaking_MT`, смену анимаций в OAR и конфликты с `STB.dll` (блокировка спринта, присед от `TKDodge`, `AttackBlockLock`, борьба за `SetAlpha`). При смене состояния мгновенно вызывается `ActiveEffect::EvaluateConditions(0.0f, true)` (через предварительный снимок списка эффектов) и нулевой `CarryWeight`-толчок для пересчёта перков скорости.
 
 ---
 

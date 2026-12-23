@@ -13,8 +13,21 @@ namespace SITD::Engine
 
     std::atomic<bool> g_active{false};
     bool              g_installed{false};
+    thread_local int  g_bypassDepth{0};
+
+    struct ScopedBypass
+    {
+      ScopedBypass() noexcept { ++g_bypassDepth; }
+      ~ScopedBypass() noexcept { --g_bypassDepth; }
+
+      ScopedBypass(const ScopedBypass&)            = delete;
+      ScopedBypass& operator=(const ScopedBypass&) = delete;
+    };
 
     using DoGetMoveModeBitsFn = bool (*)(RE::ActorState*, std::uint32_t);
+    using ActorIsSneakingFn   = bool (*)(RE::Actor*);
+    using CondIsTrue2Fn       = bool (*)(RE::TESCondition*, void*);
+    using CondIsTrue3Fn       = bool (*)(RE::TESCondition*, RE::TESObjectREFR*, RE::TESObjectREFR*);
 
     template <int Slot>
     struct MoveModeBitsHook
@@ -23,7 +36,7 @@ namespace SITD::Engine
 
       static bool Thunk(RE::ActorState* a_state, std::uint32_t a_bits)
       {
-        if (a_bits == kMoveModeSneakingBit && g_active.load(std::memory_order_acquire)) {
+        if (a_bits == kMoveModeSneakingBit && g_bypassDepth == 0 && g_active.load(std::memory_order_acquire)) {
           auto* player = RE::PlayerCharacter::GetSingleton();
           // Pointer equality ONLY — never dereference a_state! GameFunc__native::IsSneaking (ID 21118)
           // passes (ActorState*)0xB8 when a condition runs on a null or non-Actor subject.
@@ -36,6 +49,48 @@ namespace SITD::Engine
     };
 
     template <int Slot>
+    struct ActorIsSneakingHook
+    {
+      static inline REL::Relocation<ActorIsSneakingFn> original{};
+
+      static bool Thunk(RE::Actor* a_actor)
+      {
+        if (g_bypassDepth == 0 && g_active.load(std::memory_order_acquire)) {
+          auto* player = RE::PlayerCharacter::GetSingleton();
+          if (player && a_actor == player) {
+            auto* state = player->AsActorState();
+            if (state && !state->IsSwimming() && !player->IsOnMount()) {
+              return true;
+            }
+          }
+        }
+        return original(a_actor);
+      }
+    };
+
+    struct IdleTreeCondHook
+    {
+      static inline REL::Relocation<CondIsTrue2Fn> original{};
+
+      static bool Thunk(RE::TESCondition* a_cond, void* a_params)
+      {
+        ScopedBypass bypass{};
+        return original(a_cond, a_params);
+      }
+    };
+
+    struct IdleCheckCondHook
+    {
+      static inline REL::Relocation<CondIsTrue3Fn> original{};
+
+      static bool Thunk(RE::TESCondition* a_cond, RE::TESObjectREFR* a_subject, RE::TESObjectREFR* a_target)
+      {
+        ScopedBypass bypass{};
+        return original(a_cond, a_subject, a_target);
+      }
+    };
+
+    template <typename HookType>
     bool PatchCall5(std::uintptr_t site, const char* label)
     {
       const auto opcode = *reinterpret_cast<const std::uint8_t*>(site);
@@ -47,7 +102,7 @@ namespace SITD::Engine
           opcode);
         return false;
       }
-      MoveModeBitsHook<Slot>::original = SKSE::GetTrampoline().write_call<5>(site, &MoveModeBitsHook<Slot>::Thunk);
+      HookType::original = SKSE::GetTrampoline().write_call<5>(site, &HookType::Thunk);
       return true;
     }
 
@@ -97,16 +152,21 @@ namespace SITD::Engine
     }
 
     int count = 0;
-    // All 3 sites are binary-verified SE 1.5.97 E8 calls to ActorState::DoGetMoveModeBits (ID 38030, edx=0x200).
-    // Slot 0: GameFunc__native::IsSneaking (ID 21118 + 0x30) — TESCondition perks/spells/effects/console.
-    count += PatchCall5<0>(REL::ID(21118).address() + 0x30, "GameFunc::IsSneaking") ? 1 : 0;
-    // Slot 1: papyrus__Actor::IsSneaking (ID 54156 + 0x19) — Papyrus Actor.IsSneaking().
-    count += PatchCall5<1>(REL::ID(54156).address() + 0x19, "Papyrus::Actor::IsSneaking") ? 1 : 0;
-    // Slot 2: Actor::IsSneaking (ID 19632 + 0x19) — pickpocket, sneak attacks, VATS, crime stealth, LOS.
-    count += PatchCall5<2>(REL::ID(19632).address() + 0x19, "Actor::IsSneaking") ? 1 : 0;
+    // Verified SE 1.5.97 E8 call sites:
+    // 1. GameFunc__native::IsSneaking (ID 21118 + 0x30) — TESCondition perks/spells/effects/console.
+    count += PatchCall5<MoveModeBitsHook<0>>(REL::ID(21118).address() + 0x30, "GameFunc::IsSneaking") ? 1 : 0;
+    // 2. papyrus__Actor::IsSneaking (ID 54156 + 0x19) — Papyrus Actor.IsSneaking().
+    count += PatchCall5<MoveModeBitsHook<1>>(REL::ID(54156).address() + 0x19, "Papyrus::Actor::IsSneaking") ? 1 : 0;
+    // 3. CalculateCriticalAndSneakAttack (ID 42844 + 0x1A9) — targeted combat sneak attacks (no pickpocket/stealing).
+    count += PatchCall5<ActorIsSneakingHook<0>>(REL::ID(42844).address() + 0x1A9, "HitData::SneakAttack") ? 1 : 0;
+    // 4. VATS sneak attack check (ID 43089 + 0x143).
+    count += PatchCall5<ActorIsSneakingHook<1>>(REL::ID(43089).address() + 0x143, "VATS::SneakAttack") ? 1 : 0;
+    // 5-6. Bypass emulation inside TESIdleForm condition checks so IdleSneakStart/Stop obey real crouch state.
+    count += PatchCall5<IdleTreeCondHook>(REL::ID(24067).address() + 0x31, "TESIdleForm::CheckIdleTree") ? 1 : 0;
+    count += PatchCall5<IdleCheckCondHook>(REL::ID(24069).address() + 0x25, "TESIdleForm::CheckConditions") ? 1 : 0;
 
     g_installed = (count > 0);
-    logger::info("Installed {}/3 SneakStateEmulation hooks (SE)", count);
+    logger::info("Installed {}/6 SneakStateEmulation hooks (SE)", count);
     return g_installed;
   }
 

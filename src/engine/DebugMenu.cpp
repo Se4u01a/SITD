@@ -43,7 +43,7 @@ namespace SITD::Engine
         changed |= api.sliderFloat("Speed Bonus (%)", &g_uiConfig.speedBonus, 0.0f, 150.0f, "%.0f%%", 0);
         changed |= api.sliderFloat("Player Opacity", &g_uiConfig.playerStealthAlpha, 0.05f, 1.0f, "%.2f", 0);
         changed |= api.checkbox("Shadow Body Shader (DA02ArmorShadow)", &g_uiConfig.shadowEffectShader);
-        changed |= api.checkbox("Count As Sneaking (Perks/Effects/Pickpocket)", &g_uiConfig.countAsSneaking);
+        changed |= api.checkbox("Count As Sneaking (Perks/Effects/Scripts)", &g_uiConfig.countAsSneaking);
         changed |= api.sliderFloat("High Alert Duration (s)", &g_uiConfig.highAlertDuration, 0.0f, 30.0f, "%.1f", 0);
 
         api.separator();
