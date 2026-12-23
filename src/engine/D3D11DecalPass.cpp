@@ -45,7 +45,7 @@ namespace SITD::Engine
       }
     }
 
-    constexpr const char* kDecalShaderSource = R"HLSL(
+    constexpr const char* kDecalShaderPart1 = R"HLSL(
 Texture2D<float>  g_DepthTex   : register(t0);
 Texture2D<float4> g_SceneTex   : register(t1);
 SamplerState      g_PointClamp : register(s0);
@@ -143,6 +143,7 @@ float4 PSMain(VSOut input) : SV_Target
                 float  bestLitBoost    = 0.0;
 
                 float  maxConeAlpha    = 0.0;
+                float  maxHaloWeight   = 0.0;
 
                 float mainHalf      = g_VisionParams.x;
                 float totalHalf     = max(mainHalf, g_VisionParams.y);
@@ -159,7 +160,7 @@ float4 PSMain(VSOut input) : SV_Target
                     float3 delta    = relPos - enemyRel;
 
                     float r = length(delta.xy);
-                    if (r > radius * 1.15 + 48.0 || delta.z > radius * vUpRatio + 16.0 || -delta.z > radius * vDownRatio + 30.0) {
+                    if (r > radius * 1.25 + 155.0 || delta.z > radius * vUpRatio + 16.0 || -delta.z > radius * vDownRatio + 30.0) {
                         continue;
                     }
 
@@ -222,6 +223,17 @@ float4 PSMain(VSOut input) : SV_Target
                     // Rear blind spot stays unlit when VisionConeOnly=1 (faint when legacy 360 mode).
                     float backMask = (1.0 - coneOnly) * saturate(1.0 - outerAng) * mainRad;
 
+                    // Soft outer dark halo (penumbra) outside the feathered cone edge for crisp separation on bright stone/snow.
+                    float fullZone = (coneOnly > 0.5) ? max(mainMask, outerAng * periphRad) : mainRad;
+                    float haloRad  = 1.0 - smoothstep(radius - radFeather * 0.35, radius + radFeather * 0.85, r + radJitter);
+                    haloRad        = haloRad * haloRad * (3.0 - 2.0 * haloRad) * originSoft;
+                    float haloAng  = (coneOnly > 0.5)
+                                     ? (1.0 - smoothstep(totalHalf - outerAngFeather * 0.25, totalHalf + outerAngFeather * 1.15, lookDiff + angJitter))
+                                     : 1.0;
+                    haloAng        = haloAng * haloAng * (3.0 - 2.0 * haloAng);
+                    float haloRing = saturate(haloRad * haloAng - fullZone * 1.35) * (1.0 - smoothstep(0.10, 0.55, fullZone));
+                    maxHaloWeight  = max(maxHaloWeight, haloRing * groundMask * losAlpha);
+
                     // Soft diffused gaze bloom (replaces crisp wireframe dividers/chevron with shadow-mist cue).
                     float tipDist    = clamp(radius * 0.28, 52.0, 118.0);
                     float chevHalfW  = clamp(radius * 0.11, 22.0, 38.0);
@@ -252,6 +264,9 @@ float4 PSMain(VSOut input) : SV_Target
                     }
 
                     // Growing dark crimson Alert Cone (smoky blurred shadow plume).
+)HLSL";
+
+    constexpr const char* kDecalShaderPart2 = R"HLSL(
                     float coneProg = g_Enemies[i].coneAndFlags.x;
                     if (coneProg > 0.005) {
                         float coneLen     = max(radius * saturate(coneProg), 8.0);
@@ -282,14 +297,26 @@ float4 PSMain(VSOut input) : SV_Target
                     }
                 }
 
-                // Apply physical multiplicative ground lighting inside detection circles:
-                // brightens illuminated ground & restores color contrast while keeping dark grass/shadows crisp!
+                // Soft blurred outer dark halo (contact shadow around vision edges, suppressed inside overlapping lit cones).
+                float haloEffective = maxHaloWeight * (1.0 - smoothstep(0.08, 0.45, bestLitWeight));
+                if (haloEffective > 0.002) {
+                    float haloDarken = lerp(0.24, 0.48, smoothstep(0.22, 0.72, luma));
+                    float hW         = saturate(haloEffective * haloDarken * fade);
+                    col             *= (1.0 - hW);
+                }
+
+                // Adaptive silvery-white ground illumination: lifts dark caves/grass cleanly while soft-shoulder
+                // compressing bright daytime cobblestone/snow so terrain cracks & texture never clip to flat white.
                 if (bestLitWeight > 0.002) {
-                    float  w             = saturate(pow(bestLitWeight, 0.75) * fade);
-                    float3 neutralGround = lerp(float3(luma, luma, luma), sceneRGB, 0.18);
-                    float3 tintedBase    = neutralGround * (0.95 + bestLitTint * (bestLitBoost * 1.15));
-                    float3 whiteLift     = bestLitTint * (0.24 + 0.34 * luma) * saturate(bestLitBoost * 1.15);
-                    float3 litGround     = lerp(tintedBase + whiteLift, bestLitTint * (0.58 + 0.42 * luma), saturate(bestLitBoost * 0.38));
+                    float  w             = saturate(pow(bestLitWeight, 0.82) * fade);
+                    float  boostAmt      = saturate(bestLitBoost * 1.05);
+                    float3 neutralGround = lerp(float3(luma, luma, luma), sceneRGB, 0.16);
+                    float  darkLift      = (1.0 - smoothstep(0.18, 0.68, luma)) * 0.24 * boostAmt;
+                    float  brightGuard   = lerp(1.0 + 0.65 * boostAmt, 0.92 + 0.14 * boostAmt, smoothstep(0.32, 0.80, luma));
+                    float3 rawLit        = neutralGround * brightGuard * lerp(float3(1.0, 1.0, 1.0), bestLitTint, 0.78) +
+                                           bestLitTint * darkLift;
+                    float3 litGround     = rawLit / (1.0 + max(rawLit - 0.72, 0.0) * 0.85);
+                    litGround            = lerp(litGround, bestLitTint * (0.52 + 0.40 * luma), 0.18 * boostAmt);
                     col                  = lerp(col, litGround, w);
                 }
 
@@ -464,11 +491,16 @@ float4 PSMain(VSOut input) : SV_Target
 
     auto impl = std::make_unique<Impl>();
 
-    auto compileShader = [](const char* entry, const char* profile, ComPtr<ID3DBlob>& outBlob) -> bool {
+    std::string shaderSource;
+    shaderSource.reserve(std::strlen(kDecalShaderPart1) + std::strlen(kDecalShaderPart2));
+    shaderSource.append(kDecalShaderPart1);
+    shaderSource.append(kDecalShaderPart2);
+
+    auto compileShader = [&shaderSource](const char* entry, const char* profile, ComPtr<ID3DBlob>& outBlob) -> bool {
       ComPtr<ID3DBlob> errBlob;
       const HRESULT    hr = D3DCompile(
-        kDecalShaderSource,
-        std::strlen(kDecalShaderSource),
+        shaderSource.c_str(),
+        shaderSource.size(),
         "SITD_StealthVision.hlsl",
         nullptr,
         nullptr,

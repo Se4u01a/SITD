@@ -115,12 +115,12 @@ namespace
     EXPECT(!defaults.ambushSlashVfx);
     EXPECT(defaults.enableShadowWorld);
     EXPECT(NearlyEqual(defaults.shadowWorldDesaturation, 0.72f));
-    EXPECT(NearlyEqual(defaults.shadowWorldDarken, 0.12f));
-    EXPECT(NearlyEqual(defaults.circleLightIntensity, 0.78f));
-    EXPECT(NearlyEqual(defaults.circleColorRGBA[0], 0.96f));
-    EXPECT(NearlyEqual(defaults.circleColorRGBA[1], 0.98f));
+    EXPECT(NearlyEqual(defaults.shadowWorldDarken, 0.28f));
+    EXPECT(NearlyEqual(defaults.circleLightIntensity, 0.72f));
+    EXPECT(NearlyEqual(defaults.circleColorRGBA[0], 0.94f));
+    EXPECT(NearlyEqual(defaults.circleColorRGBA[1], 0.97f));
     EXPECT(NearlyEqual(defaults.circleColorRGBA[2], 1.0f));
-    EXPECT(NearlyEqual(defaults.circleColorRGBA[3], 0.72f));
+    EXPECT(NearlyEqual(defaults.circleColorRGBA[3], 0.68f));
     EXPECT(NearlyEqual(defaults.vignetteStrength, 0.85f));
     EXPECT(defaults.enableAmbushMark);
     EXPECT(defaults.hotkeyScanCode == 45u);  // 'X'

@@ -45,7 +45,7 @@ namespace SITD::Engine
     float                                      shadowFade{0.0f};
     float                                      shadowWorldDesaturation{0.0f};
     float                                      shadowWorldDarken{0.0f};
-    float                                      circleLightIntensity{0.78f};
+    float                                      circleLightIntensity{0.72f};
     float                                      vignetteStrength{0.0f};
     float                                      maxThreatProgress{0.0f};
     float                                      visionMainHalfRad{0.785398f};   // 45 deg (90 deg full main cone)
@@ -55,7 +55,7 @@ namespace SITD::Engine
     float                                      verticalUpRatio{0.35f};
     float                                      verticalDownRatio{0.35f};
     std::array<float, 4>                       shadowWorldTintRGBA{0.68f, 0.82f, 1.00f, 0.65f};
-    std::array<float, 4>                       circleColorRGBA{0.96f, 0.98f, 1.0f, 0.72f};
+    std::array<float, 4>                       circleColorRGBA{0.94f, 0.97f, 1.0f, 0.68f};
     std::array<float, 4>                       highAlertCircleColorRGBA{1.0f, 0.58f, 0.18f, 0.68f};
     std::array<float, 4>                       coneColorRGBA{0.58f, 0.05f, 0.05f, 0.62f};
     std::array<DecalEnemyGpuData, kMaxEnemies> enemies{};

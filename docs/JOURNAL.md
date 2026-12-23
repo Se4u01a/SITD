@@ -526,3 +526,14 @@
   - Добавлен RAII-обход `thread_local int g_bypassDepth` (`ScopedBypass`) и 2 хука на проверку условий `TESIdleForm`: `ID 24067 + 0x31` (`CheckIdleTree` → `0x4447F0`) и `ID 24069 + 0x25` (`CheckConditions` → `0x4447A0`), чтобы `IdleSneakStart`/`IdleSneakStop` всегда видели реальный физический присяд игрока.
 - [D3D11DecalPass.cpp](file:///D:/projects/ShadowsInTheDarkness/src/engine/D3D11DecalPass.cpp): сохранены широкое размытие и волновая диффузия; добавлена нейтрализация жёлтого света (`82%` luma / `18%` `sceneRGB`), более плотная белая засветка (`pow(bestLitWeight, 0.75)` + `whiteLift`), усилены периферия (`0.48`) и дальний спад (`0.68`).
 - [ShadowsInTheDarkness.ini](file:///D:/projects/ShadowsInTheDarkness/config/ShadowsInTheDarkness.ini), [OpenStealthConfig.h](file:///D:/projects/ShadowsInTheDarkness/src/domain/OpenStealthConfig.h) / [OpenStealthConfig.cpp](file:///D:/projects/ShadowsInTheDarkness/src/domain/OpenStealthConfig.cpp), [D3D11DecalPass.h](file:///D:/projects/ShadowsInTheDarkness/src/engine/D3D11DecalPass.h), [DebugMenu.cpp](file:///D:/projects/ShadowsInTheDarkness/src/engine/DebugMenu.cpp), [MainTests.cpp](file:///D:/projects/ShadowsInTheDarkness/tests/MainTests.cpp): обновлены дефолты `CircleColorRGBA=0.96,0.98,1.0,0.72` и `CircleLightIntensity=0.78`, уточнена подпись чекбокса (`Perks/Effects/Scripts`) и комментарий INI.
+
+---
+
+## 2026-12-23 — Вариант Б для конусов зрения (анти-пересвет, мягкая тёмная полутень и `ShadowWorldDarken = 0.28`)
+
+- По итогам теста в дневном Вайтране (подтверждены работа приседа на `Ctrl` и отсутствие подсказки карманной кражи стоя): чисто белая добавка выжигала светлую брусчатку в `1.0` и сливалась со светлыми поверхностями.
+- В [D3D11DecalPass.cpp](file:///D:/projects/ShadowsInTheDarkness/src/engine/D3D11DecalPass.cpp):
+  - расширен ранний выход по радиусу до `radius * 1.25 + 155.0`;
+  - добавлена внешняя размытая тёмная полутень (`maxHaloWeight` / `haloEffective`, усиливается с `0.24` до `0.48` на ярких поверхностях и подавляется внутри перекрывающихся конусов);
+  - формула подсветки заменена на адаптивную кривую с мягким highlight-shoulder (`rawLit / (1.0 + max(rawLit - 0.72, 0.0) * 0.85)`): поднимает тёмные пещеры/траву, но сохраняет швы и фактуру дневного камня/снега без пересвета.
+- В [ShadowsInTheDarkness.ini](file:///D:/projects/ShadowsInTheDarkness/config/ShadowsInTheDarkness.ini), [OpenStealthConfig.h](file:///D:/projects/ShadowsInTheDarkness/src/domain/OpenStealthConfig.h) / [OpenStealthConfig.cpp](file:///D:/projects/ShadowsInTheDarkness/src/domain/OpenStealthConfig.cpp), [D3D11DecalPass.h](file:///D:/projects/ShadowsInTheDarkness/src/engine/D3D11DecalPass.h) и [MainTests.cpp](file:///D:/projects/ShadowsInTheDarkness/tests/MainTests.cpp) обновлены дефолты: `ShadowWorldDarken=0.28`, `CircleLightIntensity=0.72`, `CircleColorRGBA=0.94,0.97,1.0,0.68`.

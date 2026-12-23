@@ -135,9 +135,9 @@ namespace SITD::Domain
     std::string          rendererMode{"auto"};  // auto | d3d11 | imgui
     bool                 enableShadowWorld{true};
     float                shadowWorldDesaturation{0.72f};
-    float                shadowWorldDarken{0.12f};
+    float                shadowWorldDarken{0.28f};
     std::array<float, 4> shadowWorldTintRGBA{0.68f, 0.82f, 1.00f, 0.65f};
-    float                circleLightIntensity{0.78f};
+    float                circleLightIntensity{0.72f};
     bool                 enableVignette{true};
     float                vignetteStrength{0.85f};
     bool                 enableAmbushMark{true};
@@ -145,7 +145,7 @@ namespace SITD::Domain
     bool                 enableHudTimer{true};
     std::uint32_t        circleSegments{40};
     std::uint32_t        groundSamplePoints{16};
-    std::array<float, 4> circleColorRGBA{0.96f, 0.98f, 1.0f, 0.72f};
+    std::array<float, 4> circleColorRGBA{0.94f, 0.97f, 1.0f, 0.68f};
     std::array<float, 4> highAlertCircleColorRGBA{1.0f, 0.58f, 0.18f, 0.68f};
     std::array<float, 4> coneColorRGBA{0.58f, 0.05f, 0.05f, 0.62f};
 
