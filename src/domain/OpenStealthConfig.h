@@ -13,6 +13,7 @@ namespace SITD::Domain
     // [Timings]
     // 0.0f = unlimited duration (for testing or toggle-only playstyle); > 0 = timed [0.5..3600.0]
     float duration{0.0f};
+    float combatDuration{20.0f};
     float cooldown{0.0f};
     float combatCooldown{4.0f};
     bool  pauseCooldownWhileActive{true};
@@ -139,14 +140,13 @@ namespace SITD::Domain
     bool  enableShadowPoints{true};
     float maxShadowPoints{100.0f};
     float shadowRegenOutOfCombat{2.0f};
-    float shadowPassiveRegenCap{40.0f};
     float shadowRegenInCombat{3.0f};
-    float shroudEnterCostInCombat{15.0f};
+    float shroudEnterCostInCombat{20.0f};
     float shroudMinPointsInCombat{20.0f};
-    float shroudDrainPerSecInCombat{4.0f};
+    float shroudDrainPerSecInCombat{0.0f};
     float shroudDrainGraceSec{0.50f};
     float shadowBlinkCost{60.0f};
-    float shadowGainOnKill{20.0f};
+    float shadowGainOnKill{40.0f};
     float shadowGainAmbushKillBonus{0.0f};
     float shadowGainOnBackstabHit{10.0f};
     float shadowGainOnMarkedHit{6.0f};

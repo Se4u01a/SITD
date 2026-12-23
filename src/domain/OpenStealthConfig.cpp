@@ -98,6 +98,11 @@ namespace SITD::Domain
     } else {
       config.duration = std::clamp(config.duration, 0.5f, 3600.0f);
     }
+    if (!std::isfinite(config.combatDuration) || config.combatDuration <= 0.0f) {
+      config.combatDuration = 0.0f;  // 0.0 = unlimited / use Duration
+    } else {
+      config.combatDuration = std::clamp(config.combatDuration, 0.5f, 3600.0f);
+    }
     config.cooldown          = ClampFinite(config.cooldown, 0.0f, 300.0f, 0.0f);
     config.combatCooldown    = ClampFinite(config.combatCooldown, 0.0f, 300.0f, 4.0f);
     config.ambushWindow      = ClampFinite(config.ambushWindow, 0.05f, 2.0f, 0.45f);
@@ -180,14 +185,13 @@ namespace SITD::Domain
 
     config.maxShadowPoints             = ClampFinite(config.maxShadowPoints, 20.0f, 500.0f, 100.0f);
     config.shadowRegenOutOfCombat      = ClampFinite(config.shadowRegenOutOfCombat, 0.0f, 100.0f, 2.0f);
-    config.shadowPassiveRegenCap       = ClampFinite(config.shadowPassiveRegenCap, 0.0f, 500.0f, 40.0f);
     config.shadowRegenInCombat         = ClampFinite(config.shadowRegenInCombat, 0.0f, 100.0f, 3.0f);
-    config.shroudEnterCostInCombat     = ClampFinite(config.shroudEnterCostInCombat, 0.0f, 100.0f, 15.0f);
+    config.shroudEnterCostInCombat     = ClampFinite(config.shroudEnterCostInCombat, 0.0f, 100.0f, 20.0f);
     config.shroudMinPointsInCombat     = ClampFinite(config.shroudMinPointsInCombat, 0.0f, 100.0f, 20.0f);
-    config.shroudDrainPerSecInCombat   = ClampFinite(config.shroudDrainPerSecInCombat, 0.0f, 50.0f, 4.0f);
+    config.shroudDrainPerSecInCombat   = ClampFinite(config.shroudDrainPerSecInCombat, 0.0f, 50.0f, 0.0f);
     config.shroudDrainGraceSec         = ClampFinite(config.shroudDrainGraceSec, 0.0f, 5.0f, 0.50f);
     config.shadowBlinkCost             = ClampFinite(config.shadowBlinkCost, 0.0f, 500.0f, 60.0f);
-    config.shadowGainOnKill            = ClampFinite(config.shadowGainOnKill, 0.0f, 100.0f, 20.0f);
+    config.shadowGainOnKill            = ClampFinite(config.shadowGainOnKill, 0.0f, 100.0f, 40.0f);
     config.shadowGainAmbushKillBonus   = ClampFinite(config.shadowGainAmbushKillBonus, 0.0f, 100.0f, 0.0f);
     config.shadowGainOnBackstabHit     = ClampFinite(config.shadowGainOnBackstabHit, 0.0f, 50.0f, 10.0f);
     config.shadowGainOnMarkedHit       = ClampFinite(config.shadowGainOnMarkedHit, 0.0f, 50.0f, 6.0f);
@@ -262,6 +266,7 @@ namespace SITD::Domain
 
       if (section == "timings") {
         if (key == "duration") cfg.duration = ParseFloat(val, cfg.duration);
+        else if (key == "combatduration") cfg.combatDuration = ParseFloat(val, cfg.combatDuration);
         else if (key == "cooldown") cfg.cooldown = ParseFloat(val, cfg.cooldown);
         else if (key == "combatcooldown") cfg.combatCooldown = ParseFloat(val, cfg.combatCooldown);
         else if (key == "pausecooldownwhileactive") cfg.pauseCooldownWhileActive = ParseBool(val, cfg.pauseCooldownWhileActive);
@@ -381,7 +386,6 @@ namespace SITD::Domain
         if (key == "enableshadowpoints") cfg.enableShadowPoints = ParseBool(val, cfg.enableShadowPoints);
         else if (key == "maxshadowpoints") cfg.maxShadowPoints = ParseFloat(val, cfg.maxShadowPoints);
         else if (key == "shadowregenoutofcombat") cfg.shadowRegenOutOfCombat = ParseFloat(val, cfg.shadowRegenOutOfCombat);
-        else if (key == "shadowpassiveregencap") cfg.shadowPassiveRegenCap = ParseFloat(val, cfg.shadowPassiveRegenCap);
         else if (key == "shadowregenincombat") cfg.shadowRegenInCombat = ParseFloat(val, cfg.shadowRegenInCombat);
         else if (key == "shroudentercostincombat") cfg.shroudEnterCostInCombat = ParseFloat(val, cfg.shroudEnterCostInCombat);
         else if (key == "shroudminpointsincombat") cfg.shroudMinPointsInCombat = ParseFloat(val, cfg.shroudMinPointsInCombat);

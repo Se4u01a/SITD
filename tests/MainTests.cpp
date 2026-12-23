@@ -41,6 +41,7 @@ namespace
 
     const OpenStealthConfig defaults{};
     EXPECT(NearlyEqual(defaults.duration, 0.0f));  // 0.0 = unlimited for testing
+    EXPECT(NearlyEqual(defaults.combatDuration, 20.0f));
     EXPECT(NearlyEqual(defaults.cooldown, 0.0f));
     EXPECT(NearlyEqual(defaults.combatCooldown, 4.0f));
     EXPECT(defaults.resetCooldownOnKill);
@@ -125,14 +126,13 @@ namespace
     EXPECT(defaults.enableShadowPoints);
     EXPECT(NearlyEqual(defaults.maxShadowPoints, 100.0f));
     EXPECT(NearlyEqual(defaults.shadowRegenOutOfCombat, 2.0f));
-    EXPECT(NearlyEqual(defaults.shadowPassiveRegenCap, 40.0f));
     EXPECT(NearlyEqual(defaults.shadowRegenInCombat, 3.0f));
-    EXPECT(NearlyEqual(defaults.shroudEnterCostInCombat, 15.0f));
+    EXPECT(NearlyEqual(defaults.shroudEnterCostInCombat, 20.0f));
     EXPECT(NearlyEqual(defaults.shroudMinPointsInCombat, 20.0f));
-    EXPECT(NearlyEqual(defaults.shroudDrainPerSecInCombat, 4.0f));
+    EXPECT(NearlyEqual(defaults.shroudDrainPerSecInCombat, 0.0f));
     EXPECT(NearlyEqual(defaults.shroudDrainGraceSec, 0.50f));
     EXPECT(NearlyEqual(defaults.shadowBlinkCost, 60.0f));
-    EXPECT(NearlyEqual(defaults.shadowGainOnKill, 20.0f));
+    EXPECT(NearlyEqual(defaults.shadowGainOnKill, 40.0f));
     EXPECT(NearlyEqual(defaults.shadowGainAmbushKillBonus, 0.0f));
     EXPECT(NearlyEqual(defaults.shadowGainOnBackstabHit, 10.0f));
     EXPECT(NearlyEqual(defaults.shadowGainOnMarkedHit, 6.0f));
@@ -1616,11 +1616,11 @@ ShadowWidgetScale=0.1
 
     OpenStealthConfig cfg{};
     cfg.enableShadowPoints        = true;
+    cfg.combatDuration            = 0.0f;
     cfg.cooldown                  = 0.0f;
     cfg.combatCooldown            = 4.0f;
     cfg.maxShadowPoints           = 100.0f;
     cfg.shadowRegenOutOfCombat    = 12.0f;
-    cfg.shadowPassiveRegenCap     = 100.0f;
     cfg.shadowRegenInCombat       = 3.0f;
     cfg.shroudEnterCostInCombat   = 15.0f;
     cfg.shroudMinPointsInCombat   = 20.0f;
@@ -1903,6 +1903,7 @@ ShadowWidgetScale=0.1
     cfg.shroudEnterCostInCombat   = 50.0f;
     cfg.shroudMinPointsInCombat   = 50.0f;
     cfg.shroudDrainPerSecInCombat = 50.0f;
+    cfg.combatDuration            = 0.0f;
     cfg.combatCooldown            = 0.0f;
 
     OpenStealthController ctrl(cfg);
@@ -1916,41 +1917,42 @@ ShadowWidgetScale=0.1
     EXPECT(NearlyEqual(ctrl.GetShadowPoints(), 100.0f));
   }
 
-  void TestSneakScaledBlinkAndRegenCapBalance()
+  void TestSneakScaledBlinkAndCombatDurationBalance()
   {
     using namespace SITD::Domain;
 
-    // 1. INI parsing & sanitization for all 6 new keys.
+    // 1. INI parsing & sanitization for CombatDuration and Sneak-scaled blink keys.
     const auto parsed = ParseIniConfig(R"(
+[Timings]
+CombatDuration=25.0
 [Ambush]
 ShadowBlinkScaleWithSneak=1
 ShadowBlinkBaseRangeMeters=12.0
 ShadowBlinkRangePerSneakMeters=0.30
 ShadowBlinkMaxRangeMeters=45.0
 ShadowBlinkAllowPartialCover=0
-[ShadowPoints]
-ShadowPassiveRegenCap=60.0
 )");
+    EXPECT(NearlyEqual(parsed.combatDuration, 25.0f));
     EXPECT(parsed.shadowBlinkScaleWithSneak);
     EXPECT(NearlyEqual(parsed.shadowBlinkBaseRangeMeters, 12.0f));
     EXPECT(NearlyEqual(parsed.shadowBlinkRangePerSneakMeters, 0.30f));
     EXPECT(NearlyEqual(parsed.shadowBlinkMaxRangeMeters, 45.0f));
     EXPECT(!parsed.shadowBlinkAllowPartialCover);
-    EXPECT(NearlyEqual(parsed.shadowPassiveRegenCap, 60.0f));
 
     const auto clamped = ParseIniConfig(R"(
+[Timings]
+CombatDuration=9999.0
 [Ambush]
 ShadowBlinkBaseRangeMeters=20.0
 ShadowBlinkRangePerSneakMeters=9.0
 ShadowBlinkMaxRangeMeters=10.0
 [ShadowPoints]
-ShadowPassiveRegenCap=999.0
 ShadowBlinkCost=800.0
 )");
+    EXPECT(NearlyEqual(clamped.combatDuration, 3600.0f));
     EXPECT(NearlyEqual(clamped.shadowBlinkBaseRangeMeters, 20.0f));
     EXPECT(NearlyEqual(clamped.shadowBlinkRangePerSneakMeters, 2.0f));
     EXPECT(NearlyEqual(clamped.shadowBlinkMaxRangeMeters, 20.0f));  // clamped >= base
-    EXPECT(NearlyEqual(clamped.shadowPassiveRegenCap, 500.0f));
     EXPECT(NearlyEqual(clamped.shadowBlinkCost, 500.0f));
 
     // 2. Sneak-scaled blink range (default: 15m + 0.25m * Sneak, clamped 15..40m at 70 u/m).
@@ -1963,7 +1965,6 @@ ShadowBlinkCost=800.0
     EXPECT(NearlyEqual(ComputeMaxCrosshairQueryDistance(cfg, 20.0f), 1400.0f));
     EXPECT(NearlyEqual(ComputeMaxCrosshairQueryDistance(cfg), 2800.0f));
 
-    // ComputeShadowDashPlan scales dynamically with playerSneak.
     EXPECT(ComputeShadowDashPlan({0.0f, 0.0f, 0.0f}, {0.0f, 1300.0f, 0.0f}, 0.0f, true, cfg, 0.0f, 20.0f).shouldDash);
     EXPECT(!ComputeShadowDashPlan({0.0f, 0.0f, 0.0f}, {0.0f, 1500.0f, 0.0f}, 0.0f, true, cfg, 0.0f, 20.0f).shouldDash);
     EXPECT(ComputeShadowDashPlan({0.0f, 0.0f, 0.0f}, {0.0f, 2700.0f, 0.0f}, 0.0f, true, cfg, 0.0f, 100.0f).shouldDash);
@@ -1973,67 +1974,92 @@ ShadowBlinkCost=800.0
     EXPECT(NearlyEqual(ComputeEffectiveShadowDashRange(100.0f, cfg), 550.0f));
     EXPECT(NearlyEqual(ComputeMaxCrosshairQueryDistance(cfg, 100.0f), 550.0f));
 
-    // 3. New default balance: passive regen cap 40 (never decays points > 40, kill +20 exceeds cap),
-    //    4.0/s drain (5.0s per shard), and 60-point blink cost (3 shards).
+    // 3. New default balance:
+    //    - CombatDuration = 20.0s, ShroudEnterCostInCombat = 20.0 (1 shard), ShroudDrainPerSecInCombat = 0.0
+    //    - ShadowGainOnKill = 40.0 (2 shards), ShadowBlinkCost = 60.0 (3 shards)
+    //    - Passive regen paused inside Shroud, regenerates cleanly up to 100.0 when inactive.
     OpenStealthConfig bal{};
-    bal.shroudDrainGraceSec = 0.0f;
-    bal.combatCooldown      = 0.0f;
     OpenStealthController ctrl(bal);
     std::vector<Command>  cmds;
 
-    // 100 -> blink (-60) -> 40, then wait out of combat: stays at 40 (isRegenerating == false).
+    // 100 -> OOC Shroud is free & unlimited; starting combat mid-Shroud engages 20.0s timer.
     EXPECT(ctrl.ToggleHotkey(cmds, false) == StartResult::Accepted);
+    EXPECT(ctrl.IsUnlimited());
+    EXPECT(NearlyEqual(ctrl.GetShadowPoints(), 100.0f));
     FrameInput in{};
+    in.deltaSeconds     = 1.0f;
+    in.isPlayerInCombat = true;
+    ctrl.Tick(in, cmds);
+    EXPECT(!ctrl.IsUnlimited());
+    EXPECT(NearlyEqual(ctrl.GetRemainingDuration(), 19.0f));
+
+    // Blink (-60) -> 40, then combat Shroud (-20) -> 20, then kill (+40) -> 60.
     in.deltaSeconds         = 0.50f;
     in.isHotkeyHeldForDash  = true;
     in.hasValidAmbushWeapon = true;
     in.hasCrosshairTarget   = true;
-    in.crosshairTarget      = CrosshairTargetSample{801u, {0.0f, 500.0f, 0.0f}, {0.0f, 500.0f, 80.0f}, 0.0f, 10.0f, true, false, true};
+    in.crosshairTarget      = CrosshairTargetSample{801u, {0.0f, 500.0f, 0.0f}, {0.0f, 500.0f, 80.0f}, 0.0f, 10.0f, true, true, true};
     ctrl.Tick(in, cmds);
     EXPECT(!ctrl.IsActive());
     EXPECT(NearlyEqual(ctrl.GetShadowPoints(), 40.0f));
 
+    // Drain down to 20 -> enter combat Shroud at exactly 20 -> drops to 0.0, stays ACTIVE for full 20.0s!
+    ctrl.Stop(BreakReason::ManualToggle, cmds);
     in.isHotkeyHeldForDash = false;
     in.hasCrosshairTarget  = false;
-    in.isPlayerInCombat    = false;
+    in.isPlayerInCombat    = true;
     in.deltaSeconds        = 1.0f;
-    ctrl.Tick(in, cmds);
-    EXPECT(NearlyEqual(ctrl.GetShadowPoints(), 40.0f));
-    EXPECT(!ctrl.GetRenderFrame().shadowPoints.isRegenerating);
-
-    // Instant kill (+20) pushes above cap -> 60, and passive regen never decays points back down to 40.
-    (void)ctrl.OnPlayerKill(801u);
-    EXPECT(NearlyEqual(ctrl.GetShadowPoints(), 60.0f));
-    ctrl.Tick(in, cmds);
-    EXPECT(NearlyEqual(ctrl.GetShadowPoints(), 60.0f));
-    EXPECT(!ctrl.GetRenderFrame().shadowPoints.isRegenerating);
-
-    // Drain in combat at 4.0/s (5.0s per shard): entry (-15) -> 45, then 5.0s -> 25 (still active!).
-    EXPECT(ctrl.ToggleHotkey(cmds, true) == StartResult::Accepted);
-    EXPECT(NearlyEqual(ctrl.GetShadowPoints(), 45.0f));
-    in.isPlayerInCombat = true;
-    for (int i = 0; i < 5; ++i) {
-      ctrl.Tick(in, cmds);
+    for (int i = 0; i < 4; ++i) {
+      ctrl.Tick(in, cmds);  // wait out 4.0s combat cooldown
     }
-    EXPECT(ctrl.IsActive());
-    EXPECT(NearlyEqual(ctrl.GetShadowPoints(), 25.0f));
+    EXPECT(NearlyEqual(ctrl.GetRemainingCooldown(), 0.0f));
+    // Test entering combat Shroud at exactly 20 points with regen=0 -> drops to 0.0, stays ACTIVE for full 20.0s!
+    OpenStealthConfig zReg = bal;
+    zReg.shadowRegenInCombat    = 0.0f;
+    zReg.shadowRegenOutOfCombat = 0.0f;
+    zReg.combatCooldown         = 0.0f;
+    OpenStealthController zCtrl(zReg);
+    for (int i = 0; i < 4; ++i) {
+      zCtrl.ToggleHotkey(cmds, true);
+      zCtrl.Stop(BreakReason::ManualToggle, cmds);
+    }
+    EXPECT(NearlyEqual(zCtrl.GetShadowPoints(), 20.0f));
+    EXPECT(zCtrl.ToggleHotkey(cmds, true) == StartResult::Accepted);
+    EXPECT(NearlyEqual(zCtrl.GetShadowPoints(), 0.0f));
+    EXPECT(zCtrl.IsActive());
+    EXPECT(!zCtrl.IsUnlimited());
+    EXPECT(NearlyEqual(zCtrl.GetRemainingDuration(), 20.0f));
 
-    // Deplete completely -> 0, then passive regen OOC (2.0/s) stops cleanly at 40.0.
-    for (int i = 0; i < 8 && ctrl.IsActive(); ++i) {
-      ctrl.Tick(in, cmds);
+    // Stays active through 19s with zero regen inside Shroud, then expires at 20.0s with TimerExpired.
+    FrameInput zIn{};
+    zIn.deltaSeconds     = 1.0f;
+    zIn.isPlayerInCombat = true;
+    for (int i = 0; i < 19; ++i) {
+      zCtrl.Tick(zIn, cmds);
     }
-    EXPECT(!ctrl.IsActive());
-    EXPECT(NearlyEqual(ctrl.GetShadowPoints(), 0.0f));
-    in.isPlayerInCombat = false;
-    in.deltaSeconds     = 1.0f;
-    ctrl.Tick(in, cmds);
-    EXPECT(NearlyEqual(ctrl.GetShadowPoints(), 2.0f));
-    EXPECT(ctrl.GetRenderFrame().shadowPoints.isRegenerating);
-    for (int i = 0; i < 30; ++i) {
-      ctrl.Tick(in, cmds);
+    EXPECT(zCtrl.IsActive());
+    EXPECT(NearlyEqual(zCtrl.GetShadowPoints(), 0.0f));
+    EXPECT(NearlyEqual(zCtrl.GetRemainingDuration(), 1.0f));
+    zCtrl.Tick(zIn, cmds);
+    EXPECT(!zCtrl.IsActive());
+    EXPECT(zCtrl.GetLastBreakReason() == BreakReason::TimerExpired);
+
+    // Kill grants +40 (2 shards).
+    (void)zCtrl.OnPlayerKill(901u);
+    EXPECT(NearlyEqual(zCtrl.GetShadowPoints(), 40.0f));
+
+    // With default regen (2.0/s OOC, paused inside Shroud), passive regen restores all the way up to 100.0 when inactive.
+    zCtrl.SetConfig(bal);
+    zIn.isPlayerInCombat = false;
+    zIn.deltaSeconds     = 1.0f;
+    zCtrl.Tick(zIn, cmds);
+    EXPECT(NearlyEqual(zCtrl.GetShadowPoints(), 42.0f));
+    EXPECT(zCtrl.GetRenderFrame().shadowPoints.isRegenerating);
+    for (int i = 0; i < 40; ++i) {
+      zCtrl.Tick(zIn, cmds);
     }
-    EXPECT(NearlyEqual(ctrl.GetShadowPoints(), 40.0f));
-    EXPECT(!ctrl.GetRenderFrame().shadowPoints.isRegenerating);
+    EXPECT(NearlyEqual(zCtrl.GetShadowPoints(), 100.0f));
+    EXPECT(!zCtrl.GetRenderFrame().shadowPoints.isRegenerating);
   }
 }  // namespace
 
@@ -2060,7 +2086,7 @@ int main()
   TestShadowPointsRecoveryActionsAndIcd();
   TestShadowBlinkCostAndCloseActivationGrace();
   TestShadowPointsDisabled();
-  TestSneakScaledBlinkAndRegenCapBalance();
+  TestSneakScaledBlinkAndCombatDurationBalance();
 
   std::cout << "ShadowsInTheDarkness.Tests: " << g_passed << " assertions passed, " << g_failed << " failed\n";
   return g_failed == 0 ? 0 : 1;

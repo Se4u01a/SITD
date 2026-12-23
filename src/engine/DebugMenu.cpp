@@ -36,7 +36,8 @@ namespace SITD::Engine
       bool changed = false;
 
       if (api.collapsingHeader("Shroud of Shadow", SMF::kTreeNodeDefaultOpen)) {
-        changed |= api.sliderFloat("Duration (s, 0 = Unlimited)", &g_uiConfig.duration, 0.0f, 120.0f, "%.1f", 0);
+        changed |= api.sliderFloat("Duration (s, OOC, 0 = Unlimited)", &g_uiConfig.duration, 0.0f, 120.0f, "%.1f", 0);
+        changed |= api.sliderFloat("Combat Duration (s, 0 = Unlimited)", &g_uiConfig.combatDuration, 0.0f, 120.0f, "%.1f", 0);
         changed |= api.sliderFloat("Cooldown (s, Out of Combat)", &g_uiConfig.cooldown, 0.0f, 60.0f, "%.1f", 0);
         changed |= api.sliderFloat("Combat Cooldown (s)", &g_uiConfig.combatCooldown, 0.0f, 60.0f, "%.1f", 0);
         if (g_uiConfig.cooldown > 0.0f || g_uiConfig.combatCooldown > 0.0f) {
@@ -156,7 +157,6 @@ namespace SITD::Engine
         if (g_uiConfig.enableShadowPoints) {
           changed |= api.sliderFloat("Max Shadow Points", &g_uiConfig.maxShadowPoints, 20.0f, 300.0f, "%.0f", 0);
           changed |= api.sliderFloat("Regen Out of Combat (/s)", &g_uiConfig.shadowRegenOutOfCombat, 0.0f, 60.0f, "%.1f", 0);
-          changed |= api.sliderFloat("Passive Regen Cap", &g_uiConfig.shadowPassiveRegenCap, 0.0f, 300.0f, "%.0f", 0);
           changed |= api.sliderFloat("Regen In Combat (/s)", &g_uiConfig.shadowRegenInCombat, 0.0f, 30.0f, "%.1f", 0);
           changed |= api.sliderFloat("Combat Entry Cost", &g_uiConfig.shroudEnterCostInCombat, 0.0f, 100.0f, "%.0f", 0);
           changed |= api.sliderFloat("Combat Min Points To Enter", &g_uiConfig.shroudMinPointsInCombat, 0.0f, 100.0f, "%.0f", 0);

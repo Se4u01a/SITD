@@ -1,7 +1,7 @@
 # Status — ShadowsInTheDarkness (`SITD`)
 
 ## Быстрое восстановление контекста (Handover)
-- **Текущая веха:** `Этап 9.1` (`DONE`) — баланс ресурса «Очки тьмы» (`ShadowPassiveRegenCap=40`, `ShadowRegenOutOfCombat=2.0`, `ShroudDrainPerSecInCombat=4.0`, `ShadowBlinkCost=60`, `ShadowGainOnKill=20`, `ShadowGainAmbushKillBonus=0`), дальность `Shadow Blink` от Скрытности (`15 м + 0.25 м * Sneak`, до `40 м`), частичное укрытие (`ShadowBlinkAllowPartialCover=1`), авто-скрытие виджета по `isRegenerating`; диагностика краша `crash-2026-12-23-08-36-00.log` подтвердила баг `STB.dll` (`PrismaWidgets`), а не `ShadowsInTheDarkness.dll`.
+- **Текущая веха:** `Этап 9.2` (`DONE`) — убран `ShadowPassiveRegenCap`, боевой `Shroud of Shadow` переведён на фиксированную длительность `CombatDuration=20.0 с` за `1` осколок (`ShroudEnterCostInCombat=20.0`, `ShroudDrainPerSecInCombat=0.0`, пассивный реген приостановлен внутри покрова), `ShadowGainOnKill=40.0` (2 осколка), `ShadowBlinkCost=60.0` (3 осколка).
 - **Автономность:** `ShadowsInTheDarkness.dll` полностью независим от `SOF9.dll` / `SOF9.esp` и от `WizardingTraversal.esl` (использует собственный минимальный `ShadowsInTheDarkness.esl`, 0 слотов ESP, мастер только `Skyrim.esm`).
 - **Единая команда проверки:** `.\tools\Dev.ps1 check`
 - **Блокеры:** нет.
@@ -13,7 +13,7 @@
   - Добавлен Papyrus API: `scripts/Source/ShadowsInTheDarkness.psc` + скомпилирован `scripts/ShadowsInTheDarkness.pex` (`StartOpenStealth`, `StopOpenStealth`, `ToggleOpenStealth`, `IsOpenStealthActive`, `GetRemainingDuration`, `GetRemainingCooldown`, `GetMaxThreatProgress`, `IsAmbushWindowOpen`), зарегистрирован через `SKSE::GetPapyrusInterface()->Register(...)` в `src/Plugin.cpp`.
   - Добавлен 5-й инвариант `papyrus_sync` в `tools/VerifyInvariants.py`, команда `.\tools\Dev.ps1 papyrus` и деплой/упаковка `Scripts/ShadowsInTheDarkness.pex` + `Scripts/Source/ShadowsInTheDarkness.psc`.
 - **Фактически запущенные автоматические проверки:**
-  - `.\tools\Dev.ps1 check` — **5/5 инвариантов пройдено**, сборка всех 3 таргетов под `/W4 /WX` (0 ошибок, 0 предупреждений), `ShadowsInTheDarkness.Tests` (**792 assertions passed, 0 failed**).
+  - `.\tools\Dev.ps1 check` — **5/5 инвариантов пройдено**, сборка всех 3 таргетов под `/W4 /WX` (0 ошибок, 0 предупреждений), `ShadowsInTheDarkness.Tests` (**798 assertions passed, 0 failed**).
 
 ## Подтверждено в реальной / ручной проверке (Skyrim SE `1.5.97`, MO2 `SBORKA`)
 - Прогоны #1–#5 (Этапы 3.1–4.1 + визуал): подтверждены работа хуков, D3D11 постпроцесса, десатурации, мультипликативного освещения земли, тени-фантома, проверки меча и `Shadow Dash`.
@@ -23,8 +23,8 @@
 - **Эмуляция присяда (`[Shroud] CountAsSneaking = 1`):** подтверждено в игре — присед на `Ctrl` работает, подсказки карманной кражи стоя убраны.
 - **Визуал конусов (единый закруглённый `sdPie` + `smin`-слияние):** убраны внутренние разделения (основная/периферия, линии взгляда) и волновая деформация — теперь каждый конус рисуется точным закруглённым сектором с мягким размытием и плавным спадом прозрачности к краям; перекрывающиеся конусы нескольких NPC сливаются через `smin` (`k = 52.0`) с **единой** внешней тёмной полутенью (без перекрестий тёмных полос и швов). Конус тревоги также переведён на закруглённый `sdPie`. Логика замедленного заполнения на периферии сохранена. Ожидает ручной проверки в игре (`STB` MO2).
 
-- **Этап 9.1 (баланс Очков тьмы, дальность `Shadow Blink` от `Sneak` и частичное укрытие):** реализован и задеплоен в `D:\Games\stb\[STB] Mod Organizer\mods\ShadowsInTheDarkness` (профиль `STB`); ожидает ручной проверки в игре. Краш `crash-2026-12-23-08-36-00.log` разобран — виновник `STB.dll` (`AttributesEditor.cpp:139`, `std::out_of_range` в `PrismaWidgets`).
+- **Этап 9.2 (`CombatDuration = 20.0 с`, вход в бою `1` осколок, убийство `+40`, без `ShadowPassiveRegenCap`):** реализован и задеплоен в `D:\Games\stb\[STB] Mod Organizer\mods\ShadowsInTheDarkness` (профиль `STB`); ожидает ручной проверки в игре.
 
 ## Следующие шаги
-1. Проверить в игре (`STB` MO2): потолок пассивного регена `40/100` (и авто-скрытие виджета после остановки регена), длительность в бою (`4.0/с` = `5.0 с` на 1 осколок), `Shadow Blink` (`60` очков / 3 осколка, дальность `15–40 м` от `Sneak`, фокус и приземление через низкое укрытие), убийство (`+20` / 1 осколок, может поднимать выше `40`).
+1. Проверить в игре (`STB` MO2): боевой `Shroud` (`20` очков на входе -> `20.0 с`, без мгновенного срыва при `0` очков, реген на паузе внутри покрова), `ShadowGainOnKill = 40` (2 осколка), `ShadowBlinkCost = 60` (3 осколка), авто-скрытие виджета вне боя при `100%`.
 2. Пройти матрицу `OS-01..OS-09` (`Этап 6.1`), затем перейти к `Этапу 10` (бессмертные фантомы-приманки за `40` очков) и `Этапу 8` (правила лука).

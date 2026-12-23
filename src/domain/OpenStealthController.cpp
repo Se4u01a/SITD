@@ -43,18 +43,19 @@ namespace SITD::Domain
     remainingCooldown_ = std::min(remainingCooldown_, maxCd);
     shadowPoints_.OnConfigChanged(config_);
 
-    if (active_) {
-      if (config_.duration <= 0.0f) {
+    if (active_ && !explicitApiDuration_) {
+      const float desiredDur = EffectiveDuration(lastKnownInCombat_);
+      if (desiredDur <= 0.0f) {
         unlimited_         = true;
         maxDuration_       = 0.0f;
         remainingDuration_ = 0.0f;
       } else if (unlimited_) {
         unlimited_         = false;
-        maxDuration_       = config_.duration;
-        remainingDuration_ = config_.duration;
+        maxDuration_       = desiredDur;
+        remainingDuration_ = desiredDur;
       } else {
-        maxDuration_       = config_.duration;
-        remainingDuration_ = std::min(remainingDuration_, config_.duration);
+        maxDuration_       = desiredDur;
+        remainingDuration_ = std::min(remainingDuration_, desiredDur);
       }
     }
     SyncRenderFrameMetadata(renderFrame_.playerPosition, renderFrame_.playerYawRad);
@@ -89,23 +90,27 @@ namespace SITD::Domain
     shadowPoints_.OnEnterShroud(request.isInCombat, config_);
 
     if (request.useDefaultDuration) {
-      if (config_.duration <= 0.0f) {
+      explicitApiDuration_   = false;
+      const float desiredDur = EffectiveDuration(request.isInCombat);
+      if (desiredDur <= 0.0f) {
         unlimited_         = true;
         maxDuration_       = 0.0f;
         remainingDuration_ = 0.0f;
       } else {
         unlimited_         = false;
-        maxDuration_       = config_.duration;
-        remainingDuration_ = config_.duration;
+        maxDuration_       = desiredDur;
+        remainingDuration_ = desiredDur;
       }
     } else if (!std::isfinite(request.durationSeconds) || request.durationSeconds <= 0.0f) {
-      unlimited_         = true;
-      maxDuration_       = 0.0f;
-      remainingDuration_ = 0.0f;
+      explicitApiDuration_ = true;
+      unlimited_           = true;
+      maxDuration_         = 0.0f;
+      remainingDuration_   = 0.0f;
     } else {
-      unlimited_         = false;
-      maxDuration_       = std::clamp(request.durationSeconds, 0.05f, 3600.0f);
-      remainingDuration_ = maxDuration_;
+      explicitApiDuration_ = true;
+      unlimited_           = false;
+      maxDuration_         = std::clamp(request.durationSeconds, 0.05f, 3600.0f);
+      remainingDuration_   = maxDuration_;
     }
 
     const float enterCd = EffectiveCooldown(request.isInCombat);
@@ -162,6 +167,7 @@ namespace SITD::Domain
     const bool wasActive           = active_;
     active_                        = false;
     unlimited_                     = false;
+    explicitApiDuration_           = false;
     closeActivationCheckArmed_     = false;
     closeActivationGraceRemaining_ = 0.0f;
     lastKnownInCombat_             = false;
@@ -260,7 +266,12 @@ namespace SITD::Domain
       return;
     }
 
-    // 4. Active session timer check.
+    // 4. Active session timer check (start combat timer if combat begins while in unlimited Shroud).
+    if (unlimited_ && effectiveInCombat && !explicitApiDuration_ && config_.combatDuration > 0.0f) {
+      unlimited_         = false;
+      maxDuration_       = config_.combatDuration;
+      remainingDuration_ = config_.combatDuration;
+    }
     if (!unlimited_) {
       remainingDuration_ = std::max(0.0f, remainingDuration_ - dt);
       if (remainingDuration_ <= 0.0f) {
@@ -709,6 +720,14 @@ namespace SITD::Domain
     return extraDashWindow;
   }
 
+  float OpenStealthController::EffectiveDuration(bool isInCombat) const noexcept
+  {
+    if (isInCombat && config_.combatDuration > 0.0f) {
+      return config_.combatDuration;
+    }
+    return config_.duration;
+  }
+
   float OpenStealthController::EffectiveCooldown(bool isInCombat) const noexcept
   {
     return isInCombat ? std::max(config_.cooldown, config_.combatCooldown) : config_.cooldown;
@@ -723,6 +742,7 @@ namespace SITD::Domain
   {
     active_                        = false;
     unlimited_                     = false;
+    explicitApiDuration_           = false;
     closeActivationCheckArmed_     = false;
     closeActivationGraceRemaining_ = 0.0f;
     prevHoldRejected_              = false;

@@ -215,6 +215,7 @@ namespace SITD::Domain
       Vec3                  targetPos,
       const ShadowDashPlan& plan,
       std::vector<Command>& outCommands) const;
+    float EffectiveDuration(bool isInCombat) const noexcept;
     float EffectiveCooldown(bool isInCombat) const noexcept;
     void  StopInternal(
        BreakReason           reason,
@@ -229,6 +230,7 @@ namespace SITD::Domain
 
     bool          active_{false};
     bool          unlimited_{false};
+    bool          explicitApiDuration_{false};
     bool          closeActivationCheckArmed_{false};
     float         closeActivationGraceRemaining_{0.0f};
     bool          lastKnownInCombat_{false};
