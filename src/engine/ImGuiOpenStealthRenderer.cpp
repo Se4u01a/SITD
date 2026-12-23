@@ -352,10 +352,10 @@ namespace SITD::Engine
     const bool hasFlash =
       frame.shadowPoints.gainFlash > 0.01f || frame.shadowPoints.spendFlash > 0.01f ||
       frame.shadowPoints.insufficientFlash > 0.01f;
-    const bool belowFull = frame.shadowPoints.currentPoints + 0.1f < frame.shadowPoints.maxPoints;
-    const bool hasCd     = frame.remainingCooldown > 0.01f;
+    const bool isRegen = frame.shadowPoints.isRegenerating;
+    const bool hasCd   = frame.remainingCooldown > 0.01f;
     const bool wantWidget =
-      spEnabled && (!config.shadowWidgetAutoHide || frame.isActive || frame.shadowPoints.isInCombat || belowFull || hasCd || hasFlash);
+      spEnabled && (!config.shadowWidgetAutoHide || frame.isActive || frame.shadowPoints.isInCombat || isRegen || hasCd || hasFlash);
     if (wantWidget) {
       shadowWidgetAlpha_ = std::min(1.0f, shadowWidgetAlpha_ + safeDt / 0.18f);
     } else {

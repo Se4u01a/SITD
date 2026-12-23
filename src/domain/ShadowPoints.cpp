@@ -59,8 +59,9 @@ namespace SITD::Domain
       drainGraceRemaining_ = 0.0f;
       const float rate     = isInCombat ? SanitizePositive(config.shadowRegenInCombat)
                                         : SanitizePositive(config.shadowRegenOutOfCombat);
-      if (rate > 0.0f && current_ < max_) {
-        current_ = std::min(max_, current_ + rate * safeDt);
+      const float passiveCap = std::min(max_, SanitizePositive(config.shadowPassiveRegenCap));
+      if (rate > 0.0f && current_ < passiveCap) {
+        current_ = std::min(passiveCap, current_ + rate * safeDt);
       }
       return false;
     }
@@ -206,11 +207,17 @@ namespace SITD::Domain
     const bool isDraining =
       config.enableShadowPoints && shroudActive && isInCombat && drainGraceRemaining_ <= 0.0f &&
       config.shroudDrainPerSecInCombat > 0.0f;
+    const float passiveRate = isInCombat ? SanitizePositive(config.shadowRegenInCombat)
+                                         : SanitizePositive(config.shadowRegenOutOfCombat);
+    const float passiveCap  = std::min(max_, SanitizePositive(config.shadowPassiveRegenCap));
+    const bool  isRegenerating =
+      config.enableShadowPoints && !shroudActive && passiveRate > 0.0f && (current_ + 0.05f < passiveCap);
 
     return ShadowPointsState{
       .enabled           = config.enableShadowPoints,
       .isInCombat        = isInCombat,
       .isDraining        = isDraining,
+      .isRegenerating    = isRegenerating,
       .currentPoints     = current_,
       .maxPoints         = max_,
       .gainFlash         = gainFlash_,

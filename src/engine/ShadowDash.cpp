@@ -159,6 +159,7 @@ namespace SITD::Engine
       const Domain::Vec3& candidate,
       RE::Actor*          player,
       RE::Actor*          target,
+      bool                allowThroughCover,
       RE::NiPoint3&       outPos)
     {
       if (!std::isfinite(candidate.x) || !std::isfinite(candidate.y) || !std::isfinite(candidate.z)) {
@@ -177,9 +178,11 @@ namespace SITD::Engine
         return false;
       }
 
-      const RE::NiPoint3 playerChest{playerPos.x, playerPos.y, playerPos.z + 70.0f};
-      if (!HavokRayQueries::HasClearSegment(world, playerChest, candChest, player, target)) {
-        return false;
+      if (!allowThroughCover) {
+        const RE::NiPoint3 playerChest{playerPos.x, playerPos.y, playerPos.z + 70.0f};
+        if (!HavokRayQueries::HasClearSegment(world, playerChest, candChest, player, target)) {
+          return false;
+        }
       }
 
       float groundZ = targetPos.z;
@@ -937,15 +940,26 @@ namespace SITD::Engine
       cmd.dashPlan.fallbackDestination.z + shiftZ,
     };
 
-    RE::bhkWorld* world = playerCell->GetbhkWorld();
+    RE::bhkWorld* world             = playerCell->GetbhkWorld();
+    const bool    allowThroughCover = config.shadowBlink && config.shadowBlinkAllowPartialCover;
 
     RE::NiPoint3 dest{};
     bool         usedPrimary = false;
-    bool         foundSafe   = ProbeSafeDestination(world, playerPos, targetPos, primary, player, target, dest);
+    bool         foundSafe   = ProbeSafeDestination(world, playerPos, targetPos, primary, player, target, allowThroughCover, dest);
     if (foundSafe) {
       usedPrimary = true;
     } else {
-      foundSafe = ProbeSafeDestination(world, playerPos, targetPos, fallback, player, target, dest);
+      foundSafe = ProbeSafeDestination(world, playerPos, targetPos, fallback, player, target, allowThroughCover, dest);
+    }
+    if (!foundSafe) {
+      const float        targetYaw  = target->GetAngleZ();
+      const float        rightX     = std::cos(targetYaw);
+      const float        rightY     = -std::sin(targetYaw);
+      const float        stopOff    = config.shadowDashStopOffset;
+      const Domain::Vec3 leftFlank{targetPos.x - rightX * stopOff, targetPos.y - rightY * stopOff, targetPos.z};
+      const Domain::Vec3 rightFlank{targetPos.x + rightX * stopOff, targetPos.y + rightY * stopOff, targetPos.z};
+      foundSafe = ProbeSafeDestination(world, playerPos, targetPos, leftFlank, player, target, allowThroughCover, dest) ||
+                  ProbeSafeDestination(world, playerPos, targetPos, rightFlank, player, target, allowThroughCover, dest);
     }
 
     if (!foundSafe) {
@@ -1233,17 +1247,18 @@ namespace SITD::Engine
           liveTargetPos.z + offsetFromTarget_.z,
         };
 
-        RE::bhkWorld* world          = playerCell->GetbhkWorld();
-        RE::NiPoint3  dest           = RE::NiPoint3{liveFallback.x, liveFallback.y, liveFallback.z};
-        bool          usedLiveBehind = false;
+        RE::bhkWorld* world             = playerCell->GetbhkWorld();
+        const bool    allowThroughCover = config.shadowBlink && config.shadowBlinkAllowPartialCover;
+        RE::NiPoint3  dest              = RE::NiPoint3{liveFallback.x, liveFallback.y, liveFallback.z};
+        bool          usedLiveBehind    = false;
         if (config.shadowDashBehindTarget) {
-          if (ProbeSafeDestination(world, livePlayerPos, liveTargetPos, liveBehind, player, target, dest)) {
+          if (ProbeSafeDestination(world, livePlayerPos, liveTargetPos, liveBehind, player, target, allowThroughCover, dest)) {
             usedLiveBehind = true;
           } else {
-            (void)ProbeSafeDestination(world, livePlayerPos, liveTargetPos, liveFallback, player, target, dest);
+            (void)ProbeSafeDestination(world, livePlayerPos, liveTargetPos, liveFallback, player, target, allowThroughCover, dest);
           }
         } else {
-          (void)ProbeSafeDestination(world, livePlayerPos, liveTargetPos, liveFallback, player, target, dest);
+          (void)ProbeSafeDestination(world, livePlayerPos, liveTargetPos, liveFallback, player, target, allowThroughCover, dest);
         }
         lastDashWasBehind_ = usedLiveBehind;
 

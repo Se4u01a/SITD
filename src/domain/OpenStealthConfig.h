@@ -94,6 +94,11 @@ namespace SITD::Domain
     bool        ambushPairedBackstab{true};
     float       ambushPairedSpeed{2.0f};
     float       shadowDashMaxDistance{550.0f};
+    bool        shadowBlinkScaleWithSneak{true};
+    float       shadowBlinkBaseRangeMeters{15.0f};
+    float       shadowBlinkRangePerSneakMeters{0.25f};
+    float       shadowBlinkMaxRangeMeters{40.0f};
+    bool        shadowBlinkAllowPartialCover{true};
     float       shadowDashCircleRatio{0.0f};
     float       shadowDashStopOffset{72.0f};
     float       shadowDashSpeed{2400.0f};
@@ -133,15 +138,16 @@ namespace SITD::Domain
     // [ShadowPoints]
     bool  enableShadowPoints{true};
     float maxShadowPoints{100.0f};
-    float shadowRegenOutOfCombat{12.0f};
+    float shadowRegenOutOfCombat{2.0f};
+    float shadowPassiveRegenCap{40.0f};
     float shadowRegenInCombat{3.0f};
     float shroudEnterCostInCombat{15.0f};
     float shroudMinPointsInCombat{20.0f};
-    float shroudDrainPerSecInCombat{8.0f};
+    float shroudDrainPerSecInCombat{4.0f};
     float shroudDrainGraceSec{0.50f};
-    float shadowBlinkCost{20.0f};
-    float shadowGainOnKill{35.0f};
-    float shadowGainAmbushKillBonus{15.0f};
+    float shadowBlinkCost{60.0f};
+    float shadowGainOnKill{20.0f};
+    float shadowGainAmbushKillBonus{0.0f};
     float shadowGainOnBackstabHit{10.0f};
     float shadowGainOnMarkedHit{6.0f};
     float shadowGainOnMarkedBackstabHit{14.0f};

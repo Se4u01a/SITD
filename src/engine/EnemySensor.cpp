@@ -167,15 +167,21 @@ namespace SITD::Engine
     std::erase_if(losCache_, [](const auto& pair) { return !pair.second.seen; });
   }
 
-  Domain::CrosshairTargetSample EnemySensor::QueryCrosshairTarget(RE::PlayerCharacter* player, float maxDistance)
+  Domain::CrosshairTargetSample EnemySensor::QueryCrosshairTarget(
+    RE::PlayerCharacter* player,
+    float                maxDistance,
+    bool                 allowPartialCover)
   {
     Domain::CrosshairTargetSample result{};
     if (!player) {
       return result;
     }
 
-    auto*         parentCell = player->GetParentCell();
-    RE::bhkWorld* world      = parentCell ? parentCell->GetbhkWorld() : nullptr;
+    auto*               parentCell = player->GetParentCell();
+    RE::bhkWorld*       world      = parentCell ? parentCell->GetbhkWorld() : nullptr;
+    auto*               worldCam   = RE::Main::WorldRootCamera();
+    const RE::NiPoint3  camPos     = worldCam ? worldCam->world.translate : RE::NiPoint3{};
+    const RE::NiPoint3* camPtr     = worldCam ? &camPos : nullptr;
 
     auto populateFromActor = [&](RE::Actor* candidate, bool knownLOS, bool hasPrecomputedLOS) -> bool {
       if (IsExcludedActor(candidate, player)) {
@@ -187,10 +193,12 @@ namespace SITD::Engine
       }
       result.actorFormId   = candidate->GetFormID();
       result.position      = ToVec3(candidate->GetPosition());
-      result.torsoPosition = ToVec3(ComputeEyePoint(candidate, 0.58f));
+      result.torsoPosition = ToVec3(ComputeEyePoint(candidate, 0.66f));
       result.facingYawRad  = GetActorFacingYaw(candidate);
       result.level         = static_cast<float>(candidate->GetLevel());
-      result.hasLOS        = hasPrecomputedLOS ? knownLOS : (world ? HasGeometricLOS(world, player, candidate) : true);
+      result.hasLOS        = hasPrecomputedLOS
+                               ? knownLOS
+                               : (world ? HavokRayQueries::HasCrosshairTargetLOS(world, player, candidate, camPtr, allowPartialCover) : true);
       result.isInCombat    = candidate->IsInCombat();
       result.isValidTarget = (result.actorFormId != 0u);
       return result.isValidTarget;
@@ -200,7 +208,7 @@ namespace SITD::Engine
     if (const auto* pickData = RE::CrosshairPickData::GetSingleton()) {
       if (const auto activeRef = pickData->GetActiveTarget().get()) {
         if (auto* actor = activeRef->As<RE::Actor>()) {
-          if (populateFromActor(actor, false, false)) {
+          if (populateFromActor(actor, allowPartialCover, allowPartialCover)) {
             return result;
           }
         }
@@ -209,7 +217,6 @@ namespace SITD::Engine
 
     // 2. Screen-center crosshair projection fallback for Shadow Dash ranges beyond vanilla activate pick length.
     auto* processLists = RE::ProcessLists::GetSingleton();
-    auto* worldCam     = RE::Main::WorldRootCamera();
     if (!processLists || !worldCam) {
       return result;
     }
@@ -224,6 +231,22 @@ namespace SITD::Engine
     RE::Actor* bestActor     = nullptr;
     float      bestCenterSq  = kMaxReticleSq;
 
+    auto projectCenterSq = [&](const RE::NiPoint3& pt, float& outSq) -> bool {
+      float sx = 0.0f;
+      float sy = 0.0f;
+      float sz = 0.0f;
+      if (!RE::NiCamera::WorldPtToScreenPt3(worldToCam, port, pt, sx, sy, sz, 1e-5f)) {
+        return false;
+      }
+      if (sz <= 0.0f || !std::isfinite(sx) || !std::isfinite(sy)) {
+        return false;
+      }
+      const float dx = sx - 0.5f;
+      const float dy = sy - 0.5f;
+      outSq          = dx * dx + dy * dy;
+      return true;
+    };
+
     for (const auto& actorHandle : processLists->highActorHandles) {
       auto  actorPtr = actorHandle.get();
       auto* actor    = actorPtr.get();
@@ -234,23 +257,17 @@ namespace SITD::Engine
         continue;
       }
 
-      const RE::NiPoint3 targetCenter = ComputeEyePoint(actor, 0.55f);
-      float              sx           = 0.0f;
-      float              sy           = 0.0f;
-      float              sz           = 0.0f;
-      if (!RE::NiCamera::WorldPtToScreenPt3(worldToCam, port, targetCenter, sx, sy, sz, 1e-5f)) {
+      float torsoSq = kMaxReticleSq + 1.0f;
+      float headSq  = kMaxReticleSq + 1.0f;
+      const bool okTorso = projectCenterSq(ComputeEyePoint(actor, 0.58f), torsoSq);
+      const bool okHead  = projectCenterSq(ComputeEyePoint(actor, 0.90f), headSq);
+      if (!okTorso && !okHead) {
         continue;
       }
-      if (sz <= 0.0f || !std::isfinite(sx) || !std::isfinite(sy)) {
-        continue;
-      }
-
-      const float dx       = sx - 0.5f;
-      const float dy       = sy - 0.5f;
-      const float centerSq = dx * dx + dy * dy;
+      const float centerSq = std::min(torsoSq, headSq);
       if (centerSq < bestCenterSq) {
         // Check LOS inside selection so an occluded enemy behind a wall never hides a visible enemy near the reticle.
-        if (world && !HasGeometricLOS(world, player, actor)) {
+        if (world && !HavokRayQueries::HasCrosshairTargetLOS(world, player, actor, camPtr, allowPartialCover)) {
           continue;
         }
         bestCenterSq = centerSq;

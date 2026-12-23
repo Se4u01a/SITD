@@ -105,7 +105,15 @@ namespace SITD::Engine
             changed |= api.sliderFloat("Vanish Opacity", &g_uiConfig.shadowDashDissolveAlpha, 0.02f, 1.0f, "%.2f", 0);
           }
 
-          changed |= api.sliderFloat("Max Strike Distance", &g_uiConfig.shadowDashMaxDistance, 100.0f, 1200.0f, "%.0f", 0);
+          changed |= api.checkbox("Allow Blink Through Small Cover", &g_uiConfig.shadowBlinkAllowPartialCover);
+          changed |= api.checkbox("Scale Blink Range With Sneak", &g_uiConfig.shadowBlinkScaleWithSneak);
+          if (g_uiConfig.shadowBlinkScaleWithSneak) {
+            changed |= api.sliderFloat("Blink Base Range (m)", &g_uiConfig.shadowBlinkBaseRangeMeters, 1.0f, 60.0f, "%.1fm", 0);
+            changed |= api.sliderFloat("Blink +Range / Sneak (m)", &g_uiConfig.shadowBlinkRangePerSneakMeters, 0.0f, 2.0f, "%.2fm", 0);
+            changed |= api.sliderFloat("Blink Max Range (m)", &g_uiConfig.shadowBlinkMaxRangeMeters, g_uiConfig.shadowBlinkBaseRangeMeters, 100.0f, "%.1fm", 0);
+          } else {
+            changed |= api.sliderFloat("Max Strike Distance", &g_uiConfig.shadowDashMaxDistance, 100.0f, 1500.0f, "%.0f", 0);
+          }
           changed |= api.sliderFloat("Stop Offset Behind Target", &g_uiConfig.shadowDashStopOffset, 40.0f, 200.0f, "%.0f", 0);
           changed |= api.checkbox("Blink Behind Target", &g_uiConfig.shadowDashBehindTarget);
           changed |= api.sliderFloat("Blink FOV Kick (deg)", &g_uiConfig.shadowDashFovBoost, 0.0f, 25.0f, "%.1f", 0);
@@ -148,12 +156,13 @@ namespace SITD::Engine
         if (g_uiConfig.enableShadowPoints) {
           changed |= api.sliderFloat("Max Shadow Points", &g_uiConfig.maxShadowPoints, 20.0f, 300.0f, "%.0f", 0);
           changed |= api.sliderFloat("Regen Out of Combat (/s)", &g_uiConfig.shadowRegenOutOfCombat, 0.0f, 60.0f, "%.1f", 0);
+          changed |= api.sliderFloat("Passive Regen Cap", &g_uiConfig.shadowPassiveRegenCap, 0.0f, 300.0f, "%.0f", 0);
           changed |= api.sliderFloat("Regen In Combat (/s)", &g_uiConfig.shadowRegenInCombat, 0.0f, 30.0f, "%.1f", 0);
           changed |= api.sliderFloat("Combat Entry Cost", &g_uiConfig.shroudEnterCostInCombat, 0.0f, 100.0f, "%.0f", 0);
           changed |= api.sliderFloat("Combat Min Points To Enter", &g_uiConfig.shroudMinPointsInCombat, 0.0f, 100.0f, "%.0f", 0);
           changed |= api.sliderFloat("Combat Drain (/s)", &g_uiConfig.shroudDrainPerSecInCombat, 0.0f, 40.0f, "%.1f", 0);
           changed |= api.sliderFloat("Combat Drain Grace (s)", &g_uiConfig.shroudDrainGraceSec, 0.0f, 3.0f, "%.2f", 0);
-          changed |= api.sliderFloat("Shadow Blink Cost", &g_uiConfig.shadowBlinkCost, 0.0f, 100.0f, "%.0f", 0);
+          changed |= api.sliderFloat("Shadow Blink Cost", &g_uiConfig.shadowBlinkCost, 0.0f, 200.0f, "%.0f", 0);
           api.separator();
           changed |= api.sliderFloat("Gain On Kill", &g_uiConfig.shadowGainOnKill, 0.0f, 100.0f, "%.0f", 0);
           changed |= api.sliderFloat("Ambush Kill Bonus", &g_uiConfig.shadowGainAmbushKillBonus, 0.0f, 100.0f, "%.0f", 0);

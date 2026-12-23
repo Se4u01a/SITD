@@ -566,3 +566,22 @@
   - `.\tools\Dev.ps1 check` — **5/5 инвариантов**, 3 таргета под `/W4 /WX` (0 ошибок, 0 предупреждений), `ShadowsInTheDarkness.Tests`: **745 assertions passed, 0 failed**.
   - `.\tools\Dev.ps1 deploy` — успешно задеплоено в `D:\Games\stb\[STB] Mod Organizer\mods\ShadowsInTheDarkness`.
   - Ожидает ручной проверки в игре (`STB` MO2).
+
+---
+
+## 2026-12-23 — Этап 9.1: Разбор краша `STB.dll`, баланс Очков тьмы, дальность `Shadow Blink` от `Sneak` и частичное укрытие
+
+### Разбор краша (`crash-2026-12-23-08-36-00.log`)
+- Причина: необработанное C++-исключение `std::out_of_range("invalid string position")` внутри **`STB.dll`** (`std::string::substr` ← `STB.dll+0736C12 AttributesEditor.cpp:139` ← `PrismaWidgets::Attributes::LayoutEditor::DrawArtworkLayer` `AttributesEditor.cpp:403` ← `NativeDraw::Frame` `AttributesNativeDraw.cpp:661` ← `SKSEMenuFramework.dll HudManager::Render`).
+- `ShadowsInTheDarkness.dll` **отсутствует** в стеке вызовов (упоминание на `[RSP+0]` — старый слот стека); `ShadowsInTheDarkness.log` отработал 11+ минут без единой ошибки. Правки краш-защиты на нашей стороне не требуются.
+
+### Реализация баланса и геймплея
+- **Экономика Очков тьмы ([ShadowPoints.cpp](file:///D:/projects/ShadowsInTheDarkness/src/domain/ShadowPoints.cpp), [ShadowsInTheDarkness.ini](file:///D:/projects/ShadowsInTheDarkness/config/ShadowsInTheDarkness.ini)):**
+  - Введён потолок пассивного регена `ShadowPassiveRegenCap=40.0` (2 осколка; не сбрасывает очки выше `40`, мгновенные триггеры продолжают заполнять до `100`), `ShadowRegenOutOfCombat=2.0`, `ShroudDrainPerSecInCombat=4.0` (`5.0 с` на 1 осколок — в 2 раза дольше), `ShadowBlinkCost=60.0` (3 осколка), `ShadowGainOnKill=20.0` (1 осколок), `ShadowGainAmbushKillBonus=0.0`.
+  - В `ShadowPointsState` добавлен флаг `isRegenerating`, чтобы авто-скрытие «5 Осколков Тени» в [ImGuiOpenStealthRenderer.cpp](file:///D:/projects/ShadowsInTheDarkness/src/engine/ImGuiOpenStealthRenderer.cpp) убирало виджет после остановки регена на `40/100` вне боя.
+- **Дальность `Shadow Blink` от навыка Скрытности ([DetectionFormula.h](file:///D:/projects/ShadowsInTheDarkness/src/domain/DetectionFormula.h) / [DetectionFormula.cpp](file:///D:/projects/ShadowsInTheDarkness/src/domain/DetectionFormula.cpp)):**
+  - `ShadowBlinkScaleWithSneak=1`, `ShadowBlinkBaseRangeMeters=15.0`, `ShadowBlinkRangePerSneakMeters=0.25`, `ShadowBlinkMaxRangeMeters=40.0` (`1 м = 70 u`: от `1050 u` на `Sneak=0` до `2800 u` на `Sneak=100`).
+- **Частичное укрытие ([HavokRayQueries.cpp](file:///D:/projects/ShadowsInTheDarkness/src/engine/HavokRayQueries.cpp), [EnemySensor.cpp](file:///D:/projects/ShadowsInTheDarkness/src/engine/EnemySensor.cpp), [ShadowDash.cpp](file:///D:/projects/ShadowsInTheDarkness/src/engine/ShadowDash.cpp)):**
+  - `ShadowBlinkAllowPartialCover=1`: `HasCrosshairTargetLOS` проверяет голову/плечи/луч из камеры, `QueryCrosshairTarget` доверяет прямому `CrosshairPickData` и проецирует грудь + голову (метка ставится на `0.66`), а `ProbeSafeDestination` пропускает только прямой отрезок `playerChest -> candChest` (сохраняя проверки земли/потолка/дистанции от цели) с резервными флангами `±90°`.
+- **Меню, спецификация и тесты:** обновлены [DebugMenu.cpp](file:///D:/projects/ShadowsInTheDarkness/src/engine/DebugMenu.cpp), [SPEC.md](file:///D:/projects/ShadowsInTheDarkness/docs/SPEC.md), [GDD.md](file:///D:/projects/ShadowsInTheDarkness/docs/GDD.md), [PLAN.md](file:///D:/projects/ShadowsInTheDarkness/docs/PLAN.md), [STATUS.md](file:///D:/projects/ShadowsInTheDarkness/docs/STATUS.md) и [MainTests.cpp](file:///D:/projects/ShadowsInTheDarkness/tests/MainTests.cpp).
+- **Верификация и деплой:** `.\tools\Dev.ps1 check` — **5/5 инвариантов**, 3 таргета `/W4 /WX` (0 ошибок/предупреждений), `ShadowsInTheDarkness.Tests`: **792 assertions passed, 0 failed**. `.\tools\Dev.ps1 deploy` — успешно задеплоено в `D:\Games\stb\[STB] Mod Organizer\mods\ShadowsInTheDarkness`.

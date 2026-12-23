@@ -150,8 +150,12 @@ namespace SITD::Domain
     config.shadowDashHoldDuration  = ClampFinite(config.shadowDashHoldDuration, 0.10f, 3.0f, 0.50f);
     config.shadowBlinkDelay        = ClampFinite(config.shadowBlinkDelay, 0.0f, 0.80f, 0.22f);
     config.ambushPairedSpeed       = ClampFinite(config.ambushPairedSpeed, 0.5f, 4.0f, 2.0f);
-    config.shadowDashMaxDistance   = ClampFinite(config.shadowDashMaxDistance, 100.0f, 1500.0f, 550.0f);
-    config.shadowDashCircleRatio   = ClampFinite(config.shadowDashCircleRatio, 0.0f, 3.0f, 0.0f);
+    config.shadowDashMaxDistance          = ClampFinite(config.shadowDashMaxDistance, 100.0f, 1500.0f, 550.0f);
+    config.shadowBlinkBaseRangeMeters     = ClampFinite(config.shadowBlinkBaseRangeMeters, 1.0f, 60.0f, 15.0f);
+    config.shadowBlinkRangePerSneakMeters = ClampFinite(config.shadowBlinkRangePerSneakMeters, 0.0f, 2.0f, 0.25f);
+    config.shadowBlinkMaxRangeMeters      = ClampFinite(
+      config.shadowBlinkMaxRangeMeters, config.shadowBlinkBaseRangeMeters, 100.0f, 40.0f);
+    config.shadowDashCircleRatio          = ClampFinite(config.shadowDashCircleRatio, 0.0f, 3.0f, 0.0f);
     config.shadowDashStopOffset    = ClampFinite(config.shadowDashStopOffset, 40.0f, 200.0f, 72.0f);
     config.shadowDashSpeed         = ClampFinite(config.shadowDashSpeed, 400.0f, 5000.0f, 2400.0f);
     config.shadowDashDissolveAlpha = ClampFinite(config.shadowDashDissolveAlpha, 0.02f, 1.0f, 0.04f);
@@ -175,15 +179,16 @@ namespace SITD::Domain
     config.markBackstabDamageMult = ClampFinite(config.markBackstabDamageMult, 1.0f, 3.0f, 1.20f);
 
     config.maxShadowPoints             = ClampFinite(config.maxShadowPoints, 20.0f, 500.0f, 100.0f);
-    config.shadowRegenOutOfCombat      = ClampFinite(config.shadowRegenOutOfCombat, 0.0f, 100.0f, 12.0f);
+    config.shadowRegenOutOfCombat      = ClampFinite(config.shadowRegenOutOfCombat, 0.0f, 100.0f, 2.0f);
+    config.shadowPassiveRegenCap       = ClampFinite(config.shadowPassiveRegenCap, 0.0f, 500.0f, 40.0f);
     config.shadowRegenInCombat         = ClampFinite(config.shadowRegenInCombat, 0.0f, 100.0f, 3.0f);
     config.shroudEnterCostInCombat     = ClampFinite(config.shroudEnterCostInCombat, 0.0f, 100.0f, 15.0f);
     config.shroudMinPointsInCombat     = ClampFinite(config.shroudMinPointsInCombat, 0.0f, 100.0f, 20.0f);
-    config.shroudDrainPerSecInCombat   = ClampFinite(config.shroudDrainPerSecInCombat, 0.0f, 50.0f, 8.0f);
+    config.shroudDrainPerSecInCombat   = ClampFinite(config.shroudDrainPerSecInCombat, 0.0f, 50.0f, 4.0f);
     config.shroudDrainGraceSec         = ClampFinite(config.shroudDrainGraceSec, 0.0f, 5.0f, 0.50f);
-    config.shadowBlinkCost             = ClampFinite(config.shadowBlinkCost, 0.0f, 100.0f, 20.0f);
-    config.shadowGainOnKill            = ClampFinite(config.shadowGainOnKill, 0.0f, 100.0f, 35.0f);
-    config.shadowGainAmbushKillBonus   = ClampFinite(config.shadowGainAmbushKillBonus, 0.0f, 100.0f, 15.0f);
+    config.shadowBlinkCost             = ClampFinite(config.shadowBlinkCost, 0.0f, 500.0f, 60.0f);
+    config.shadowGainOnKill            = ClampFinite(config.shadowGainOnKill, 0.0f, 100.0f, 20.0f);
+    config.shadowGainAmbushKillBonus   = ClampFinite(config.shadowGainAmbushKillBonus, 0.0f, 100.0f, 0.0f);
     config.shadowGainOnBackstabHit     = ClampFinite(config.shadowGainOnBackstabHit, 0.0f, 50.0f, 10.0f);
     config.shadowGainOnMarkedHit       = ClampFinite(config.shadowGainOnMarkedHit, 0.0f, 50.0f, 6.0f);
     config.shadowGainOnMarkedBackstabHit = ClampFinite(config.shadowGainOnMarkedBackstabHit, 0.0f, 50.0f, 14.0f);
@@ -333,6 +338,11 @@ namespace SITD::Domain
         else if (key == "ambushpairedbackstab") cfg.ambushPairedBackstab = ParseBool(val, cfg.ambushPairedBackstab);
         else if (key == "ambushpairedspeed") cfg.ambushPairedSpeed = ParseFloat(val, cfg.ambushPairedSpeed);
         else if (key == "shadowdashmaxdistance") cfg.shadowDashMaxDistance = ParseFloat(val, cfg.shadowDashMaxDistance);
+        else if (key == "shadowblinkscalewithsneak") cfg.shadowBlinkScaleWithSneak = ParseBool(val, cfg.shadowBlinkScaleWithSneak);
+        else if (key == "shadowblinkbaserangemeters") cfg.shadowBlinkBaseRangeMeters = ParseFloat(val, cfg.shadowBlinkBaseRangeMeters);
+        else if (key == "shadowblinkrangepersneakmeters") cfg.shadowBlinkRangePerSneakMeters = ParseFloat(val, cfg.shadowBlinkRangePerSneakMeters);
+        else if (key == "shadowblinkmaxrangemeters") cfg.shadowBlinkMaxRangeMeters = ParseFloat(val, cfg.shadowBlinkMaxRangeMeters);
+        else if (key == "shadowblinkallowpartialcover") cfg.shadowBlinkAllowPartialCover = ParseBool(val, cfg.shadowBlinkAllowPartialCover);
         else if (key == "shadowdashcircleratio") cfg.shadowDashCircleRatio = ParseFloat(val, cfg.shadowDashCircleRatio);
         else if (key == "shadowdashstopoffset") cfg.shadowDashStopOffset = ParseFloat(val, cfg.shadowDashStopOffset);
         else if (key == "shadowdashspeed") cfg.shadowDashSpeed = ParseFloat(val, cfg.shadowDashSpeed);
@@ -371,6 +381,7 @@ namespace SITD::Domain
         if (key == "enableshadowpoints") cfg.enableShadowPoints = ParseBool(val, cfg.enableShadowPoints);
         else if (key == "maxshadowpoints") cfg.maxShadowPoints = ParseFloat(val, cfg.maxShadowPoints);
         else if (key == "shadowregenoutofcombat") cfg.shadowRegenOutOfCombat = ParseFloat(val, cfg.shadowRegenOutOfCombat);
+        else if (key == "shadowpassiveregencap") cfg.shadowPassiveRegenCap = ParseFloat(val, cfg.shadowPassiveRegenCap);
         else if (key == "shadowregenincombat") cfg.shadowRegenInCombat = ParseFloat(val, cfg.shadowRegenInCombat);
         else if (key == "shroudentercostincombat") cfg.shroudEnterCostInCombat = ParseFloat(val, cfg.shroudEnterCostInCombat);
         else if (key == "shroudminpointsincombat") cfg.shroudMinPointsInCombat = ParseFloat(val, cfg.shroudMinPointsInCombat);

@@ -78,6 +78,57 @@ namespace SITD::Engine::HavokRayQueries
     return HasClearSegment(world, fromWorld, toWorld, source, target);
   }
 
+  bool HasCrosshairTargetLOS(
+    RE::bhkWorld*       world,
+    RE::Actor*          source,
+    RE::Actor*          target,
+    const RE::NiPoint3* cameraPos,
+    bool                allowPartialCover)
+  {
+    if (!world || !source || !target) {
+      return false;
+    }
+    if (HasActorLOS(world, source, target)) {
+      return true;
+    }
+    if (!allowPartialCover) {
+      return false;
+    }
+
+    const RE::NiPoint3 playerEye    = ComputeEyePoint(source, 0.88f);
+    const RE::NiPoint3 targetHead   = ComputeEyePoint(target, 0.92f);
+    if (HasClearSegment(world, playerEye, targetHead, source, target)) {
+      return true;
+    }
+
+    const RE::NiPoint3 srcPos = source->GetPosition();
+    const RE::NiPoint3 tgtPos = target->GetPosition();
+    const float        dx     = tgtPos.x - srcPos.x;
+    const float        dy     = tgtPos.y - srcPos.y;
+    const float        len2D  = std::sqrt(dx * dx + dy * dy);
+    const float        rx     = (len2D > 1e-3f) ? (-dy / len2D) : 1.0f;
+    const float        ry     = (len2D > 1e-3f) ? (dx / len2D) : 0.0f;
+
+    const RE::NiPoint3 shoulderBase  = ComputeEyePoint(target, 0.78f);
+    const RE::NiPoint3 leftShoulder{shoulderBase.x - rx * 18.0f, shoulderBase.y - ry * 18.0f, shoulderBase.z};
+    const RE::NiPoint3 rightShoulder{shoulderBase.x + rx * 18.0f, shoulderBase.y + ry * 18.0f, shoulderBase.z};
+    if (HasClearSegment(world, playerEye, leftShoulder, source, target) ||
+        HasClearSegment(world, playerEye, rightShoulder, source, target)) {
+      return true;
+    }
+
+    if (cameraPos && cameraPos->GetDistance(playerEye) <= 320.0f &&
+        HasClearSegment(world, playerEye, *cameraPos, source, target)) {
+      const RE::NiPoint3 targetChest = ComputeEyePoint(target, 0.65f);
+      if (HasClearSegment(world, *cameraPos, targetHead, source, target) ||
+          HasClearSegment(world, *cameraPos, targetChest, source, target)) {
+        return true;
+      }
+    }
+
+    return false;
+  }
+
   bool SampleGroundZ(
     RE::bhkWorld* world,
     float         x,

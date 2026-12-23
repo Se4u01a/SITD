@@ -220,13 +220,31 @@ namespace SITD::Domain
     return cfg.baseFillSpeed * mAlertSpeed * mZoneSpeed * sneakFactor * proximityFactor;
   }
 
-  float ComputeMaxCrosshairQueryDistance(const OpenStealthConfig& cfg) noexcept
+  float ComputeEffectiveShadowDashRange(float playerSneak, const OpenStealthConfig& cfg) noexcept
+  {
+    if (!cfg.shadowBlinkScaleWithSneak) {
+      return cfg.shadowDashMaxDistance;
+    }
+    const float safeSneak = std::isfinite(playerSneak) ? std::max(0.0f, playerSneak) : 0.0f;
+    const float maxMeters = std::max(1.0f, cfg.shadowBlinkMaxRangeMeters);
+    const float meters    = std::clamp(
+      cfg.shadowBlinkBaseRangeMeters + safeSneak * cfg.shadowBlinkRangePerSneakMeters, 1.0f, maxMeters);
+    return meters * kSkyrimUnitsPerMeter;
+  }
+
+  float ComputeMaxCrosshairQueryDistance(const OpenStealthConfig& cfg, float playerSneak) noexcept
   {
     const float mCombat       = std::max(1.0f, cfg.combatRadiusMult);
     const float maxCircleDash = (cfg.shadowDashCircleRatio > 0.0f)
                                   ? (cfg.maxRadius * cfg.hardMaxMultiplier * mCombat * cfg.shadowDashCircleRatio)
                                   : 0.0f;
-    return std::max(cfg.shadowDashMaxDistance, maxCircleDash);
+    float baseRange = cfg.shadowDashMaxDistance;
+    if (playerSneak >= 0.0f) {
+      baseRange = ComputeEffectiveShadowDashRange(playerSneak, cfg);
+    } else if (cfg.shadowBlinkScaleWithSneak) {
+      baseRange = std::max(1.0f, cfg.shadowBlinkMaxRangeMeters) * kSkyrimUnitsPerMeter;
+    }
+    return std::max(baseRange, maxCircleDash);
   }
 
   ShadowDashPlan ComputeShadowDashPlan(
@@ -235,7 +253,8 @@ namespace SITD::Domain
     float                    targetYawRad,
     bool                     hasLOS,
     const OpenStealthConfig& cfg,
-    float                    targetVisualRadius) noexcept
+    float                    targetVisualRadius,
+    float                    playerSneak) noexcept
   {
     ShadowDashPlan plan{};
     plan.preferBehind = cfg.shadowDashBehindTarget;
@@ -243,7 +262,7 @@ namespace SITD::Domain
     const float circleRange = (std::isfinite(targetVisualRadius) && targetVisualRadius > 0.0f)
                                 ? (targetVisualRadius * cfg.shadowDashCircleRatio)
                                 : 0.0f;
-    const float maxDashDist   = std::max(cfg.shadowDashMaxDistance, circleRange);
+    const float maxDashDist   = std::max(ComputeEffectiveShadowDashRange(playerSneak, cfg), circleRange);
     plan.effectiveMaxDistance = maxDashDist;
 
     if (!cfg.enableShadowDash || !hasLOS) {

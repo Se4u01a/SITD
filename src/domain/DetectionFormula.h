@@ -81,7 +81,10 @@ namespace SITD::Domain
     bool                     isHighAlert,
     const OpenStealthConfig& cfg) noexcept;
 
-  [[nodiscard]] float ComputeMaxCrosshairQueryDistance(const OpenStealthConfig& cfg) noexcept;
+  inline constexpr float kSkyrimUnitsPerMeter = 70.0f;
+
+  [[nodiscard]] float ComputeEffectiveShadowDashRange(float playerSneak, const OpenStealthConfig& cfg) noexcept;
+  [[nodiscard]] float ComputeMaxCrosshairQueryDistance(const OpenStealthConfig& cfg, float playerSneak = -1.0f) noexcept;
 
   [[nodiscard]] ShadowDashPlan ComputeShadowDashPlan(
     Vec3                     playerPos,
@@ -89,5 +92,6 @@ namespace SITD::Domain
     float                    targetYawRad,
     bool                     hasLOS,
     const OpenStealthConfig& cfg,
-    float                    targetVisualRadius = 0.0f) noexcept;
+    float                    targetVisualRadius = 0.0f,
+    float                    playerSneak        = 0.0f) noexcept;
 }  // namespace SITD::Domain

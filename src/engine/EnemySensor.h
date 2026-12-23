@@ -32,7 +32,8 @@ namespace SITD::Engine
     // Finds a valid target in the player's crosshair (CrosshairPickData first, then tight camera-ray fallback up to maxDistance).
     [[nodiscard]] static Domain::CrosshairTargetSample QueryCrosshairTarget(
       RE::PlayerCharacter* player,
-      float                maxDistance);
+      float                maxDistance,
+      bool                 allowPartialCover = true);
 
     // Lightweight proximity check for hostile/in-combat living non-ally actors (no raycasts).
     [[nodiscard]] static bool HasNearbyCombatEnemy(RE::PlayerCharacter* player, float radius);

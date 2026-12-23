@@ -47,6 +47,7 @@ namespace SITD::Domain
     bool  enabled{true};
     bool  isInCombat{false};
     bool  isDraining{false};
+    bool  isRegenerating{false};
     float currentPoints{100.0f};
     float maxPoints{100.0f};
     float gainFlash{0.0f};

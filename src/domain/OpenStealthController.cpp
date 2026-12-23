@@ -408,7 +408,8 @@ namespace SITD::Domain
         input.crosshairTarget.facingYawRad,
         input.crosshairTarget.hasLOS,
         config_,
-        targetVisualRadius);
+        targetVisualRadius,
+        input.playerSneak);
       if (activeDashPlan.shouldDash) {
         const Vec3 torso = (input.crosshairTarget.torsoPosition.x != 0.0f || input.crosshairTarget.torsoPosition.y != 0.0f ||
                             input.crosshairTarget.torsoPosition.z != 0.0f)
@@ -538,7 +539,8 @@ namespace SITD::Domain
           intent.crosshairTarget.facingYawRad,
           intent.crosshairTarget.hasLOS,
           config_,
-          targetVisualRadius);
+          targetVisualRadius,
+          intent.playerSneak);
         if (plan.shouldDash) {
           if (shadowPoints_.CanAfford(config_.shadowBlinkCost, config_)) {
             (void)shadowPoints_.TrySpend(config_.shadowBlinkCost, config_);

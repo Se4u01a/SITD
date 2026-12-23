@@ -283,6 +283,12 @@ namespace
       g_runtime->dash.IsInPreStrikeTransit() || g_runtime->dash.IsPairedOrPendingStrike(),
       g_runtime->dash.IsPairedOrPendingStrike());
 
+    const auto  pos       = player->GetPosition();
+    const auto* avOwner   = player->AsActorValueOwner();
+    const auto* state     = player->AsActorState();
+    const float sneakVal  = avOwner ? avOwner->GetActorValue(RE::ActorValue::kSneak) : 15.0f;
+    const bool  sprinting = state ? state->IsSprinting() : false;
+
     Domain::CrosshairTargetSample liveCrosshair{};
     if (g_runtime->controller.IsActive()) {
       Engine::DetectionOverrides::SuppressNearbyDetection(
@@ -290,18 +296,13 @@ namespace
       g_runtime->sensor.Scan(player, dt, g_runtime->config.scanRadius, g_runtime->scratchSamples);
       if (g_runtime->config.enableShadowDash &&
           (g_runtime->config.enableAmbushMark || g_runtime->config.shadowDashOnHoldHotkey)) {
-        const float queryMaxDist = Domain::ComputeMaxCrosshairQueryDistance(g_runtime->config);
-        liveCrosshair            = Engine::EnemySensor::QueryCrosshairTarget(player, queryMaxDist);
+        const float queryMaxDist = Domain::ComputeMaxCrosshairQueryDistance(g_runtime->config, sneakVal);
+        liveCrosshair            = Engine::EnemySensor::QueryCrosshairTarget(
+          player, queryMaxDist, g_runtime->config.shadowBlinkAllowPartialCover);
       }
     } else {
       g_runtime->scratchSamples.clear();
     }
-
-    const auto  pos       = player->GetPosition();
-    const auto* avOwner   = player->AsActorValueOwner();
-    const auto* state     = player->AsActorState();
-    const float sneakVal  = avOwner ? avOwner->GetActorValue(RE::ActorValue::kSneak) : 15.0f;
-    const bool  sprinting = state ? state->IsSprinting() : false;
 
     Domain::FrameInput input{};
     input.deltaSeconds         = dt;
@@ -856,8 +857,9 @@ SKSEPluginLoad(const SKSE::LoadInterface* skse)
         intent.playerPosition = Domain::Vec3{pos.x, pos.y, pos.z};
         intent.playerSneak    = sneakVal;
         if (g_runtime->config.enableShadowDash && g_runtime->config.shadowDashOnAttack) {
-          const float queryMaxDist  = Domain::ComputeMaxCrosshairQueryDistance(g_runtime->config);
-          intent.crosshairTarget    = Engine::EnemySensor::QueryCrosshairTarget(player, queryMaxDist);
+          const float queryMaxDist  = Domain::ComputeMaxCrosshairQueryDistance(g_runtime->config, sneakVal);
+          intent.crosshairTarget    = Engine::EnemySensor::QueryCrosshairTarget(
+            player, queryMaxDist, g_runtime->config.shadowBlinkAllowPartialCover);
           intent.hasCrosshairTarget = intent.crosshairTarget.isValidTarget;
         }
 
