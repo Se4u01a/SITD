@@ -537,3 +537,14 @@
   - добавлена внешняя размытая тёмная полутень (`maxHaloWeight` / `haloEffective`, усиливается с `0.24` до `0.48` на ярких поверхностях и подавляется внутри перекрывающихся конусов);
   - формула подсветки заменена на адаптивную кривую с мягким highlight-shoulder (`rawLit / (1.0 + max(rawLit - 0.72, 0.0) * 0.85)`): поднимает тёмные пещеры/траву, но сохраняет швы и фактуру дневного камня/снега без пересвета.
 - В [ShadowsInTheDarkness.ini](file:///D:/projects/ShadowsInTheDarkness/config/ShadowsInTheDarkness.ini), [OpenStealthConfig.h](file:///D:/projects/ShadowsInTheDarkness/src/domain/OpenStealthConfig.h) / [OpenStealthConfig.cpp](file:///D:/projects/ShadowsInTheDarkness/src/domain/OpenStealthConfig.cpp), [D3D11DecalPass.h](file:///D:/projects/ShadowsInTheDarkness/src/engine/D3D11DecalPass.h) и [MainTests.cpp](file:///D:/projects/ShadowsInTheDarkness/tests/MainTests.cpp) обновлены дефолты: `ShadowWorldDarken=0.28`, `CircleLightIntensity=0.72`, `CircleColorRGBA=0.94,0.97,1.0,0.68`.
+
+---
+
+## 2026-12-23 — Единый закруглённый конус (`sdPie` SDF) и бесшовное слияние перекрытий (`smin`)
+
+- По скриншоту рынка Вайтрана: прежнее разделение `Main`/`Peripheral`, волновая деформация (`radJitter`/`angJitter`) и по-актёрные `haloRing` создавали неровный край и тёмные перекрестия теней между стоящими рядом NPC.
+- В [D3D11DecalPass.cpp](file:///D:/projects/ShadowsInTheDarkness/src/engine/D3D11DecalPass.cpp) и [SPEC.md](file:///D:/projects/ShadowsInTheDarkness/docs/SPEC.md):
+  - заменён расчёт формы на точный закруглённый круговой сектор SDF (`sdPie` + `smax` скруглений углов) без волнового шума и с ровным мягким размытием;
+  - убраны внутренние границы и лучи взгляда — единый конус с плавным затуханием яркости и прозрачности к периферии (`0.38 -> 1.00`, логическая скорость заполнения на периферии не менялась);
+  - добавлено слияние полей всех NPC через `smin` (`k = 52.0`) и smooth-max засветки (`sk = 0.14`) с взвешенным смешиванием цвета/интенсивности (`accumTint / accumWeight`), а внешняя мягкая тёмная полутень строится **один раз** по общему силуэту `unionSd` (устраняет тёмные X-полосы при перекрытии);
+  - конус тревоги также переведён на закруглённый `sdPie` SDF с ровным дымчатым размытием.

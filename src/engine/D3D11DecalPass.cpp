@@ -137,17 +137,16 @@ float4 PSMain(VSOut input) : SV_Target
             float  selfExclude = saturate(1.0 - max(playerBody, viewModel));
 
             if (slopeMask * selfExclude > 0.002) {
-                float  bestVisStrength = 0.0;
-                float  bestLitWeight   = 0.0;
-                float3 bestLitTint     = g_CircleColor.rgb;
-                float  bestLitBoost    = 0.0;
-
-                float  maxConeAlpha    = 0.0;
-                float  maxHaloWeight   = 0.0;
+                float  unionSd      = 1e5;
+                float  unionGround  = 0.0;
+                float  combinedLit  = 0.0;
+                float  accumWeight  = 0.0;
+                float3 accumTint    = g_CircleColor.rgb;
+                float  accumBoost   = 0.0;
+                float  maxConeAlpha = 0.0;
 
                 float mainHalf      = g_VisionParams.x;
                 float totalHalf     = max(mainHalf, g_VisionParams.y);
-                float periphRadMult = g_VisionParams.z;
                 float coneOnly      = g_VisionParams.w;
                 float vUpRatio      = max(0.05, g_VerticalParams.x);
                 float vDownRatio    = max(0.05, g_VerticalParams.y);
@@ -189,134 +188,127 @@ float4 PSMain(VSOut input) : SV_Target
                     float2 right     = float2(cos(facingYaw), -sin(facingYaw));
                     float  localFwd  = dot(delta.xy, fwd);
                     float  localSide = abs(dot(delta.xy, right));
-                    float  lookDiff  = atan2(localSide, localFwd);  // [0, pi], symmetric & branch-cut free in front
-                    float  lookAA    = clamp(aa / max(r, 12.0), 0.008, 0.08);
+                    float  lookDiff  = atan2(localSide, localFwd);  // [0, pi]
 
-                    // Subtle low-frequency shadow-edge diffusion (slow organic wave, zero grainy noise).
-                    float softWave  = 0.5 * sin(lookDiff * 7.0 + r * 0.018 - g_Params.z * 0.85) +
-                                      0.5 * cos(lookDiff * 11.0 - r * 0.012 + g_Params.z * 0.55);
-                    float radJitter = softWave * radius * 0.040;
-                    float angJitter = softWave * 0.032;
+                    // Exact Euclidean rounded circular-sector SDF (sdPie + smooth-max corner rounding).
+                    float sd = r - radius;
+                    if (coneOnly > 0.5) {
+                        float2 q       = float2(localSide, localFwd);
+                        float2 cs      = float2(sin(totalHalf), cos(totalHalf));
+                        float  l       = r - radius;
+                        float  m       = length(q - cs * clamp(dot(q, cs), 0.0, radius));
+                        float  dSide   = m * sign(cs.y * q.x - cs.x * q.y);
+                        float  cornerR = clamp(radius * 0.16, 26.0, 68.0);
+                        float  hc      = saturate(0.5 - 0.5 * (dSide - l) / cornerR);
+                        sd             = lerp(dSide, l, hc) + cornerR * hc * (1.0 - hc);
+                    }
 
-                    float originSoft = smoothstep(8.0, 44.0, r);
-                    float radFeather = max(aa * 2.5, clamp(radius * 0.26, 40.0, 155.0));
-                    float mainRad    = 1.0 - smoothstep(radius - radFeather, radius + radFeather * 0.22, r + radJitter);
-                    mainRad          = mainRad * mainRad * (3.0 - 2.0 * mainRad) * originSoft;
+                    // Smooth-union merge so overlapping NPC cones flow into one clean silhouette without crossing borders.
+                    float maskedSd = sd + (1.0 - groundMask) * 140.0;
+                    if (unionSd > 1e4) {
+                        unionSd = maskedSd;
+                    } else {
+                        float k = 52.0;
+                        float h = saturate(0.5 + 0.5 * (unionSd - maskedSd) / k);
+                        unionSd = lerp(unionSd, maskedSd, h) - k * h * (1.0 - h);
+                    }
+                    unionGround = max(unionGround, groundMask * losAlpha);
 
-                    // 90-degree primary vision cone with wide shadow-soft angular penumbra.
-                    float mainAngFeather  = max(lookAA * 2.5, 0.22);
-                    float outerAngFeather = max(lookAA * 3.0, 0.28);
-                    float mainAng         = 1.0 - smoothstep(mainHalf - mainAngFeather * 0.65, mainHalf + mainAngFeather * 0.55, lookDiff + angJitter);
-                    mainAng               = mainAng * mainAng * (3.0 - 2.0 * mainAng);
-                    float mainMask        = mainAng * mainRad;
-                    float centerFocus     = lerp(0.68, 1.10, pow(cos(saturate(lookDiff / max(mainHalf, 0.05)) * 1.5707963), 1.4));
+                    // Single unified cone with clean constant-width shadow blur & continuous center-to-peripheral fade.
+                    float edgeBlur   = max(aa * 2.0, clamp(radius * 0.14, 24.0, 72.0));
+                    float shapeMask  = 1.0 - smoothstep(-edgeBlur, edgeBlur * 0.30, sd);
+                    shapeMask        = shapeMask * shapeMask * (3.0 - 2.0 * shapeMask);
+                    float originSoft = smoothstep(8.0, 36.0, r);
+                    shapeMask       *= originSoft;
 
-                    // 30-degree left + 30-degree right peripheral wings melting smoothly into shadow.
-                    float periphR       = max(radius * periphRadMult, 1.0);
-                    float periphFeather = max(aa * 2.5, clamp(periphR * 0.28, 40.0, 155.0));
-                    float periphRad     = 1.0 - smoothstep(periphR - periphFeather, periphR + periphFeather * 0.22, r + radJitter);
-                    periphRad           = periphRad * periphRad * (3.0 - 2.0 * periphRad) * originSoft;
-                    float outerAng      = 1.0 - smoothstep(totalHalf - outerAngFeather * 0.70, totalHalf + outerAngFeather * 0.40, lookDiff + angJitter);
-                    outerAng            = outerAng * outerAng * (3.0 - 2.0 * outerAng);
-                    float periphMask    = saturate(outerAng - mainAng) * periphRad;
-
-                    // Rear blind spot stays unlit when VisionConeOnly=1 (faint when legacy 360 mode).
-                    float backMask = (1.0 - coneOnly) * saturate(1.0 - outerAng) * mainRad;
-
-                    // Soft outer dark halo (penumbra) outside the feathered cone edge for crisp separation on bright stone/snow.
-                    float fullZone = (coneOnly > 0.5) ? max(mainMask, outerAng * periphRad) : mainRad;
-                    float haloRad  = 1.0 - smoothstep(radius - radFeather * 0.35, radius + radFeather * 0.85, r + radJitter);
-                    haloRad        = haloRad * haloRad * (3.0 - 2.0 * haloRad) * originSoft;
-                    float haloAng  = (coneOnly > 0.5)
-                                     ? (1.0 - smoothstep(totalHalf - outerAngFeather * 0.25, totalHalf + outerAngFeather * 1.15, lookDiff + angJitter))
-                                     : 1.0;
-                    haloAng        = haloAng * haloAng * (3.0 - 2.0 * haloAng);
-                    float haloRing = saturate(haloRad * haloAng - fullZone * 1.35) * (1.0 - smoothstep(0.10, 0.55, fullZone));
-                    maxHaloWeight  = max(maxHaloWeight, haloRing * groundMask * losAlpha);
-
-                    // Soft diffused gaze bloom (replaces crisp wireframe dividers/chevron with shadow-mist cue).
-                    float tipDist    = clamp(radius * 0.28, 52.0, 118.0);
-                    float chevHalfW  = clamp(radius * 0.11, 22.0, 38.0);
-                    float chevDist   = abs((localFwd + localSide) - tipDist);
-                    float softChev   = (1.0 - smoothstep(3.0, 26.0, chevDist)) *
-                                       (1.0 - smoothstep(chevHalfW * 0.45, chevHalfW + 14.0, localSide)) *
-                                       smoothstep(10.0, 38.0, localFwd) * mainRad;
-                    float softBeam   = (1.0 - smoothstep(2.0, 24.0, localSide)) *
-                                       smoothstep(18.0, 56.0, localFwd) *
-                                       (1.0 - smoothstep(tipDist * 0.65, tipDist + 28.0, localFwd)) * mainRad;
-                    float gazeAccent = max(softChev * 0.26, softBeam * 0.18);
-
-                    float zoneBrightness = max(mainMask * centerFocus, max(periphMask * 0.48, backMask * 0.22));
-                    float normR          = saturate(r / max(radius, 1.0));
-                    float falloff        = lerp(1.0, 0.68, pow(normR, 1.25));
-                    float litWeight      = saturate(max(zoneBrightness, gazeAccent)) * groundMask * losAlpha;
+                    float angFrac    = saturate(lookDiff / max(totalHalf, 0.05));
+                    float angFade    = (coneOnly > 0.5)
+                                       ? lerp(0.38, 1.00, pow(cos(angFrac * 1.5707963), 0.72))
+                                       : lerp(0.55, 1.00, 0.5 + 0.5 * cos(lookDiff));
+                    float normR      = saturate(r / max(radius, 1.0));
+                    float radFade    = lerp(1.00, 0.74, normR * normR);
+                    float enemyLit   = shapeMask * angFade * radFade * groundMask * losAlpha;
 
                     float4 baseCol   = isHighAlert ? g_HighAlertColor : g_CircleColor;
                     float  threatMul = isHighAlert ? 1.35 : (isHighLevel ? 1.18 : 1.0);
-                    float  boost     = g_ShadowParams.w * baseCol.a * threatMul * falloff * (1.0 + gazeAccent * 0.85);
-                    float  visStr    = litWeight * boost;
+                    float  boost     = g_ShadowParams.w * baseCol.a * threatMul;
 
-                    if (visStr > bestVisStrength) {
-                        bestVisStrength = visStr;
-                        bestLitWeight   = litWeight;
-                        bestLitTint     = baseCol.rgb;
-                        bestLitBoost    = boost;
+                    // Smooth-max lit combination prevents double-brightening and sharp seams where cones overlap.
+                    if (enemyLit > 0.001) {
+                        float sk    = 0.14;
+                        float sh    = saturate(0.5 + 0.5 * (enemyLit - combinedLit) / sk);
+                        combinedLit = saturate(lerp(combinedLit, enemyLit, sh) + sk * sh * (1.0 - sh));
+
+                        float wCol  = enemyLit * enemyLit * (isHighAlert ? 2.0 : 1.0);
+                        accumTint   = (accumWeight <= 1e-5) ? (baseCol.rgb * wCol) : (accumTint + baseCol.rgb * wCol);
+                        accumBoost += boost * wCol;
+                        accumWeight += wCol;
                     }
 
-                    // Growing dark crimson Alert Cone (smoky blurred shadow plume).
+                    // Growing dark crimson Alert Cone (rounded circular-sector SDF with silky shadow blur).
 )HLSL";
 
     constexpr const char* kDecalShaderPart2 = R"HLSL(
                     float coneProg = g_Enemies[i].coneAndFlags.x;
                     if (coneProg > 0.005) {
-                        float coneLen     = max(radius * saturate(coneProg), 8.0);
-                        float coneRadSoft = max(aa * 3.0, clamp(coneLen * 0.38, 24.0, 125.0));
-                        if (r <= coneLen + coneRadSoft * 0.45 + 8.0) {
-                            float coneYaw  = g_Enemies[i].coneAndFlags.y;
-                            float halfAng  = g_Enemies[i].coneAndFlags.z;
-                            float pxYaw    = atan2(delta.x, delta.y);
-                            float angDiff  = abs(atan2(sin(pxYaw - coneYaw), cos(pxYaw - coneYaw)));
-                            float angAA    = clamp(fwidth(angDiff) * 1.25, 0.008, 0.08);
-                            float coneWave = 0.5 * sin(pxYaw * 9.0 + r * 0.024 - g_Params.z * 2.0) +
-                                             0.5 * cos(pxYaw * 13.0 - r * 0.017 + g_Params.z * 1.3);
+                        float coneLen = max(radius * saturate(coneProg), 8.0);
+                        if (r <= coneLen + 72.0) {
+                            float  coneYaw   = g_Enemies[i].coneAndFlags.y;
+                            float  halfAng   = g_Enemies[i].coneAndFlags.z;
+                            float2 cfwd      = float2(sin(coneYaw), cos(coneYaw));
+                            float2 cright    = float2(cos(coneYaw), -sin(coneYaw));
+                            float2 cq        = float2(abs(dot(delta.xy, cright)), dot(delta.xy, cfwd));
+                            float2 ccs       = float2(sin(halfAng), cos(halfAng));
+                            float  cl        = r - coneLen;
+                            float  cm        = length(cq - ccs * clamp(dot(cq, ccs), 0.0, coneLen));
+                            float  cdSide    = cm * sign(ccs.y * cq.x - ccs.x * cq.y);
+                            float  cCornerR  = clamp(coneLen * 0.22, 16.0, 52.0);
+                            float  chc       = saturate(0.5 - 0.5 * (cdSide - cl) / cCornerR);
+                            float  coneSd    = lerp(cdSide, cl, chc) + cCornerR * chc * (1.0 - chc);
 
-                            float coneAngSoft = max(angAA * 3.0, halfAng * 0.58);
-                            float angMask     = 1.0 - smoothstep(halfAng * 0.48, halfAng + coneAngSoft * 0.48, angDiff + coneWave * 0.036);
-                            angMask           = angMask * angMask * (3.0 - 2.0 * angMask);
-
-                            float radMask     = 1.0 - smoothstep(max(0.0, coneLen - coneRadSoft), coneLen + coneRadSoft * 0.28, r + coneWave * coneRadSoft * 0.14);
-                            radMask           = radMask * radMask * (3.0 - 2.0 * radMask);
-                            float coneOrigin  = smoothstep(4.0, 28.0, r);
-
-                            float coneMask    = angMask * radMask * coneOrigin * groundMask * (hasLOS ? 1.0 : 0.40);
-                            float radialGrad  = lerp(0.95, 0.62, saturate(r / max(coneLen, 1.0)));
-                            float pulse       = 1.0 + 0.10 * smoothstep(0.65, 1.0, coneProg) * sin(g_Params.z * 8.0);
+                            float coneBlur   = max(aa * 2.5, clamp(coneLen * 0.20, 18.0, 68.0));
+                            float coneShape  = 1.0 - smoothstep(-coneBlur, coneBlur * 0.35, coneSd);
+                            coneShape        = coneShape * coneShape * (3.0 - 2.0 * coneShape);
+                            float coneOrigin = smoothstep(4.0, 26.0, r);
+                            float coneMask   = coneShape * coneOrigin * groundMask * (hasLOS ? 1.0 : 0.40);
+                            float radialGrad = lerp(0.96, 0.70, saturate(r / max(coneLen, 1.0)));
+                            float pulse      = 1.0 + 0.10 * smoothstep(0.65, 1.0, coneProg) * sin(g_Params.z * 8.0);
 
                             maxConeAlpha = max(maxConeAlpha, saturate(coneMask * radialGrad * g_ConeColor.a * pulse));
                         }
                     }
                 }
 
-                // Soft blurred outer dark halo (contact shadow around vision edges, suppressed inside overlapping lit cones).
-                float haloEffective = maxHaloWeight * (1.0 - smoothstep(0.08, 0.45, bestLitWeight));
-                if (haloEffective > 0.002) {
-                    float haloDarken = lerp(0.24, 0.48, smoothstep(0.22, 0.72, luma));
-                    float hW         = saturate(haloEffective * haloDarken * fade);
-                    col             *= (1.0 - hW);
+                // Single unified outer soft dark halo computed on the merged silhouette (zero crossing stripes).
+                if (unionSd < 130.0 && unionGround > 0.002) {
+                    float haloIn  = smoothstep(-8.0, 26.0, unionSd);
+                    float haloOut = 1.0 - smoothstep(22.0, 115.0, unionSd);
+                    float haloW   = haloIn * haloOut * unionGround;
+                    if (haloW > 0.002) {
+                        float haloDarken = lerp(0.20, 0.42, smoothstep(0.22, 0.72, luma));
+                        col *= (1.0 - saturate(haloW * haloDarken * fade));
+                    }
                 }
+
+                // Unified lit fill bridges narrow smin merges cleanly without dark gaps.
+                float unionFill = 1.0 - smoothstep(-48.0, 14.0, unionSd);
+                unionFill       = unionFill * unionFill * (3.0 - 2.0 * unionFill) * unionGround;
+                float finalLit  = saturate(max(combinedLit, unionFill * 0.52));
 
                 // Adaptive silvery-white ground illumination: lifts dark caves/grass cleanly while soft-shoulder
                 // compressing bright daytime cobblestone/snow so terrain cracks & texture never clip to flat white.
-                if (bestLitWeight > 0.002) {
-                    float  w             = saturate(pow(bestLitWeight, 0.82) * fade);
-                    float  boostAmt      = saturate(bestLitBoost * 1.05);
+                if (finalLit > 0.002) {
+                    float3 mergedTint    = (accumWeight > 1e-5) ? (accumTint / accumWeight) : g_CircleColor.rgb;
+                    float  mergedBoost   = (accumWeight > 1e-5) ? (accumBoost / accumWeight) : (g_ShadowParams.w * g_CircleColor.a);
+                    float  w             = saturate(pow(finalLit, 0.82) * fade);
+                    float  boostAmt      = saturate(mergedBoost * 1.05);
                     float3 neutralGround = lerp(float3(luma, luma, luma), sceneRGB, 0.16);
                     float  darkLift      = (1.0 - smoothstep(0.18, 0.68, luma)) * 0.24 * boostAmt;
                     float  brightGuard   = lerp(1.0 + 0.65 * boostAmt, 0.92 + 0.14 * boostAmt, smoothstep(0.32, 0.80, luma));
-                    float3 rawLit        = neutralGround * brightGuard * lerp(float3(1.0, 1.0, 1.0), bestLitTint, 0.78) +
-                                           bestLitTint * darkLift;
+                    float3 rawLit        = neutralGround * brightGuard * lerp(float3(1.0, 1.0, 1.0), mergedTint, 0.78) +
+                                           mergedTint * darkLift;
                     float3 litGround     = rawLit / (1.0 + max(rawLit - 0.72, 0.0) * 0.85);
-                    litGround            = lerp(litGround, bestLitTint * (0.52 + 0.40 * luma), 0.18 * boostAmt);
+                    litGround            = lerp(litGround, mergedTint * (0.52 + 0.40 * luma), 0.18 * boostAmt);
                     col                  = lerp(col, litGround, w);
                 }
 
