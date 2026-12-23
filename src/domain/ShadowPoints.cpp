@@ -36,7 +36,7 @@ namespace SITD::Domain
   {
     max_     = SanitizeMax(config.maxShadowPoints);
     current_ = std::clamp(current_, 0.0f, max_);
-    if (!config.enableShadowPoints || !config.freeShroudOnMarkedKill) {
+    if (!config.enableShadowPoints || (!config.freeShroudOnMarkedKill && !config.freeShroudOnAmbushOneShot)) {
       freeShroudReady_     = false;
       freeShroudRemaining_ = 0.0f;
     } else if (freeShroudReady_ && config.freeShroudWindowSec > 0.0f) {
@@ -185,7 +185,7 @@ namespace SITD::Domain
 
   void ShadowPointsTracker::GrantFreeShroud(const OpenStealthConfig& config) noexcept
   {
-    if (!config.enableShadowPoints || !config.freeShroudOnMarkedKill) {
+    if (!config.enableShadowPoints || (!config.freeShroudOnMarkedKill && !config.freeShroudOnAmbushOneShot)) {
       return;
     }
     freeShroudReady_     = true;

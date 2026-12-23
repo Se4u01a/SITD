@@ -937,9 +937,9 @@ SKSEPluginLoad(const SKSE::LoadInterface* skse)
           SyncMirrors();
         }
         if (autoEntered) {
-          logger::info("Auto-entered free Shroud of Shadow on Shadow Mark kill (0x{:08X})", victimFormId);
+          logger::info("Auto-entered free Shroud of Shadow on kill (0x{:08X}, marked={})", victimFormId, wasMarked);
         } else if (gainedFree) {
-          logger::info("Free Shroud of Shadow charge granted on Shadow Mark kill (0x{:08X})", victimFormId);
+          logger::info("Free Shroud of Shadow charge granted on kill (0x{:08X}, marked={})", victimFormId, wasMarked);
         } else if (clearedCd) {
           logger::info("Shroud of Shadow cooldown reset on kill");
         }

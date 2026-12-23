@@ -78,8 +78,10 @@ namespace SITD::Domain
 
     lastKnownInCombat_             = request.isInCombat;
     active_                        = true;
-    closeActivationCheckArmed_     = true;
-    closeActivationGraceRemaining_ = std::max(0.0f, config_.closeActivationGraceSeconds);
+    closeActivationCheckArmed_      = true;
+    closeActivationGraceRemaining_  = std::max(0.0f, config_.closeActivationGraceSeconds);
+    autoShroudGraceRemaining_       = 0.0f;
+    autoShroudAttackGraceRemaining_ = 0.0f;
     prevHoldRejected_              = false;
     ambushAvailable_               = true;
     ambushWindowRemaining_         = 0.0f;
@@ -168,8 +170,10 @@ namespace SITD::Domain
     active_                        = false;
     unlimited_                     = false;
     explicitApiDuration_           = false;
-    closeActivationCheckArmed_     = false;
-    closeActivationGraceRemaining_ = 0.0f;
+    closeActivationCheckArmed_      = false;
+    closeActivationGraceRemaining_  = 0.0f;
+    autoShroudGraceRemaining_       = 0.0f;
+    autoShroudAttackGraceRemaining_ = 0.0f;
     lastKnownInCombat_             = false;
     prevHoldRejected_              = false;
     remainingDuration_             = 0.0f;
@@ -181,9 +185,10 @@ namespace SITD::Domain
     dashHoldTargetId_              = 0u;
     ambushAvailable_               = false;
     ambushWindowRemaining_         = 0.0f;
-    lastAmbushTargetFormId_        = 0u;
-    lastAmbushKillWindowRemaining_ = 0.0f;
-    lastAmbushAppliedMark_         = false;
+    lastAmbushTargetFormId_           = 0u;
+    lastAmbushKillWindowRemaining_    = 0.0f;
+    lastAmbushOneShotWindowRemaining_ = 0.0f;
+    lastAmbushAppliedMark_            = false;
     lastBreakReason_               = BreakReason::LifecycleReset;
     shadowPoints_.Reset(config_);
     tracks_.clear();
@@ -221,6 +226,9 @@ namespace SITD::Domain
         lastAmbushTargetFormId_ = 0u;
         lastAmbushAppliedMark_  = false;
       }
+    }
+    if (lastAmbushOneShotWindowRemaining_ > 0.0f) {
+      lastAmbushOneShotWindowRemaining_ = std::max(0.0f, lastAmbushOneShotWindowRemaining_ - dt);
     }
 
     // 1. Always tick HighAlert timers on all tracked actors (persists across exit/re-entry).
@@ -290,10 +298,20 @@ namespace SITD::Domain
       return;
     }
 
+    // 5b. Post-auto-Shroud grace windows (pause detection/close-activation while exiting killmove or repositioning).
+    const bool  inAutoShroudGrace = (autoShroudGraceRemaining_ > 0.0f);
+    const float detectDt          = std::max(0.0f, dt - autoShroudGraceRemaining_);
+    if (autoShroudGraceRemaining_ > 0.0f) {
+      autoShroudGraceRemaining_ = std::max(0.0f, autoShroudGraceRemaining_ - dt);
+    }
+    if (autoShroudAttackGraceRemaining_ > 0.0f) {
+      autoShroudAttackGraceRemaining_ = std::max(0.0f, autoShroudAttackGraceRemaining_ - dt);
+    }
+
     // 6. Update tracked enemies, alert cones, close-activation HighAlert (after grace buffer), and render frame.
     bool runCloseCheck = false;
-    if (closeActivationCheckArmed_) {
-      closeActivationGraceRemaining_ = std::max(0.0f, closeActivationGraceRemaining_ - dt);
+    if (closeActivationCheckArmed_ && (!inAutoShroudGrace || detectDt > 0.0f)) {
+      closeActivationGraceRemaining_ = std::max(0.0f, closeActivationGraceRemaining_ - detectDt);
       if (closeActivationGraceRemaining_ <= 0.0f) {
         runCloseCheck              = true;
         closeActivationCheckArmed_ = false;
@@ -343,13 +361,13 @@ namespace SITD::Domain
       const auto radii =
         ComputeVisionDetectionRadius(input.playerSneak, enemy.level, zone, isHighAlert, config_, enemy.isInCombat);
 
-      if (canSeeZone && radii.effectiveRadius > 0.0f && dist2D <= radii.effectiveRadius &&
+      if (detectDt > 0.0f && canSeeZone && radii.effectiveRadius > 0.0f && dist2D <= radii.effectiveRadius &&
           IsWithinVerticalRange(enemy.position.z, input.playerPosition.z, radii.effectiveRadius, config_) &&
           enemy.hasLOS) {
         track.coneYawRad = ComputeHeadingYaw(enemy.position, input.playerPosition);
         const float rate = ComputeVisionConeFillRate(
           input.playerSneak, dist2D, radii.effectiveRadius, zone, isHighAlert, config_);
-        track.coneProgress = std::min(1.0f, track.coneProgress + rate * dt);
+        track.coneProgress = std::min(1.0f, track.coneProgress + rate * detectDt);
         if (track.coneProgress >= 1.0f && !detector) {
           detector          = &enemy;
           detectorDist      = dist2D;
@@ -525,6 +543,9 @@ namespace SITD::Domain
     }
 
     if (QualifiesForAmbush(intent.weapon, config_.requireDagger)) {
+      if (autoShroudAttackGraceRemaining_ > 0.0f) {
+        return false;
+      }
       float extraDashWindow = 0.0f;
       if (config_.enableShadowDash && config_.shadowDashOnAttack && intent.hasCrosshairTarget &&
           intent.crosshairTarget.isValidTarget && intent.crosshairTarget.actorFormId != 0) {
@@ -629,9 +650,10 @@ namespace SITD::Domain
 
   void OpenStealthController::OnAmbushHit(std::uint32_t targetFormId, bool appliedShadowMark) noexcept
   {
-    lastAmbushTargetFormId_        = targetFormId;
-    lastAmbushKillWindowRemaining_ = 1.5f;
-    lastAmbushAppliedMark_         = appliedShadowMark;
+    lastAmbushTargetFormId_           = targetFormId;
+    lastAmbushKillWindowRemaining_    = 1.5f;
+    lastAmbushOneShotWindowRemaining_ = 0.30f;
+    lastAmbushAppliedMark_            = appliedShadowMark;
   }
 
   bool OpenStealthController::OnPlayerKill(std::uint32_t victimFormId, bool targetWasMarked) noexcept
@@ -639,17 +661,21 @@ namespace SITD::Domain
     const bool isAmbushKill =
       (lastAmbushKillWindowRemaining_ > 0.0f) &&
       (victimFormId == 0u || lastAmbushTargetFormId_ == 0u || victimFormId == lastAmbushTargetFormId_);
-    const bool markedKill = targetWasMarked || (isAmbushKill && lastAmbushAppliedMark_);
+    const bool isAmbushOneShot  = isAmbushKill && (lastAmbushOneShotWindowRemaining_ > 0.0f);
+    const bool markedKill       = targetWasMarked || (isAmbushKill && lastAmbushAppliedMark_);
+    const bool grantsFreeShroud =
+      (config_.freeShroudOnMarkedKill && markedKill) || (config_.freeShroudOnAmbushOneShot && isAmbushOneShot);
     if (isAmbushKill) {
-      lastAmbushTargetFormId_        = 0u;
-      lastAmbushKillWindowRemaining_ = 0.0f;
-      lastAmbushAppliedMark_         = false;
+      lastAmbushTargetFormId_           = 0u;
+      lastAmbushKillWindowRemaining_    = 0.0f;
+      lastAmbushOneShotWindowRemaining_ = 0.0f;
+      lastAmbushAppliedMark_            = false;
     }
 
     (void)shadowPoints_.OnPlayerKill(isAmbushKill, config_);
 
     bool hadCooldown = false;
-    if (markedKill && config_.freeShroudOnMarkedKill && config_.enableShadowPoints) {
+    if (grantsFreeShroud && config_.enableShadowPoints) {
       shadowPoints_.GrantFreeShroud(config_);
       hadCooldown                    = (remainingCooldown_ > 0.0f);
       remainingCooldown_             = 0.0f;
@@ -665,7 +691,8 @@ namespace SITD::Domain
 
   bool OpenStealthController::TryAutoEnterFreeShroud(bool isInCombat, std::vector<Command>& outCommands)
   {
-    if (active_ || !config_.enableShadowPoints || !config_.freeShroudOnMarkedKill ||
+    if (active_ || !config_.enableShadowPoints ||
+        (!config_.freeShroudOnMarkedKill && !config_.freeShroudOnAmbushOneShot) ||
         !config_.autoEnterShroudOnMarkedKill || !shadowPoints_.HasFreeShroud()) {
       return false;
     }
@@ -678,6 +705,9 @@ namespace SITD::Domain
       return false;
     }
 
+    autoShroudGraceRemaining_       = std::max(0.0f, config_.autoShroudGraceSec);
+    autoShroudAttackGraceRemaining_ = std::max(0.0f, config_.autoShroudAttackGraceSec);
+
     // TryStart->OnEnterShroud already consumed the charge in combat; consume it for OOC auto-entry too
     // so a dangling FREE SHROUD badge is not left after already receiving the free auto-Shroud.
     if (!isInCombat && shadowPoints_.HasFreeShroud()) {
@@ -689,6 +719,7 @@ namespace SITD::Domain
 
   float OpenStealthController::OnCombatMeleeHit(bool isBehind, bool isMarked) noexcept
   {
+    lastAmbushOneShotWindowRemaining_ = 0.0f;
     const auto res = shadowPoints_.OnCombatMeleeHit(isBehind, isMarked, config_);
     if (res.cooldownReduced > 0.0f && remainingCooldown_ > 0.0f) {
       remainingCooldown_ = std::max(0.0f, remainingCooldown_ - res.cooldownReduced);
@@ -777,8 +808,10 @@ namespace SITD::Domain
     active_                        = false;
     unlimited_                     = false;
     explicitApiDuration_           = false;
-    closeActivationCheckArmed_     = false;
-    closeActivationGraceRemaining_ = 0.0f;
+    closeActivationCheckArmed_      = false;
+    closeActivationGraceRemaining_  = 0.0f;
+    autoShroudGraceRemaining_       = 0.0f;
+    autoShroudAttackGraceRemaining_ = 0.0f;
     prevHoldRejected_              = false;
     remainingDuration_             = 0.0f;
     maxThreatProgress_             = 0.0f;

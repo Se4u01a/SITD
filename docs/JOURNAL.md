@@ -627,3 +627,24 @@
 - В [GameEvents.h](file:///D:/projects/ShadowsInTheDarkness/src/engine/GameEvents.h) / [GameEvents.cpp](file:///D:/projects/ShadowsInTheDarkness/src/engine/GameEvents.cpp) и [Plugin.cpp](file:///D:/projects/ShadowsInTheDarkness/src/Plugin.cpp): на `onPlayerKill` при готовом заряде и валидном кинжале сразу вызывается `TryAutoEnterFreeShroud` + `BlockHoldUntilReleaseIfHeld()` (защита от ложной зарядки второго блинка при зажатом `X`).
 - Обновлены [MainTests.cpp](file:///D:/projects/ShadowsInTheDarkness/tests/MainTests.cpp), [SPEC.md](file:///D:/projects/ShadowsInTheDarkness/docs/SPEC.md), [GDD.md](file:///D:/projects/ShadowsInTheDarkness/docs/GDD.md), [PLAN.md](file:///D:/projects/ShadowsInTheDarkness/docs/PLAN.md) и [STATUS.md](file:///D:/projects/ShadowsInTheDarkness/docs/STATUS.md).
 - **Верификация и деплой:** `.\tools\Dev.ps1 check` — **5/5 инвариантов**, 3 таргета `/W4 /WX` (0 ошибок/предупреждений), `ShadowsInTheDarkness.Tests`: **880 assertions passed, 0 failed**. `.\tools\Dev.ps1 deploy` — успешно задеплоено в `D:\Games\stb\[STB] Mod Organizer\mods\ShadowsInTheDarkness`.
+
+---
+
+## 2026-12-23 — Этап 9.5: Окна защиты авто-покрова (`1.50 с` / `0.80 с`) и фронтальные ваншоты из `Ambush`
+
+### Разбор лога живого теста (`ShadowsInTheDarkness.log`, 249 строк)
+- Сам авто-вход сработал **24/24 раз** на всех убийствах с `Shadow Mark` / бэкстаба, но в **11/24** случаев мгновенно срывался, плюс 2 фронтальных ваншота из `Ambush` не давали заряд:
+  1. **6 раз — `DaggerAttack` через `0.37–0.75 с`:** остаточный/буферизованный взмах кинжала серии с двух рук долетал по воздуху/трупу сразу после авто-входа и срывал покров.
+  2. **5 раз — `DetectedByCone` через `0.88–1.24 с`:** на ваншоте из `pa_1HMKillMoveBackStab` авто-вход срабатывал за `~0.60 с` до конца анимации, а `CloseActivationGraceSeconds=0.80` откладывал только `High Alert`, пока конус заполнялся с `t=0.00 с` и на `0.80 с` резко добивал игрока на `0.88–0.91 с`.
+  3. **2 раза — фронтальные ваншоты из `Ambush`:** из-за `MarkOnlyFromBehind=1` метка не ставилась, поэтому сбрасывался только КД.
+
+### Реализация
+- **Конфиг и меню ([ShadowsInTheDarkness.ini](file:///D:/projects/ShadowsInTheDarkness/config/ShadowsInTheDarkness.ini), [OpenStealthConfig.h](file:///D:/projects/ShadowsInTheDarkness/src/domain/OpenStealthConfig.h) / [OpenStealthConfig.cpp](file:///D:/projects/ShadowsInTheDarkness/src/domain/OpenStealthConfig.cpp), [DebugMenu.cpp](file:///D:/projects/ShadowsInTheDarkness/src/engine/DebugMenu.cpp)):**
+  - Добавлены флаги/окна в `[ShadowPoints]`: `FreeShroudOnAmbushOneShot=1`, `AutoShroudGraceSec=1.50` (`[0.0..5.0]`), `AutoShroudAttackGraceSec=0.80` (`[0.0..2.0]`); значения `ShadowBlinkBaseRangeMeters=10.0` и `ShadowBlinkRangePerSneakMeters=0.15` сохранены без изменений.
+- **Чистый домен и логирование ([ShadowPoints.cpp](file:///D:/projects/ShadowsInTheDarkness/src/domain/ShadowPoints.cpp), [OpenStealthController.h](file:///D:/projects/ShadowsInTheDarkness/src/domain/OpenStealthController.h) / [OpenStealthController.cpp](file:///D:/projects/ShadowsInTheDarkness/src/domain/OpenStealthController.cpp), [Plugin.cpp](file:///D:/projects/ShadowsInTheDarkness/src/Plugin.cpp)):**
+  - В `OnAmbushHit` заведено окно ваншота `lastAmbushOneShotWindowRemaining_ = 0.30 с` (сбрасывается при промежуточном `OnCombatMeleeHit` или `OnPlayerKill`); `ShadowPoints::GrantFreeShroud` и `OnConfigChanged` учитывают `freeShroudOnMarkedKill || freeShroudOnAmbushOneShot`.
+  - В `TryAutoEnterFreeShroud` включаются `autoShroudGraceRemaining_` и `autoShroudAttackGraceRemaining_` (в `TryStart` они сбрасываются, поэтому ручной вход по `X` не меняется).
+  - В `Tick` во время `autoShroudGraceRemaining_` приостановлен рост конусов и отсчёт `CloseActivationGraceSeconds` (`detectDt = max(0, dt - grace)`).
+  - В `OnPlayerAttack` квалифицированный взмах кинжала игнорируется при `autoShroudAttackGraceRemaining_ > 0`, оставляя `Ambush` открытым для реальных попаданий по другим живым врагам через `TryConsumeAmbushHit` и не мешая `NonDaggerAttack`.
+- **Тесты ([MainTests.cpp](file:///D:/projects/ShadowsInTheDarkness/tests/MainTests.cpp)):** обновлена секция 4 `TestFreeShroudOnMarkedKillAndChainOneShots` и добавлена `TestAutoShroudGraceWindows`.
+- **Верификация и деплой:** `.\tools\Dev.ps1 check` — **5/5 инвариантов**, 3 таргета `/W4 /WX` (0 ошибок/предупреждений), `ShadowsInTheDarkness.Tests`: **952 assertions passed, 0 failed**. `.\tools\Dev.ps1 deploy` — успешно задеплоено в `D:\Games\stb\[STB] Mod Organizer\mods\ShadowsInTheDarkness`.

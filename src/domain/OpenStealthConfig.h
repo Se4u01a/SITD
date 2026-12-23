@@ -148,7 +148,10 @@ namespace SITD::Domain
     float shadowBlinkCost{60.0f};
     float shadowGainOnKill{40.0f};
     bool  freeShroudOnMarkedKill{true};
+    bool  freeShroudOnAmbushOneShot{true};
     bool  autoEnterShroudOnMarkedKill{true};
+    float autoShroudGraceSec{1.50f};
+    float autoShroudAttackGraceSec{0.80f};
     float freeShroudWindowSec{12.0f};
     float shadowGainAmbushKillBonus{0.0f};
     float shadowGainOnBackstabHit{10.0f};

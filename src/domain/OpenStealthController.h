@@ -188,6 +188,8 @@ namespace SITD::Domain
     [[nodiscard]] bool        IsUnlimited() const noexcept { return unlimited_; }
     [[nodiscard]] float       GetRemainingDuration() const noexcept { return remainingDuration_; }
     [[nodiscard]] float       GetRemainingCooldown() const noexcept { return remainingCooldown_; }
+    [[nodiscard]] float       GetAutoShroudGraceRemaining() const noexcept { return autoShroudGraceRemaining_; }
+    [[nodiscard]] float       GetAutoShroudAttackGraceRemaining() const noexcept { return autoShroudAttackGraceRemaining_; }
     [[nodiscard]] float       GetMaxThreatProgress() const noexcept { return maxThreatProgress_; }
     [[nodiscard]] float       GetShadowPoints() const noexcept { return shadowPoints_.GetCurrent(); }
     [[nodiscard]] float       GetMaxShadowPoints() const noexcept { return shadowPoints_.GetMax(); }
@@ -238,6 +240,8 @@ namespace SITD::Domain
     bool          explicitApiDuration_{false};
     bool          closeActivationCheckArmed_{false};
     float         closeActivationGraceRemaining_{0.0f};
+    float         autoShroudGraceRemaining_{0.0f};
+    float         autoShroudAttackGraceRemaining_{0.0f};
     bool          lastKnownInCombat_{false};
     bool          prevHoldRejected_{false};
     float         remainingDuration_{0.0f};
@@ -251,6 +255,7 @@ namespace SITD::Domain
     float         ambushWindowRemaining_{0.0f};
     std::uint32_t lastAmbushTargetFormId_{0u};
     float         lastAmbushKillWindowRemaining_{0.0f};
+    float         lastAmbushOneShotWindowRemaining_{0.0f};
     bool          lastAmbushAppliedMark_{false};
     BreakReason   lastBreakReason_{BreakReason::None};
 

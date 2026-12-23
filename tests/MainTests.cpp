@@ -133,6 +133,12 @@ namespace
     EXPECT(NearlyEqual(defaults.shroudDrainGraceSec, 0.50f));
     EXPECT(NearlyEqual(defaults.shadowBlinkCost, 60.0f));
     EXPECT(NearlyEqual(defaults.shadowGainOnKill, 40.0f));
+    EXPECT(defaults.freeShroudOnMarkedKill);
+    EXPECT(defaults.freeShroudOnAmbushOneShot);
+    EXPECT(defaults.autoEnterShroudOnMarkedKill);
+    EXPECT(NearlyEqual(defaults.autoShroudGraceSec, 1.50f));
+    EXPECT(NearlyEqual(defaults.autoShroudAttackGraceSec, 0.80f));
+    EXPECT(NearlyEqual(defaults.freeShroudWindowSec, 12.0f));
     EXPECT(NearlyEqual(defaults.shadowGainAmbushKillBonus, 0.0f));
     EXPECT(NearlyEqual(defaults.shadowGainOnBackstabHit, 10.0f));
     EXPECT(NearlyEqual(defaults.shadowGainOnMarkedHit, 6.0f));
@@ -2066,29 +2072,44 @@ ShadowBlinkCost=800.0
   {
     using namespace SITD::Domain;
 
-    // 1. INI parsing & sanitization for FreeShroudOnMarkedKill / AutoEnterShroudOnMarkedKill / FreeShroudWindowSec.
+    // 1. INI parsing & sanitization for FreeShroud / AutoEnterShroud / AutoShroud grace keys.
     const auto parsed = ParseIniConfig(R"(
 [ShadowPoints]
 FreeShroudOnMarkedKill=0
+FreeShroudOnAmbushOneShot=0
 AutoEnterShroudOnMarkedKill=0
+AutoShroudGraceSec=2.25
+AutoShroudAttackGraceSec=1.10
 FreeShroudWindowSec=20.0
 )");
     EXPECT(!parsed.freeShroudOnMarkedKill);
+    EXPECT(!parsed.freeShroudOnAmbushOneShot);
     EXPECT(!parsed.autoEnterShroudOnMarkedKill);
+    EXPECT(NearlyEqual(parsed.autoShroudGraceSec, 2.25f));
+    EXPECT(NearlyEqual(parsed.autoShroudAttackGraceSec, 1.10f));
     EXPECT(NearlyEqual(parsed.freeShroudWindowSec, 20.0f));
 
     const auto clamped = ParseIniConfig(R"(
 [ShadowPoints]
+AutoShroudGraceSec=99.0
+AutoShroudAttackGraceSec=99.0
 FreeShroudWindowSec=999.0
 )");
     EXPECT(clamped.freeShroudOnMarkedKill);
+    EXPECT(clamped.freeShroudOnAmbushOneShot);
     EXPECT(clamped.autoEnterShroudOnMarkedKill);
+    EXPECT(NearlyEqual(clamped.autoShroudGraceSec, 5.0f));
+    EXPECT(NearlyEqual(clamped.autoShroudAttackGraceSec, 2.0f));
     EXPECT(NearlyEqual(clamped.freeShroudWindowSec, 60.0f));
 
     const auto clampedNeg = ParseIniConfig(R"(
 [ShadowPoints]
+AutoShroudGraceSec=-1.0
+AutoShroudAttackGraceSec=-1.0
 FreeShroudWindowSec=-5.0
 )");
+    EXPECT(NearlyEqual(clampedNeg.autoShroudGraceSec, 0.0f));
+    EXPECT(NearlyEqual(clampedNeg.autoShroudAttackGraceSec, 0.0f));
     EXPECT(NearlyEqual(clampedNeg.freeShroudWindowSec, 0.0f));
 
     // 2. Chain one-shot Shadow Blink simulation at default balance (regen off to isolate exact shard math):
@@ -2178,12 +2199,56 @@ FreeShroudWindowSec=-5.0
     EXPECT(!zCtrl.HasFreeShroud());
     zCtrl.Stop(BreakReason::ManualToggle, cmds);
 
-    // 4. Unmarked kill (and non-marked ambush hit) does NOT grant free Shroud.
+    // 4. Unmarked regular kill does NOT grant free Shroud, while immediate frontal Ambush one-shot DOES.
     (void)zCtrl.OnPlayerKill(202u, false);
     EXPECT(!zCtrl.HasFreeShroud());
+
     zCtrl.OnAmbushHit(203u, false);
     (void)zCtrl.OnPlayerKill(203u, false);
+    EXPECT(zCtrl.HasFreeShroud());
+    cmds.clear();
+    EXPECT(zCtrl.TryAutoEnterFreeShroud(true, cmds));
+    EXPECT(zCtrl.IsActive());
     EXPECT(!zCtrl.HasFreeShroud());
+    zCtrl.Stop(BreakReason::ManualToggle, cmds);
+
+    // Non-lethal frontal Ambush (target dies after 0.30s one-shot window, no mark) does NOT grant free Shroud.
+    FrameInput osTick{};
+    osTick.deltaSeconds = 0.35f;
+    zCtrl.OnAmbushHit(2031u, false);
+    zCtrl.Tick(osTick, cmds);
+    (void)zCtrl.OnPlayerKill(2031u, false);
+    EXPECT(!zCtrl.HasFreeShroud());
+
+    // Follow-up non-Ambush melee hit clears one-shot window immediately.
+    zCtrl.OnAmbushHit(2032u, false);
+    (void)zCtrl.OnCombatMeleeHit(false, false);
+    (void)zCtrl.OnPlayerKill(2032u, false);
+    EXPECT(!zCtrl.HasFreeShroud());
+
+    // FreeShroudOnAmbushOneShot = 0 disables frontal Ambush one-shot free Shroud.
+    OpenStealthConfig noOneShotCfg     = zCfg;
+    noOneShotCfg.freeShroudOnAmbushOneShot = false;
+    zCtrl.SetConfig(noOneShotCfg);
+    zCtrl.OnAmbushHit(2033u, false);
+    (void)zCtrl.OnPlayerKill(2033u, false);
+    EXPECT(!zCtrl.HasFreeShroud());
+
+    // FreeShroudOnMarkedKill = 0 + FreeShroudOnAmbushOneShot = 1 grants free Shroud for one-shot only.
+    OpenStealthConfig oneShotOnlyCfg         = zCfg;
+    oneShotOnlyCfg.freeShroudOnMarkedKill    = false;
+    oneShotOnlyCfg.freeShroudOnAmbushOneShot = true;
+    zCtrl.SetConfig(oneShotOnlyCfg);
+    (void)zCtrl.OnPlayerKill(2034u, true);
+    EXPECT(!zCtrl.HasFreeShroud());
+    zCtrl.OnAmbushHit(2035u, false);
+    (void)zCtrl.OnPlayerKill(2035u, false);
+    EXPECT(zCtrl.HasFreeShroud());
+    cmds.clear();
+    EXPECT(zCtrl.TryAutoEnterFreeShroud(true, cmds));
+    EXPECT(zCtrl.IsActive());
+    zCtrl.Stop(BreakReason::ManualToggle, cmds);
+    zCtrl.SetConfig(zCfg);
 
     // 5. OOC Shroud entry does NOT consume the free combat Shroud charge.
     (void)zCtrl.OnPlayerKill(204u, true);
@@ -2216,9 +2281,10 @@ FreeShroudWindowSec=-5.0
     zCtrl.Reset(cmds);
     EXPECT(!zCtrl.HasFreeShroud());
 
-    // 8. Disabled cleanly when FreeShroudOnMarkedKill = 0.
-    OpenStealthConfig offCfg     = zCfg;
-    offCfg.freeShroudOnMarkedKill = false;
+    // 8. Disabled cleanly when both FreeShroud flags = 0.
+    OpenStealthConfig offCfg          = zCfg;
+    offCfg.freeShroudOnMarkedKill     = false;
+    offCfg.freeShroudOnAmbushOneShot  = false;
     zCtrl.SetConfig(offCfg);
     (void)zCtrl.OnPlayerKill(206u, true);
     EXPECT(!zCtrl.HasFreeShroud());
@@ -2266,6 +2332,151 @@ FreeShroudWindowSec=-5.0
     EXPECT(zCtrl.HasFreeShroud());
     EXPECT(cmds.empty());
   }
+
+  void TestAutoShroudGraceWindows()
+  {
+    using namespace SITD::Domain;
+
+    OpenStealthConfig cfg{};
+    cfg.combatCooldown              = 0.0f;
+    cfg.shadowRegenInCombat         = 0.0f;
+    cfg.shadowRegenOutOfCombat      = 0.0f;
+    cfg.closeActivationRatio        = 0.60f;
+    cfg.closeActivationGraceSeconds = 0.80f;
+    cfg.highAlertDuration           = 7.0f;
+    cfg.baseFillSpeed               = 0.10f;  // slow enough to inspect close-activation timing past grace
+    cfg.autoShroudGraceSec          = 1.50f;
+    cfg.autoShroudAttackGraceSec    = 0.80f;
+    cfg.freeShroudOnMarkedKill      = true;
+    cfg.freeShroudOnAmbushOneShot   = true;
+    cfg.autoEnterShroudOnMarkedKill = true;
+
+    OpenStealthController ctrl(cfg);
+    std::vector<Command>  cmds;
+
+    std::vector<EnemySample> closeEnemy{
+      EnemySample{301u, 0u, {0.0f, 130.0f, 0.0f}, std::numbers::pi_v<float>, 15.0f, true, true, true},
+    };
+    FrameInput in{};
+    in.playerPosition   = {0.0f, 0.0f, 0.0f};
+    in.playerSneak      = 21.0f;
+    in.isPlayerInCombat = true;
+    in.enemies          = closeEnemy;
+
+    auto autoEnter = [&]() {
+      ctrl.OnAmbushHit(900u, false);
+      (void)ctrl.OnPlayerKill(900u, false);
+      cmds.clear();
+      EXPECT(ctrl.TryAutoEnterFreeShroud(true, cmds));
+      EXPECT(ctrl.IsActive());
+    };
+
+    // 1. Detection grace (1.50s) suppresses cone growth AND pauses close-activation High Alert (0.80s).
+    autoEnter();
+    EXPECT(NearlyEqual(ctrl.GetAutoShroudGraceRemaining(), 1.50f));
+    EXPECT(NearlyEqual(ctrl.GetAutoShroudAttackGraceRemaining(), 0.80f));
+
+    in.deltaSeconds = 0.10f;
+    for (int i = 0; i < 14; ++i) {
+      ctrl.Tick(in, cmds);
+    }
+    in.deltaSeconds = 0.09f;  // total 1.49s
+    ctrl.Tick(in, cmds);
+    EXPECT(ctrl.IsActive());
+    EXPECT(NearlyEqual(ctrl.GetEnemyConeProgress(301u), 0.0f));
+    EXPECT(!ctrl.IsEnemyHighAlert(301u));
+
+    in.deltaSeconds = 0.11f;  // total 1.60s (0.10s past grace)
+    ctrl.Tick(in, cmds);
+    EXPECT(ctrl.IsActive());
+    EXPECT(ctrl.GetEnemyConeProgress(301u) > 0.0f);
+    EXPECT(!ctrl.IsEnemyHighAlert(301u));  // still inside 0.80s close-activation buffer
+
+    in.deltaSeconds = 0.60f;  // 0.70s past grace
+    ctrl.Tick(in, cmds);
+    EXPECT(!ctrl.IsEnemyHighAlert(301u));
+
+    in.deltaSeconds = 0.20f;  // 0.90s past grace (> 0.80s)
+    ctrl.Tick(in, cmds);
+    EXPECT(ctrl.IsEnemyHighAlert(301u));
+
+    // Pre-existing High Alert enemy also cannot grow cone during AutoShroudGraceSec.
+    ctrl.Stop(BreakReason::ManualToggle, cmds);
+    EXPECT(ctrl.IsEnemyHighAlert(301u));
+    autoEnter();
+    in.deltaSeconds = 0.10f;
+    for (int i = 0; i < 14; ++i) {
+      ctrl.Tick(in, cmds);
+    }
+    in.deltaSeconds = 0.09f;
+    ctrl.Tick(in, cmds);
+    EXPECT(ctrl.IsActive());
+    EXPECT(NearlyEqual(ctrl.GetEnemyConeProgress(301u), 0.0f));
+    in.deltaSeconds = 0.11f;
+    ctrl.Tick(in, cmds);
+    EXPECT(ctrl.GetEnemyConeProgress(301u) > 0.0f);
+    ctrl.Stop(BreakReason::ManualToggle, cmds);
+
+    // 2. Trailing dagger-swing grace (0.80s) ignores queued swings while keeping real hits & non-dagger breaks intact.
+    autoEnter();
+    FrameInput t{};
+    t.deltaSeconds = 0.20f;
+    ctrl.Tick(t, cmds);
+    AttackIntent daggerAtk{};
+    daggerAtk.weapon = WeaponKind::Dagger;
+    cmds.clear();
+    EXPECT(!ctrl.OnPlayerAttack(daggerAtk, cmds));
+    EXPECT(cmds.empty());
+    EXPECT(ctrl.IsActive());
+    EXPECT(ctrl.IsAmbushWindowOpen());
+
+    t.deltaSeconds = 0.50f;  // total 0.70s
+    ctrl.Tick(t, cmds);
+    cmds.clear();
+    EXPECT(!ctrl.OnPlayerAttack(daggerAtk, cmds));
+    EXPECT(cmds.empty());
+    EXPECT(ctrl.IsActive());
+
+    // Non-dagger attack STILL breaks Shroud immediately during grace.
+    AttackIntent swordAtk{};
+    swordAtk.weapon = WeaponKind::OtherMelee;
+    cmds.clear();
+    EXPECT(!ctrl.OnPlayerAttack(swordAtk, cmds));
+    EXPECT(!ctrl.IsActive());
+    EXPECT(ctrl.GetLastBreakReason() == BreakReason::NonDaggerAttack);
+
+    // Real melee hit on another live enemy (TryConsumeAmbushHit) STILL consumes Ambush and ends Shroud during grace.
+    autoEnter();
+    t.deltaSeconds = 0.20f;
+    ctrl.Tick(t, cmds);
+    cmds.clear();
+    EXPECT(ctrl.TryConsumeAmbushHit(cmds));
+    EXPECT(!ctrl.IsActive());
+    EXPECT(ctrl.GetLastBreakReason() == BreakReason::DaggerAttack);
+
+    // After 0.80s expires, dagger swing opens AmbushWindow and ends Shroud normally.
+    autoEnter();
+    t.deltaSeconds = 0.85f;
+    ctrl.Tick(t, cmds);
+    cmds.clear();
+    EXPECT(ctrl.OnPlayerAttack(daggerAtk, cmds));
+    EXPECT(!ctrl.IsActive());
+    EXPECT(ctrl.IsAmbushWindowOpen());
+    EXPECT(ctrl.GetLastBreakReason() == BreakReason::DaggerAttack);
+
+    // 3. Manual ToggleHotkey does NOT receive auto-Shroud grace windows.
+    cmds.clear();
+    EXPECT(ctrl.ToggleHotkey(cmds, true) == StartResult::Accepted);
+    EXPECT(NearlyEqual(ctrl.GetAutoShroudGraceRemaining(), 0.0f));
+    EXPECT(NearlyEqual(ctrl.GetAutoShroudAttackGraceRemaining(), 0.0f));
+    in.deltaSeconds = 0.10f;
+    ctrl.Tick(in, cmds);
+    EXPECT(ctrl.GetEnemyConeProgress(301u) > 0.0f);
+    cmds.clear();
+    EXPECT(ctrl.OnPlayerAttack(daggerAtk, cmds));
+    EXPECT(!ctrl.IsActive());
+    EXPECT(ctrl.GetLastBreakReason() == BreakReason::DaggerAttack);
+  }
 }  // namespace
 
 int main()
@@ -2293,6 +2504,7 @@ int main()
   TestShadowPointsDisabled();
   TestSneakScaledBlinkAndCombatDurationBalance();
   TestFreeShroudOnMarkedKillAndChainOneShots();
+  TestAutoShroudGraceWindows();
 
   std::cout << "ShadowsInTheDarkness.Tests: " << g_passed << " assertions passed, " << g_failed << " failed\n";
   return g_failed == 0 ? 0 : 1;

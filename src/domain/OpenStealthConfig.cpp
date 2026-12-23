@@ -192,6 +192,8 @@ namespace SITD::Domain
     config.shroudDrainGraceSec         = ClampFinite(config.shroudDrainGraceSec, 0.0f, 5.0f, 0.50f);
     config.shadowBlinkCost             = ClampFinite(config.shadowBlinkCost, 0.0f, 500.0f, 60.0f);
     config.shadowGainOnKill            = ClampFinite(config.shadowGainOnKill, 0.0f, 100.0f, 40.0f);
+    config.autoShroudGraceSec          = ClampFinite(config.autoShroudGraceSec, 0.0f, 5.0f, 1.50f);
+    config.autoShroudAttackGraceSec    = ClampFinite(config.autoShroudAttackGraceSec, 0.0f, 2.0f, 0.80f);
     config.freeShroudWindowSec         = ClampFinite(config.freeShroudWindowSec, 0.0f, 60.0f, 12.0f);
     config.shadowGainAmbushKillBonus   = ClampFinite(config.shadowGainAmbushKillBonus, 0.0f, 100.0f, 0.0f);
     config.shadowGainOnBackstabHit     = ClampFinite(config.shadowGainOnBackstabHit, 0.0f, 50.0f, 10.0f);
@@ -395,7 +397,10 @@ namespace SITD::Domain
         else if (key == "shadowblinkcost") cfg.shadowBlinkCost = ParseFloat(val, cfg.shadowBlinkCost);
         else if (key == "shadowgainonkill") cfg.shadowGainOnKill = ParseFloat(val, cfg.shadowGainOnKill);
         else if (key == "freeshroudonmarkedkill") cfg.freeShroudOnMarkedKill = ParseBool(val, cfg.freeShroudOnMarkedKill);
+        else if (key == "freeshroudonambushoneshot") cfg.freeShroudOnAmbushOneShot = ParseBool(val, cfg.freeShroudOnAmbushOneShot);
         else if (key == "autoentershroudonmarkedkill") cfg.autoEnterShroudOnMarkedKill = ParseBool(val, cfg.autoEnterShroudOnMarkedKill);
+        else if (key == "autoshroudgracesec") cfg.autoShroudGraceSec = ParseFloat(val, cfg.autoShroudGraceSec);
+        else if (key == "autoshroudattackgracesec") cfg.autoShroudAttackGraceSec = ParseFloat(val, cfg.autoShroudAttackGraceSec);
         else if (key == "freeshroudwindowsec") cfg.freeShroudWindowSec = ParseFloat(val, cfg.freeShroudWindowSec);
         else if (key == "shadowgainambushkillbonus") cfg.shadowGainAmbushKillBonus = ParseFloat(val, cfg.shadowGainAmbushKillBonus);
         else if (key == "shadowgainonbackstabhit") cfg.shadowGainOnBackstabHit = ParseFloat(val, cfg.shadowGainOnBackstabHit);
