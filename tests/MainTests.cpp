@@ -99,8 +99,8 @@ namespace
     EXPECT(NearlyEqual(defaults.ambushPairedSpeed, 2.0f));
     EXPECT(NearlyEqual(defaults.shadowDashMaxDistance, 550.0f));
     EXPECT(defaults.shadowBlinkScaleWithSneak);
-    EXPECT(NearlyEqual(defaults.shadowBlinkBaseRangeMeters, 15.0f));
-    EXPECT(NearlyEqual(defaults.shadowBlinkRangePerSneakMeters, 0.25f));
+    EXPECT(NearlyEqual(defaults.shadowBlinkBaseRangeMeters, 10.0f));
+    EXPECT(NearlyEqual(defaults.shadowBlinkRangePerSneakMeters, 0.15f));
     EXPECT(NearlyEqual(defaults.shadowBlinkMaxRangeMeters, 40.0f));
     EXPECT(defaults.shadowBlinkAllowPartialCover);
     EXPECT(NearlyEqual(defaults.shadowDashCircleRatio, 0.0f));
@@ -1955,19 +1955,19 @@ ShadowBlinkCost=800.0
     EXPECT(NearlyEqual(clamped.shadowBlinkMaxRangeMeters, 20.0f));  // clamped >= base
     EXPECT(NearlyEqual(clamped.shadowBlinkCost, 500.0f));
 
-    // 2. Sneak-scaled blink range (default: 15m + 0.25m * Sneak, clamped 15..40m at 70 u/m).
+    // 2. Sneak-scaled blink range (default: 10m + 0.15m * Sneak, clamped 10..40m at 70 u/m).
     OpenStealthConfig cfg{};
-    EXPECT(NearlyEqual(ComputeEffectiveShadowDashRange(0.0f, cfg), 1050.0f));    // 15m
-    EXPECT(NearlyEqual(ComputeEffectiveShadowDashRange(20.0f, cfg), 1400.0f));   // 20m
-    EXPECT(NearlyEqual(ComputeEffectiveShadowDashRange(50.0f, cfg), 1925.0f));   // 27.5m
-    EXPECT(NearlyEqual(ComputeEffectiveShadowDashRange(100.0f, cfg), 2800.0f));  // 40m
-    EXPECT(NearlyEqual(ComputeEffectiveShadowDashRange(150.0f, cfg), 2800.0f));  // clamped 40m
-    EXPECT(NearlyEqual(ComputeMaxCrosshairQueryDistance(cfg, 20.0f), 1400.0f));
+    EXPECT(NearlyEqual(ComputeEffectiveShadowDashRange(0.0f, cfg), 700.0f));     // 10m
+    EXPECT(NearlyEqual(ComputeEffectiveShadowDashRange(20.0f, cfg), 910.0f));    // 13m
+    EXPECT(NearlyEqual(ComputeEffectiveShadowDashRange(50.0f, cfg), 1225.0f));   // 17.5m
+    EXPECT(NearlyEqual(ComputeEffectiveShadowDashRange(100.0f, cfg), 1750.0f));  // 25m
+    EXPECT(NearlyEqual(ComputeEffectiveShadowDashRange(250.0f, cfg), 2800.0f));  // clamped 40m
+    EXPECT(NearlyEqual(ComputeMaxCrosshairQueryDistance(cfg, 20.0f), 910.0f));
     EXPECT(NearlyEqual(ComputeMaxCrosshairQueryDistance(cfg), 2800.0f));
 
-    EXPECT(ComputeShadowDashPlan({0.0f, 0.0f, 0.0f}, {0.0f, 1300.0f, 0.0f}, 0.0f, true, cfg, 0.0f, 20.0f).shouldDash);
-    EXPECT(!ComputeShadowDashPlan({0.0f, 0.0f, 0.0f}, {0.0f, 1500.0f, 0.0f}, 0.0f, true, cfg, 0.0f, 20.0f).shouldDash);
-    EXPECT(ComputeShadowDashPlan({0.0f, 0.0f, 0.0f}, {0.0f, 2700.0f, 0.0f}, 0.0f, true, cfg, 0.0f, 100.0f).shouldDash);
+    EXPECT(ComputeShadowDashPlan({0.0f, 0.0f, 0.0f}, {0.0f, 850.0f, 0.0f}, 0.0f, true, cfg, 0.0f, 20.0f).shouldDash);
+    EXPECT(!ComputeShadowDashPlan({0.0f, 0.0f, 0.0f}, {0.0f, 1000.0f, 0.0f}, 0.0f, true, cfg, 0.0f, 20.0f).shouldDash);
+    EXPECT(ComputeShadowDashPlan({0.0f, 0.0f, 0.0f}, {0.0f, 1700.0f, 0.0f}, 0.0f, true, cfg, 0.0f, 100.0f).shouldDash);
 
     cfg.shadowBlinkScaleWithSneak = false;
     cfg.shadowDashMaxDistance     = 550.0f;
@@ -2066,13 +2066,15 @@ ShadowBlinkCost=800.0
   {
     using namespace SITD::Domain;
 
-    // 1. INI parsing & sanitization for FreeShroudOnMarkedKill / FreeShroudWindowSec.
+    // 1. INI parsing & sanitization for FreeShroudOnMarkedKill / AutoEnterShroudOnMarkedKill / FreeShroudWindowSec.
     const auto parsed = ParseIniConfig(R"(
 [ShadowPoints]
 FreeShroudOnMarkedKill=0
+AutoEnterShroudOnMarkedKill=0
 FreeShroudWindowSec=20.0
 )");
     EXPECT(!parsed.freeShroudOnMarkedKill);
+    EXPECT(!parsed.autoEnterShroudOnMarkedKill);
     EXPECT(NearlyEqual(parsed.freeShroudWindowSec, 20.0f));
 
     const auto clamped = ParseIniConfig(R"(
@@ -2080,6 +2082,7 @@ FreeShroudWindowSec=20.0
 FreeShroudWindowSec=999.0
 )");
     EXPECT(clamped.freeShroudOnMarkedKill);
+    EXPECT(clamped.autoEnterShroudOnMarkedKill);
     EXPECT(NearlyEqual(clamped.freeShroudWindowSec, 60.0f));
 
     const auto clampedNeg = ParseIniConfig(R"(
@@ -2219,6 +2222,49 @@ FreeShroudWindowSec=-5.0
     zCtrl.SetConfig(offCfg);
     (void)zCtrl.OnPlayerKill(206u, true);
     EXPECT(!zCtrl.HasFreeShroud());
+
+    // 9. TryAutoEnterFreeShroud: combat (even at 0.0 points), OOC (consumes charge cleanly), and disabled flag.
+    OpenStealthConfig autoCfg   = zCfg;
+    autoCfg.autoEnterShroudOnMarkedKill = true;
+    autoCfg.freeShroudOnMarkedKill      = true;
+    zCtrl.SetConfig(autoCfg);
+    for (int i = 0; i < 5; ++i) {
+      EXPECT(zCtrl.ToggleHotkey(cmds, true) == StartResult::Accepted);
+      zCtrl.Stop(BreakReason::ManualToggle, cmds);
+    }
+    EXPECT(NearlyEqual(zCtrl.GetShadowPoints(), 0.0f));
+    (void)zCtrl.OnPlayerKill(207u, true);
+    EXPECT(zCtrl.HasFreeShroud());
+    cmds.clear();
+    EXPECT(zCtrl.TryAutoEnterFreeShroud(true, cmds));
+    EXPECT(zCtrl.IsActive());
+    EXPECT(!zCtrl.HasFreeShroud());
+    EXPECT(NearlyEqual(zCtrl.GetShadowPoints(), 0.0f));
+    EXPECT(NearlyEqual(zCtrl.GetRemainingDuration(), 20.0f));
+    EXPECT(!cmds.empty() && cmds.front().type == CommandType::EnableStealth);
+    zCtrl.Stop(BreakReason::ManualToggle, cmds);
+
+    // OOC auto-entry enters unlimited Shroud AND consumes charge so no dangling FREE SHROUD badge remains.
+    (void)zCtrl.OnPlayerKill(208u, true);
+    EXPECT(zCtrl.HasFreeShroud());
+    cmds.clear();
+    EXPECT(zCtrl.TryAutoEnterFreeShroud(false, cmds));
+    EXPECT(zCtrl.IsActive());
+    EXPECT(zCtrl.IsUnlimited());
+    EXPECT(!zCtrl.HasFreeShroud());
+    EXPECT(!cmds.empty() && cmds.front().type == CommandType::EnableStealth);
+    zCtrl.Stop(BreakReason::ManualToggle, cmds);
+
+    // When AutoEnterShroudOnMarkedKill = 0, TryAutoEnterFreeShroud returns false and leaves manual charge ready.
+    autoCfg.autoEnterShroudOnMarkedKill = false;
+    zCtrl.SetConfig(autoCfg);
+    (void)zCtrl.OnPlayerKill(209u, true);
+    EXPECT(zCtrl.HasFreeShroud());
+    cmds.clear();
+    EXPECT(!zCtrl.TryAutoEnterFreeShroud(true, cmds));
+    EXPECT(!zCtrl.IsActive());
+    EXPECT(zCtrl.HasFreeShroud());
+    EXPECT(cmds.empty());
   }
 }  // namespace
 

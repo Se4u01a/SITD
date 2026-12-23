@@ -176,6 +176,9 @@ namespace SITD::Domain
     // and grants a free combat Shroud charge when killing a Shadow Marked / one-shot backstab target.
     // Returns true if a non-zero cooldown was cleared.
     bool OnPlayerKill(std::uint32_t victimFormId = 0u, bool targetWasMarked = false) noexcept;
+    // Immediately activates a free Shroud of Shadow when AutoEnterShroudOnMarkedKill is enabled
+    // and a free Shroud charge is ready (consumes the charge both in combat and out of combat).
+    bool TryAutoEnterFreeShroud(bool isInCombat, std::vector<Command>& outCommands);
     // Grants combat melee Shadow Points (backstab / Shadow Mark) and trims cooldown on marked backstab.
     float OnCombatMeleeHit(bool isBehind, bool isMarked) noexcept;
     // Grants Shadow Points on combat dodge (enforces internal cooldown).

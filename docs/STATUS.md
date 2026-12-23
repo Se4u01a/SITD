@@ -1,7 +1,7 @@
 # Status — ShadowsInTheDarkness (`SITD`)
 
 ## Быстрое восстановление контекста (Handover)
-- **Текущая веха:** `Этап 9.3` (`DONE`) — исправлены ромбы и `Shadow Blink` сквозь стены (`IgnoringClosestRayHitCollector` без self-hit, убрано подглядывание камерой/плечами, `CrosshairPickData` и путь приземления/прибытия всегда проверяются по Havok), добавлен **бесплатный боевой `Shroud of Shadow` за убийство цели с `Shadow Mark` / ваншот-бэкстаб** (`FreeShroudOnMarkedKill=1`, `FreeShroudWindowSec=12.0`, плашка `FREE SHROUD` на виджете).
+- **Текущая веха:** `Этап 9.4` (`DONE`) — добавлен **автоматический бесплатный вход в `Shroud of Shadow`** сразу после убийства цели с `Shadow Mark` / ваншот-бэкстаба (`AutoEnterShroudOnMarkedKill=1`, защита `BlockHoldUntilReleaseIfHeld`, fallback на плашку `FREE SHROUD` при `0` или активном покрове) и синхронизирована настроенная пользователем дальность `Shadow Blink` (`ShadowBlinkBaseRangeMeters=10.0`, `ShadowBlinkRangePerSneakMeters=0.15`).
 - **Автономность:** `ShadowsInTheDarkness.dll` полностью независим от `SOF9.dll` / `SOF9.esp` и от `WizardingTraversal.esl` (использует собственный минимальный `ShadowsInTheDarkness.esl`, 0 слотов ESP, мастер только `Skyrim.esm`).
 - **Единая команда проверки:** `.\tools\Dev.ps1 check`
 - **Блокеры:** нет.
@@ -13,7 +13,7 @@
   - Добавлен Papyrus API: `scripts/Source/ShadowsInTheDarkness.psc` + скомпилирован `scripts/ShadowsInTheDarkness.pex` (`StartOpenStealth`, `StopOpenStealth`, `ToggleOpenStealth`, `IsOpenStealthActive`, `GetRemainingDuration`, `GetRemainingCooldown`, `GetMaxThreatProgress`, `IsAmbushWindowOpen`), зарегистрирован через `SKSE::GetPapyrusInterface()->Register(...)` в `src/Plugin.cpp`.
   - Добавлен 5-й инвариант `papyrus_sync` в `tools/VerifyInvariants.py`, команда `.\tools\Dev.ps1 papyrus` и деплой/упаковка `Scripts/ShadowsInTheDarkness.pex` + `Scripts/Source/ShadowsInTheDarkness.psc`.
 - **Фактически запущенные автоматические проверки:**
-  - `.\tools\Dev.ps1 check` — **5/5 инвариантов пройдено**, сборка всех 3 таргетов под `/W4 /WX` (0 ошибок, 0 предупреждений), `ShadowsInTheDarkness.Tests` (**854 assertions passed, 0 failed**).
+  - `.\tools\Dev.ps1 check` — **5/5 инвариантов пройдено**, сборка всех 3 таргетов под `/W4 /WX` (0 ошибок, 0 предупреждений), `ShadowsInTheDarkness.Tests` (**880 assertions passed, 0 failed**).
 
 ## Подтверждено в реальной / ручной проверке (Skyrim SE `1.5.97`, MO2 `SBORKA`)
 - Прогоны #1–#5 (Этапы 3.1–4.1 + визуал): подтверждены работа хуков, D3D11 постпроцесса, десатурации, мультипликативного освещения земли, тени-фантома, проверки меча и `Shadow Dash`.
@@ -23,8 +23,8 @@
 - **Эмуляция присяда (`[Shroud] CountAsSneaking = 1`):** подтверждено в игре — присед на `Ctrl` работает, подсказки карманной кражи стоя убраны.
 - **Визуал конусов (единый закруглённый `sdPie` + `smin`-слияние):** убраны внутренние разделения (основная/периферия, линии взгляда) и волновая деформация — теперь каждый конус рисуется точным закруглённым сектором с мягким размытием и плавным спадом прозрачности к краям; перекрывающиеся конусы нескольких NPC сливаются через `smin` (`k = 52.0`) с **единой** внешней тёмной полутенью (без перекрестий тёмных полос и швов). Конус тревоги также переведён на закруглённый `sdPie`. Логика замедленного заполнения на периферии сохранена. Ожидает ручной проверки в игре (`STB` MO2).
 
-- **Этап 9.3 (фикс сквозных стен + `FREE SHROUD` за убийство цели с `Shadow Mark` / ваншот-бэкстаб):** реализован и задеплоен в `D:\Games\stb\[STB] Mod Organizer\mods\ShadowsInTheDarkness` (профиль `STB`); ожидает ручной проверки в игре.
+- **Этап 9.4 (авто-вход в бесплатный `Shroud` при убийстве цели с `Shadow Mark` + дальность блинка `10 м + 0.15 м * Sneak`):** реализован и задеплоен в `D:\Games\stb\[STB] Mod Organizer\mods\ShadowsInTheDarkness` (профиль `STB`); ожидает ручной проверки в игре.
 
 ## Следующие шаги
-1. Проверить в игре (`STB` MO2): отсутствие ромбов и `Shadow Blink` сквозь стены/двери/углы, цепные ваншот-убийства (`Blink -60 -> Kill +40 -> плашка FREE SHROUD -> бесплатный X в бою`), боевой `Shroud` (`20` очков на входе -> `20.0 с`, реген на паузе внутри покрова).
+1. Проверить в игре (`STB` MO2): авто-вход в `Shroud of Shadow` сразу после убийства отмеченной/ваншотнутой цели (без нажатия `X`, в бою и вне боя), отсутствие повторной зарядки блинка при зажатом `X`, дальность блинка `10 м + 0.15 м * Sneak`.
 2. Пройти матрицу `OS-01..OS-09` (`Этап 6.1`), затем перейти к `Этапу 10` (бессмертные фантомы-приманки за `40` очков) и `Этапу 8` (правила лука).

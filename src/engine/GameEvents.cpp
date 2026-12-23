@@ -623,6 +623,13 @@ namespace SITD::Engine
            !g_hotkeyBlockHoldUntilRelease.load(std::memory_order_acquire) && IsGameplayInputAllowed();
   }
 
+  void GameEvents::BlockHoldUntilReleaseIfHeld() noexcept
+  {
+    if (g_hotkeyHeld.load(std::memory_order_acquire)) {
+      g_hotkeyBlockHoldUntilRelease.store(true, std::memory_order_release);
+    }
+  }
+
   void GameEvents::ResetHotkeyState() noexcept
   {
     g_hotkeyHeld.store(false, std::memory_order_release);

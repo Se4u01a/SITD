@@ -96,8 +96,8 @@ namespace SITD::Domain
     float       ambushPairedSpeed{2.0f};
     float       shadowDashMaxDistance{550.0f};
     bool        shadowBlinkScaleWithSneak{true};
-    float       shadowBlinkBaseRangeMeters{15.0f};
-    float       shadowBlinkRangePerSneakMeters{0.25f};
+    float       shadowBlinkBaseRangeMeters{10.0f};
+    float       shadowBlinkRangePerSneakMeters{0.15f};
     float       shadowBlinkMaxRangeMeters{40.0f};
     bool        shadowBlinkAllowPartialCover{true};
     float       shadowDashCircleRatio{0.0f};
@@ -148,6 +148,7 @@ namespace SITD::Domain
     float shadowBlinkCost{60.0f};
     float shadowGainOnKill{40.0f};
     bool  freeShroudOnMarkedKill{true};
+    bool  autoEnterShroudOnMarkedKill{true};
     float freeShroudWindowSec{12.0f};
     float shadowGainAmbushKillBonus{0.0f};
     float shadowGainOnBackstabHit{10.0f};

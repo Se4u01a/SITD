@@ -168,6 +168,7 @@ namespace SITD::Engine
           changed |= api.sliderFloat("Gain On Kill", &g_uiConfig.shadowGainOnKill, 0.0f, 100.0f, "%.0f", 0);
           changed |= api.checkbox("Free Shroud On Marked Kill", &g_uiConfig.freeShroudOnMarkedKill);
           if (g_uiConfig.freeShroudOnMarkedKill) {
+            changed |= api.checkbox("Auto-Enter Shroud On Marked Kill", &g_uiConfig.autoEnterShroudOnMarkedKill);
             changed |= api.sliderFloat("Free Shroud Window (s, 0 = No Expiry)", &g_uiConfig.freeShroudWindowSec, 0.0f, 60.0f, "%.1f", 0);
           }
           changed |= api.sliderFloat("Ambush Kill Bonus", &g_uiConfig.shadowGainAmbushKillBonus, 0.0f, 100.0f, "%.0f", 0);

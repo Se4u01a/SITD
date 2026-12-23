@@ -156,8 +156,8 @@ namespace SITD::Domain
     config.shadowBlinkDelay        = ClampFinite(config.shadowBlinkDelay, 0.0f, 0.80f, 0.22f);
     config.ambushPairedSpeed       = ClampFinite(config.ambushPairedSpeed, 0.5f, 4.0f, 2.0f);
     config.shadowDashMaxDistance          = ClampFinite(config.shadowDashMaxDistance, 100.0f, 1500.0f, 550.0f);
-    config.shadowBlinkBaseRangeMeters     = ClampFinite(config.shadowBlinkBaseRangeMeters, 1.0f, 60.0f, 15.0f);
-    config.shadowBlinkRangePerSneakMeters = ClampFinite(config.shadowBlinkRangePerSneakMeters, 0.0f, 2.0f, 0.25f);
+    config.shadowBlinkBaseRangeMeters     = ClampFinite(config.shadowBlinkBaseRangeMeters, 1.0f, 60.0f, 10.0f);
+    config.shadowBlinkRangePerSneakMeters = ClampFinite(config.shadowBlinkRangePerSneakMeters, 0.0f, 2.0f, 0.15f);
     config.shadowBlinkMaxRangeMeters      = ClampFinite(
       config.shadowBlinkMaxRangeMeters, config.shadowBlinkBaseRangeMeters, 100.0f, 40.0f);
     config.shadowDashCircleRatio          = ClampFinite(config.shadowDashCircleRatio, 0.0f, 3.0f, 0.0f);
@@ -395,6 +395,7 @@ namespace SITD::Domain
         else if (key == "shadowblinkcost") cfg.shadowBlinkCost = ParseFloat(val, cfg.shadowBlinkCost);
         else if (key == "shadowgainonkill") cfg.shadowGainOnKill = ParseFloat(val, cfg.shadowGainOnKill);
         else if (key == "freeshroudonmarkedkill") cfg.freeShroudOnMarkedKill = ParseBool(val, cfg.freeShroudOnMarkedKill);
+        else if (key == "autoentershroudonmarkedkill") cfg.autoEnterShroudOnMarkedKill = ParseBool(val, cfg.autoEnterShroudOnMarkedKill);
         else if (key == "freeshroudwindowsec") cfg.freeShroudWindowSec = ParseFloat(val, cfg.freeShroudWindowSec);
         else if (key == "shadowgainambushkillbonus") cfg.shadowGainAmbushKillBonus = ParseFloat(val, cfg.shadowGainAmbushKillBonus);
         else if (key == "shadowgainonbackstabhit") cfg.shadowGainOnBackstabHit = ParseFloat(val, cfg.shadowGainOnBackstabHit);

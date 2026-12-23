@@ -915,8 +915,30 @@ SKSEPluginLoad(const SKSE::LoadInterface* skse)
         const bool hadFree    = g_runtime->controller.HasFreeShroud();
         const bool clearedCd  = g_runtime->controller.OnPlayerKill(victimFormId, wasMarked);
         const bool gainedFree = !hadFree && g_runtime->controller.HasFreeShroud();
-        SyncMirrors();
-        if (gainedFree) {
+
+        bool autoEntered = false;
+        if (g_runtime->controller.HasFreeShroud() && g_runtime->config.autoEnterShroudOnMarkedKill &&
+            !g_runtime->controller.IsActive()) {
+          if (auto* player = RE::PlayerCharacter::GetSingleton(); player && !player->IsDead()) {
+            const bool loadoutOk =
+              !g_runtime->config.requireDaggerToEnter || Engine::GameEvents::HasValidDaggerLoadout(player);
+            if (loadoutOk) {
+              std::vector<Domain::Command> cmds;
+              if (g_runtime->controller.TryAutoEnterFreeShroud(player->IsInCombat(), cmds) && !cmds.empty()) {
+                Engine::GameEvents::BlockHoldUntilReleaseIfHeld();
+                ExecuteCommands(cmds, player);
+                autoEntered = true;
+              }
+            }
+          }
+        }
+
+        if (!autoEntered) {
+          SyncMirrors();
+        }
+        if (autoEntered) {
+          logger::info("Auto-entered free Shroud of Shadow on Shadow Mark kill (0x{:08X})", victimFormId);
+        } else if (gainedFree) {
           logger::info("Free Shroud of Shadow charge granted on Shadow Mark kill (0x{:08X})", victimFormId);
         } else if (clearedCd) {
           logger::info("Shroud of Shadow cooldown reset on kill");

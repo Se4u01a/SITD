@@ -663,6 +663,30 @@ namespace SITD::Domain
     return hadCooldown;
   }
 
+  bool OpenStealthController::TryAutoEnterFreeShroud(bool isInCombat, std::vector<Command>& outCommands)
+  {
+    if (active_ || !config_.enableShadowPoints || !config_.freeShroudOnMarkedKill ||
+        !config_.autoEnterShroudOnMarkedKill || !shadowPoints_.HasFreeShroud()) {
+      return false;
+    }
+
+    StartRequest req{};
+    req.useDefaultDuration = true;
+    req.ignoreCooldown     = true;
+    req.isInCombat         = isInCombat;
+    if (TryStart(req, outCommands) != StartResult::Accepted) {
+      return false;
+    }
+
+    // TryStart->OnEnterShroud already consumed the charge in combat; consume it for OOC auto-entry too
+    // so a dangling FREE SHROUD badge is not left after already receiving the free auto-Shroud.
+    if (!isInCombat && shadowPoints_.HasFreeShroud()) {
+      shadowPoints_.ConsumeFreeShroud();
+      SyncRenderFrameMetadata(renderFrame_.playerPosition, renderFrame_.playerYawRad);
+    }
+    return true;
+  }
+
   float OpenStealthController::OnCombatMeleeHit(bool isBehind, bool isMarked) noexcept
   {
     const auto res = shadowPoints_.OnCombatMeleeHit(isBehind, isMarked, config_);

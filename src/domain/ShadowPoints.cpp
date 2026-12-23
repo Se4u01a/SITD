@@ -193,6 +193,16 @@ namespace SITD::Domain
     gainFlash_           = 1.0f;
   }
 
+  void ShadowPointsTracker::ConsumeFreeShroud() noexcept
+  {
+    if (!freeShroudReady_) {
+      return;
+    }
+    freeShroudReady_     = false;
+    freeShroudRemaining_ = 0.0f;
+    gainFlash_           = 0.65f;
+  }
+
   void ShadowPointsTracker::TriggerInsufficientFlash() noexcept
   {
     insufficientFlash_ = 1.0f;

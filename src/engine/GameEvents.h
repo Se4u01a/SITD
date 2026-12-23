@@ -58,6 +58,9 @@ namespace SITD::Engine
     // (blocks charging on the initial activation press until released once).
     [[nodiscard]] static bool IsHotkeyHeldForDash() noexcept;
 
+    // Prevents an already-held hotkey from immediately charging Shadow Blink after auto-entering Shroud.
+    static void BlockHoldUntilReleaseIfHeld() noexcept;
+
     // Clears cached hotkey hold state on lifecycle resets / loads.
     static void ResetHotkeyState() noexcept;
 

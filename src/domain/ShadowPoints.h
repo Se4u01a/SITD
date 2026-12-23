@@ -33,6 +33,7 @@ namespace SITD::Domain
     bool               TrySpend(float cost, const OpenStealthConfig& config) noexcept;
     float              Grant(float amount) noexcept;
     void               GrantFreeShroud(const OpenStealthConfig& config) noexcept;
+    void               ConsumeFreeShroud() noexcept;
     void               TriggerInsufficientFlash() noexcept;
 
     MeleeShadowGainResult OnCombatMeleeHit(
