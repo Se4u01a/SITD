@@ -170,11 +170,12 @@ namespace SITD::Domain
     void OnActivateObject(std::vector<Command>& outCommands);
     void OnDamageTaken(std::vector<Command>& outCommands);
     void OnEquipNonDagger(std::vector<Command>& outCommands);
-    // Records an Ambush hit target for bonus Shadow Points if killed shortly afterward.
-    void OnAmbushHit(std::uint32_t targetFormId) noexcept;
-    // Grants Shadow Points (with Ambush bonus) and resets remaining cooldown when ResetCooldownOnKill is enabled.
+    // Records an Ambush hit target for bonus Shadow Points and optional Shadow Mark one-shot credit if killed shortly afterward.
+    void OnAmbushHit(std::uint32_t targetFormId, bool appliedShadowMark = false) noexcept;
+    // Grants Shadow Points (with Ambush bonus), resets remaining cooldown when ResetCooldownOnKill is enabled,
+    // and grants a free combat Shroud charge when killing a Shadow Marked / one-shot backstab target.
     // Returns true if a non-zero cooldown was cleared.
-    bool OnPlayerKill(std::uint32_t victimFormId = 0u) noexcept;
+    bool OnPlayerKill(std::uint32_t victimFormId = 0u, bool targetWasMarked = false) noexcept;
     // Grants combat melee Shadow Points (backstab / Shadow Mark) and trims cooldown on marked backstab.
     float OnCombatMeleeHit(bool isBehind, bool isMarked) noexcept;
     // Grants Shadow Points on combat dodge (enforces internal cooldown).
@@ -187,6 +188,7 @@ namespace SITD::Domain
     [[nodiscard]] float       GetMaxThreatProgress() const noexcept { return maxThreatProgress_; }
     [[nodiscard]] float       GetShadowPoints() const noexcept { return shadowPoints_.GetCurrent(); }
     [[nodiscard]] float       GetMaxShadowPoints() const noexcept { return shadowPoints_.GetMax(); }
+    [[nodiscard]] bool        HasFreeShroud() const noexcept { return shadowPoints_.HasFreeShroud(); }
     [[nodiscard]] bool        IsInCombat() const noexcept { return lastKnownInCombat_; }
     [[nodiscard]] bool        IsAmbushWindowOpen() const noexcept { return ambushAvailable_ && (active_ || ambushWindowRemaining_ > 0.0f); }
     [[nodiscard]] float       GetAmbushWindowRemaining() const noexcept { return ambushWindowRemaining_; }
@@ -246,6 +248,7 @@ namespace SITD::Domain
     float         ambushWindowRemaining_{0.0f};
     std::uint32_t lastAmbushTargetFormId_{0u};
     float         lastAmbushKillWindowRemaining_{0.0f};
+    bool          lastAmbushAppliedMark_{false};
     BreakReason   lastBreakReason_{BreakReason::None};
 
     ShadowPointsTracker                                shadowPoints_{};

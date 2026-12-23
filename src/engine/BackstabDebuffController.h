@@ -44,6 +44,7 @@ namespace SITD::Engine
     void Reset() noexcept;
 
     [[nodiscard]] bool IsMarked(std::uint32_t actorFormId) const noexcept { return tracker_.IsMarked(actorFormId); }
+    [[nodiscard]] bool ConsumeMarkedForKill(std::uint32_t actorFormId) noexcept;
 
   private:
     struct PendingStagger
@@ -59,10 +60,17 @@ namespace SITD::Engine
       float           timeoutRemaining{0.40f};
     };
 
+    struct RecentlyDeadMark
+    {
+      RE::FormID actorFormId{0u};
+      float      graceRemaining{0.0f};
+    };
+
     void SyncAtomicMarks() const noexcept;
     static void TryExecuteStagger(const PendingStagger& req);
 
-    std::vector<PendingStagger> pendingStaggers_{};
-    Domain::TurnSlowMarkTracker tracker_{};
+    std::vector<PendingStagger>   pendingStaggers_{};
+    std::vector<RecentlyDeadMark> recentlyDeadMarks_{};
+    Domain::TurnSlowMarkTracker   tracker_{};
   };
 }  // namespace SITD::Engine

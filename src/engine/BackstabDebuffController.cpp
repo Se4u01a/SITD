@@ -272,6 +272,14 @@ namespace SITD::Engine
   {
     const float safeDt = (std::isfinite(dt) && dt > 0.0f) ? dt : 0.0f;
 
+    // 0. Tick race-proof grace cache for marks whose owners died before DeathSink ran.
+    if (!recentlyDeadMarks_.empty()) {
+      for (auto& deadMark : recentlyDeadMarks_) {
+        deadMark.graceRemaining -= safeDt;
+      }
+      std::erase_if(recentlyDeadMarks_, [](const RecentlyDeadMark& m) { return m.graceRemaining <= 0.0f; });
+    }
+
     // 1. Advance turn-slow mark durations and prune dead/unloaded/cross-cell actors.
     if (!tracker_.GetActiveMarks().empty()) {
       tracker_.Tick(safeDt);
@@ -283,6 +291,19 @@ namespace SITD::Engine
       for (const auto& mark : tracker_.GetActiveMarks()) {
         auto* actor = RE::TESForm::LookupByID<RE::Actor>(mark.actorFormId);
         if (!actor || actor->IsDead() || actor->IsDisabled() || !actor->Is3DLoaded()) {
+          if (actor && actor->IsDead()) {
+            bool updated = false;
+            for (auto& deadMark : recentlyDeadMarks_) {
+              if (deadMark.actorFormId == mark.actorFormId) {
+                deadMark.graceRemaining = 1.0f;
+                updated                 = true;
+                break;
+              }
+            }
+            if (!updated) {
+              recentlyDeadMarks_.push_back(RecentlyDeadMark{.actorFormId = mark.actorFormId, .graceRemaining = 1.0f});
+            }
+          }
           toRemove.push_back(mark.actorFormId);
           continue;
         }
@@ -383,9 +404,31 @@ namespace SITD::Engine
     }
   }
 
+  bool BackstabDebuffController::ConsumeMarkedForKill(std::uint32_t actorFormId) noexcept
+  {
+    if (actorFormId == 0u) {
+      return false;
+    }
+
+    bool found = false;
+    if (tracker_.IsMarked(actorFormId)) {
+      tracker_.Remove(actorFormId);
+      SyncAtomicMarks();
+      found = true;
+    }
+
+    const auto prevCount = recentlyDeadMarks_.size();
+    std::erase_if(recentlyDeadMarks_, [actorFormId](const RecentlyDeadMark& m) { return m.actorFormId == actorFormId; });
+    if (recentlyDeadMarks_.size() != prevCount) {
+      found = true;
+    }
+    return found;
+  }
+
   void BackstabDebuffController::Reset() noexcept
   {
     pendingStaggers_.clear();
+    recentlyDeadMarks_.clear();
     tracker_.Clear();
     SyncAtomicMarks();
   }

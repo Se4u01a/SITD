@@ -65,7 +65,8 @@ namespace SITD::Engine
     [[nodiscard]] bool IsHitstopActive() const noexcept { return hitstopActive_; }
     [[nodiscard]] bool IsBehindDashTarget(const RE::Actor* target) const noexcept
     {
-      return target && target->GetFormID() == targetFormId_ && (pairedActive_ || lastDashWasBehind_);
+      return target && target->GetFormID() == targetFormId_ &&
+             (pairedActive_ || lastDashWasPaired_ || lastDashWasBehind_);
     }
     [[nodiscard]] bool IsSuppressingMidDashHit() const noexcept
     {
@@ -120,6 +121,7 @@ namespace SITD::Engine
     bool          suppressMidDashHit_{false};
     bool          pendingArrivalStrike_{false};
     bool          lastDashWasBehind_{false};
+    bool          lastDashWasPaired_{false};
     std::uint32_t targetFormId_{0};
     RE::NiPoint3  startPos_{};
     RE::NiPoint3  prevPos_{};

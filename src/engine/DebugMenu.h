@@ -15,6 +15,7 @@ namespace SITD::Engine
     float         maxThreatProgress{0.0f};
     float         shadowPoints{100.0f};
     float         maxShadowPoints{100.0f};
+    bool          freeShroudReady{false};
     std::uint32_t trackedEnemyCount{0};
   };
 

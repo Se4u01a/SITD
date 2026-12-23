@@ -352,10 +352,12 @@ namespace SITD::Engine
     const bool hasFlash =
       frame.shadowPoints.gainFlash > 0.01f || frame.shadowPoints.spendFlash > 0.01f ||
       frame.shadowPoints.insufficientFlash > 0.01f;
-    const bool isRegen = frame.shadowPoints.isRegenerating;
-    const bool hasCd   = frame.remainingCooldown > 0.01f;
+    const bool isRegen  = frame.shadowPoints.isRegenerating;
+    const bool hasCd    = frame.remainingCooldown > 0.01f;
+    const bool hasFree  = frame.shadowPoints.freeShroudReady;
     const bool wantWidget =
-      spEnabled && (!config.shadowWidgetAutoHide || frame.isActive || frame.shadowPoints.isInCombat || isRegen || hasCd || hasFlash);
+      spEnabled &&
+      (!config.shadowWidgetAutoHide || frame.isActive || frame.shadowPoints.isInCombat || isRegen || hasCd || hasFlash || hasFree);
     if (wantWidget) {
       shadowWidgetAlpha_ = std::min(1.0f, shadowWidgetAlpha_ + safeDt / 0.18f);
     } else {
@@ -1073,14 +1075,16 @@ namespace SITD::Engine
       const float spendF  = std::clamp(sp.spendFlash, 0.0f, 1.0f);
       const float insF    = std::clamp(sp.insufficientFlash, 0.0f, 1.0f);
       const float drainPulse = sp.isDraining ? (0.5f + 0.5f * std::sin(snap.timeSeconds * 7.5f)) : 0.0f;
+      const bool  freeReady  = !snap.isActive && sp.freeShroudReady;
+      const float freePulse  = freeReady ? (0.5f + 0.5f * std::sin(snap.timeSeconds * 5.2f)) : 0.0f;
 
       // Obsidian-silver filigree rail connecting the 5 shards.
       const SMF::ImU32 railShadow = SMF::PackRGBA(0.01f, 0.01f, 0.03f, 0.62f * alpha);
       const SMF::ImU32 railCol    = SMF::PackRGBA(
-        0.58f + 0.36f * insF + 0.22f * gainF,
-        0.62f * (1.0f - insF) + 0.14f * insF + 0.10f * gainF,
-        0.82f * (1.0f - insF) + 0.18f * insF + 0.14f * gainF,
-        0.55f * alpha);
+        std::clamp(0.58f + 0.36f * insF + 0.22f * gainF + 0.26f * freePulse, 0.0f, 1.0f),
+        std::clamp(0.62f * (1.0f - insF) + 0.14f * insF + 0.10f * gainF + 0.26f * freePulse, 0.0f, 1.0f),
+        std::clamp(0.82f * (1.0f - insF) + 0.18f * insF + 0.14f * gainF + 0.18f * freePulse, 0.0f, 1.0f),
+        std::clamp((0.55f + 0.30f * freePulse) * alpha, 0.0f, 1.0f));
 
       std::array<SMF::ImVec2, 7> railPts{
         SMF::ImVec2{wCenterX - 88.0f * wScale, wCenterY + 3.0f * wScale},
@@ -1161,11 +1165,28 @@ namespace SITD::Engine
                             : SMF::PackRGBA(0.76f, 0.42f, 1.00f, 0.38f * gainF * alpha);
           api.addPolyline(fg, outline.data(), 5, bloomCol, SMF::kDrawFlagsNone, 4.4f * wScale);
         }
+        if (freeReady && i == 2) {
+          const SMF::ImU32 haloCol = SMF::PackRGBA(0.82f, 0.90f, 1.00f, (0.34f + 0.32f * freePulse) * alpha);
+          api.addPolyline(fg, outline.data(), 5, haloCol, SMF::kDrawFlagsNone, (5.2f + 2.2f * freePulse) * wScale);
+        }
         api.addPolyline(fg, outline.data(), 5, SMF::PackRGBA(rimR, rimG, rimB, rimA), SMF::kDrawFlagsNone, (1.35f + 0.35f * rimFull) * wScale);
       }
 
-      // Sleek combat cooldown micro-bar tucked underneath the shard rail.
-      if (!snap.isActive && snap.remainingCooldown > 0.01f && snap.maxCooldown > 1e-3f) {
+      // Free Shroud badge or sleek combat cooldown micro-bar tucked underneath the shard rail.
+      if (freeReady) {
+        const float badgeW = 96.0f * wScale;
+        const float badgeH = 17.0f * wScale;
+        const float badgeX = wCenterX - badgeW * 0.5f;
+        const float badgeY = wCenterY + 23.0f * wScale;
+        const SMF::ImU32 badgeBg = SMF::PackRGBA(0.06f, 0.06f, 0.13f, 0.82f * alpha);
+        const SMF::ImU32 badgeRim = SMF::PackRGBA(0.82f, 0.90f, 1.00f, (0.62f + 0.34f * freePulse) * alpha);
+        api.addRectFilled(fg, {badgeX, badgeY}, {badgeX + badgeW, badgeY + badgeH}, badgeBg, 4.0f * wScale, SMF::kDrawFlagsNone);
+        api.addRect(fg, {badgeX, badgeY}, {badgeX + badgeW, badgeY + badgeH}, badgeRim, 4.0f * wScale, SMF::kDrawFlagsNone, 1.2f * wScale);
+        const char*       freeLabel = "FREE SHROUD";
+        const SMF::ImVec2 textPos{wCenterX - 40.0f * wScale, badgeY + 1.5f * wScale};
+        api.addText(fg, {textPos.x + 1.0f, textPos.y + 1.0f}, SMF::PackRGBA(0.0f, 0.0f, 0.0f, 0.85f * alpha), freeLabel, nullptr);
+        api.addText(fg, textPos, SMF::PackRGBA(0.92f, 0.96f, 1.00f, (0.85f + 0.15f * freePulse) * alpha), freeLabel, nullptr);
+      } else if (!snap.isActive && snap.remainingCooldown > 0.01f && snap.maxCooldown > 1e-3f) {
         const float cdFrac = std::clamp(snap.remainingCooldown / snap.maxCooldown, 0.0f, 1.0f);
         const float cdW    = 124.0f * wScale;
         const float cdH    = 3.5f * wScale;

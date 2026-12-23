@@ -32,6 +32,7 @@ namespace SITD::Domain
     [[nodiscard]] bool CanAfford(float cost, const OpenStealthConfig& config) const noexcept;
     bool               TrySpend(float cost, const OpenStealthConfig& config) noexcept;
     float              Grant(float amount) noexcept;
+    void               GrantFreeShroud(const OpenStealthConfig& config) noexcept;
     void               TriggerInsufficientFlash() noexcept;
 
     MeleeShadowGainResult OnCombatMeleeHit(
@@ -43,6 +44,8 @@ namespace SITD::Domain
 
     [[nodiscard]] float             GetCurrent() const noexcept { return current_; }
     [[nodiscard]] float             GetMax() const noexcept { return max_; }
+    [[nodiscard]] bool              HasFreeShroud() const noexcept { return freeShroudReady_; }
+    [[nodiscard]] float             GetFreeShroudRemaining() const noexcept { return freeShroudRemaining_; }
     [[nodiscard]] ShadowPointsState BuildState(
       bool                     isInCombat,
       bool                     shroudActive,
@@ -61,5 +64,7 @@ namespace SITD::Domain
     float gainFlash_{0.0f};
     float spendFlash_{0.0f};
     float insufficientFlash_{0.0f};
+    bool  freeShroudReady_{false};
+    float freeShroudRemaining_{0.0f};
   };
 }  // namespace SITD::Domain

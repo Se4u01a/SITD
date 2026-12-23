@@ -28,12 +28,24 @@ namespace SITD::Domain
     gainFlash_             = 0.0f;
     spendFlash_            = 0.0f;
     insufficientFlash_     = 0.0f;
+    freeShroudReady_       = false;
+    freeShroudRemaining_   = 0.0f;
   }
 
   void ShadowPointsTracker::OnConfigChanged(const OpenStealthConfig& config) noexcept
   {
     max_     = SanitizeMax(config.maxShadowPoints);
     current_ = std::clamp(current_, 0.0f, max_);
+    if (!config.enableShadowPoints || !config.freeShroudOnMarkedKill) {
+      freeShroudReady_     = false;
+      freeShroudRemaining_ = 0.0f;
+    } else if (freeShroudReady_ && config.freeShroudWindowSec > 0.0f) {
+      if (freeShroudRemaining_ <= 0.0f) {
+        freeShroudRemaining_ = config.freeShroudWindowSec;
+      } else {
+        freeShroudRemaining_ = std::min(freeShroudRemaining_, config.freeShroudWindowSec);
+      }
+    }
   }
 
   bool ShadowPointsTracker::Tick(
@@ -52,7 +64,16 @@ namespace SITD::Domain
 
     if (!config.enableShadowPoints) {
       drainGraceRemaining_ = 0.0f;
+      freeShroudReady_     = false;
+      freeShroudRemaining_ = 0.0f;
       return false;
+    }
+
+    if (freeShroudReady_ && config.freeShroudWindowSec > 0.0f) {
+      freeShroudRemaining_ = std::max(0.0f, freeShroudRemaining_ - safeDt);
+      if (freeShroudRemaining_ <= 0.0f) {
+        freeShroudReady_ = false;
+      }
     }
 
     if (!shroudActive) {
@@ -93,6 +114,9 @@ namespace SITD::Domain
     if (!config.enableShadowPoints || !isInCombat) {
       return true;
     }
+    if (freeShroudReady_) {
+      return true;
+    }
     const float required = std::max(SanitizePositive(config.shroudMinPointsInCombat),
                                     SanitizePositive(config.shroudEnterCostInCombat));
     return current_ + 1e-4f >= required;
@@ -102,6 +126,12 @@ namespace SITD::Domain
   {
     drainGraceRemaining_ = SanitizePositive(config.shroudDrainGraceSec);
     if (!config.enableShadowPoints || !isInCombat) {
+      return;
+    }
+    if (freeShroudReady_) {
+      freeShroudReady_     = false;
+      freeShroudRemaining_ = 0.0f;
+      gainFlash_           = 0.65f;
       return;
     }
     const float enterCost = SanitizePositive(config.shroudEnterCostInCombat);
@@ -151,6 +181,16 @@ namespace SITD::Domain
       gainFlash_ = 1.0f;
     }
     return gained;
+  }
+
+  void ShadowPointsTracker::GrantFreeShroud(const OpenStealthConfig& config) noexcept
+  {
+    if (!config.enableShadowPoints || !config.freeShroudOnMarkedKill) {
+      return;
+    }
+    freeShroudReady_     = true;
+    freeShroudRemaining_ = SanitizePositive(config.freeShroudWindowSec);
+    gainFlash_           = 1.0f;
   }
 
   void ShadowPointsTracker::TriggerInsufficientFlash() noexcept
@@ -219,8 +259,10 @@ namespace SITD::Domain
       .enabled           = config.enableShadowPoints,
       .isInCombat        = isInCombat,
       .isDraining        = isDraining,
-      .isRegenerating    = isRegenerating,
-      .currentPoints     = current_,
+      .isRegenerating      = isRegenerating,
+      .freeShroudReady     = freeShroudReady_,
+      .freeShroudRemaining = freeShroudRemaining_,
+      .currentPoints       = current_,
       .maxPoints         = max_,
       .gainFlash         = gainFlash_,
       .spendFlash        = spendFlash_,

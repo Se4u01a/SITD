@@ -70,6 +70,7 @@ namespace
     std::atomic<float>         maxThreatProgress{0.0f};
     std::atomic<float>         shadowPoints{100.0f};
     std::atomic<float>         maxShadowPoints{100.0f};
+    std::atomic<bool>          freeShroudReady{false};
     std::atomic<bool>          ambushWindowOpen{false};
     std::atomic<std::uint32_t> trackedEnemyCount{0};
 
@@ -142,6 +143,7 @@ namespace
     g_runtime->maxThreatProgress.store(g_runtime->controller.GetMaxThreatProgress(), std::memory_order_release);
     g_runtime->shadowPoints.store(g_runtime->controller.GetShadowPoints(), std::memory_order_release);
     g_runtime->maxShadowPoints.store(g_runtime->controller.GetMaxShadowPoints(), std::memory_order_release);
+    g_runtime->freeShroudReady.store(g_runtime->controller.HasFreeShroud(), std::memory_order_release);
     g_runtime->ambushWindowOpen.store(g_runtime->controller.IsAmbushWindowOpen(), std::memory_order_release);
     g_runtime->trackedEnemyCount.store(
       static_cast<std::uint32_t>(g_runtime->controller.GetRenderFrame().enemies.size()),
@@ -655,7 +657,9 @@ namespace
               .onAmbushImpact = [](RE::PlayerCharacter* impactPlayer, RE::Actor* impactTarget, bool isBackstab) {
                 if (!g_runtime) return;
                 if (impactTarget) {
-                  g_runtime->controller.OnAmbushHit(impactTarget->GetFormID());
+                  const bool appliedMark =
+                    g_runtime->config.enableTurnSlowMark && (!g_runtime->config.markOnlyFromBehind || isBackstab);
+                  g_runtime->controller.OnAmbushHit(impactTarget->GetFormID(), appliedMark);
                 }
                 g_runtime->dash.OnAmbushImpact(
                   impactPlayer, impactTarget, g_runtime->config, &g_runtime->audio, &g_runtime->debuffs, isBackstab);
@@ -728,6 +732,7 @@ namespace
               .maxThreatProgress = g_runtime->maxThreatProgress.load(std::memory_order_acquire),
               .shadowPoints      = g_runtime->shadowPoints.load(std::memory_order_acquire),
               .maxShadowPoints   = g_runtime->maxShadowPoints.load(std::memory_order_acquire),
+              .freeShroudReady   = g_runtime->freeShroudReady.load(std::memory_order_acquire),
               .trackedEnemyCount = g_runtime->trackedEnemyCount.load(std::memory_order_acquire),
             };
           });
@@ -906,9 +911,14 @@ SKSEPluginLoad(const SKSE::LoadInterface* skse)
       },
       .onPlayerKill = [](std::uint32_t victimFormId) {
         if (!g_runtime) return;
-        const bool clearedCd = g_runtime->controller.OnPlayerKill(victimFormId);
+        const bool wasMarked  = g_runtime->debuffs.ConsumeMarkedForKill(victimFormId);
+        const bool hadFree    = g_runtime->controller.HasFreeShroud();
+        const bool clearedCd  = g_runtime->controller.OnPlayerKill(victimFormId, wasMarked);
+        const bool gainedFree = !hadFree && g_runtime->controller.HasFreeShroud();
         SyncMirrors();
-        if (clearedCd) {
+        if (gainedFree) {
+          logger::info("Free Shroud of Shadow charge granted on Shadow Mark kill (0x{:08X})", victimFormId);
+        } else if (clearedCd) {
           logger::info("Shroud of Shadow cooldown reset on kill");
         }
       },

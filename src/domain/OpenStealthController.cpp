@@ -183,6 +183,7 @@ namespace SITD::Domain
     ambushWindowRemaining_         = 0.0f;
     lastAmbushTargetFormId_        = 0u;
     lastAmbushKillWindowRemaining_ = 0.0f;
+    lastAmbushAppliedMark_         = false;
     lastBreakReason_               = BreakReason::LifecycleReset;
     shadowPoints_.Reset(config_);
     tracks_.clear();
@@ -218,6 +219,7 @@ namespace SITD::Domain
       lastAmbushKillWindowRemaining_ = std::max(0.0f, lastAmbushKillWindowRemaining_ - dt);
       if (lastAmbushKillWindowRemaining_ <= 0.0f) {
         lastAmbushTargetFormId_ = 0u;
+        lastAmbushAppliedMark_  = false;
       }
     }
 
@@ -625,26 +627,34 @@ namespace SITD::Domain
     }
   }
 
-  void OpenStealthController::OnAmbushHit(std::uint32_t targetFormId) noexcept
+  void OpenStealthController::OnAmbushHit(std::uint32_t targetFormId, bool appliedShadowMark) noexcept
   {
     lastAmbushTargetFormId_        = targetFormId;
     lastAmbushKillWindowRemaining_ = 1.5f;
+    lastAmbushAppliedMark_         = appliedShadowMark;
   }
 
-  bool OpenStealthController::OnPlayerKill(std::uint32_t victimFormId) noexcept
+  bool OpenStealthController::OnPlayerKill(std::uint32_t victimFormId, bool targetWasMarked) noexcept
   {
     const bool isAmbushKill =
       (lastAmbushKillWindowRemaining_ > 0.0f) &&
       (victimFormId == 0u || lastAmbushTargetFormId_ == 0u || victimFormId == lastAmbushTargetFormId_);
+    const bool markedKill = targetWasMarked || (isAmbushKill && lastAmbushAppliedMark_);
     if (isAmbushKill) {
       lastAmbushTargetFormId_        = 0u;
       lastAmbushKillWindowRemaining_ = 0.0f;
+      lastAmbushAppliedMark_         = false;
     }
 
     (void)shadowPoints_.OnPlayerKill(isAmbushKill, config_);
 
     bool hadCooldown = false;
-    if (config_.resetCooldownOnKill) {
+    if (markedKill && config_.freeShroudOnMarkedKill && config_.enableShadowPoints) {
+      shadowPoints_.GrantFreeShroud(config_);
+      hadCooldown                    = (remainingCooldown_ > 0.0f);
+      remainingCooldown_             = 0.0f;
+      renderFrame_.remainingCooldown = 0.0f;
+    } else if (config_.resetCooldownOnKill) {
       hadCooldown                    = (remainingCooldown_ > 0.0f);
       remainingCooldown_             = 0.0f;
       renderFrame_.remainingCooldown = 0.0f;

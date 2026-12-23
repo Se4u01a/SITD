@@ -178,15 +178,27 @@ namespace SITD::Engine
         return false;
       }
 
-      if (!allowThroughCover) {
-        const RE::NiPoint3 playerChest{playerPos.x, playerPos.y, playerPos.z + 70.0f};
-        if (!HavokRayQueries::HasClearSegment(world, playerChest, candChest, player, target)) {
-          return false;
-        }
-      }
-
       float groundZ = targetPos.z;
       if (!SampleGroundForDash(world, candidate.x, candidate.y, targetPos.z, groundZ)) {
+        return false;
+      }
+
+      const RE::NiPoint3 playerChest{playerPos.x, playerPos.y, playerPos.z + 70.0f};
+      const RE::NiPoint3 candChestLive{candidate.x, candidate.y, groundZ + 90.0f};
+      bool pathClear = HavokRayQueries::HasClearSegment(world, playerChest, candChestLive, player, target);
+      if (!pathClear && allowThroughCover) {
+        // Low cover vault only (< ~85u): BOTH playerHead->targetHead AND playerHead->candHead must be clear.
+        // Full-height walls, closed doors, pillars, and floors strictly block both rays.
+        const float        pHeadZ = playerPos.z + std::clamp(player->GetHeight(), 50.0f, 220.0f) * 0.88f;
+        const float        tHeadZ = targetPos.z + std::clamp(target->GetHeight(), 50.0f, 220.0f) * 0.92f;
+        const RE::NiPoint3 playerHead{playerPos.x, playerPos.y, pHeadZ};
+        const RE::NiPoint3 targetHead{targetPos.x, targetPos.y, tHeadZ};
+        const RE::NiPoint3 candHead{candidate.x, candidate.y, groundZ + 115.0f};
+        pathClear =
+          HavokRayQueries::HasClearSegment(world, playerHead, targetHead, player, target) &&
+          HavokRayQueries::HasClearSegment(world, playerHead, candHead, player, target);
+      }
+      if (!pathClear) {
         return false;
       }
 
@@ -579,6 +591,7 @@ namespace SITD::Engine
     suppressMidDashHit_   = false;
     pendingArrivalStrike_ = false;
     lastDashWasBehind_    = false;
+    lastDashWasPaired_    = false;
     targetFormId_         = 0u;
     startPos_             = {};
     prevPos_              = {};
@@ -768,6 +781,7 @@ namespace SITD::Engine
 
     pairedActive_       = true;
     pairedDamageDealt_  = false;
+    lastDashWasPaired_  = true;
     ownsPlayerKillMove_ = true;
     pairedBeforeHP_     = target->AsActorValueOwner() ? target->AsActorValueOwner()->GetActorValue(RE::ActorValue::kHealth) : 0.0f;
     pairedBeforeStbPts_ = StealthForms::ReadStbStealthPoints();
@@ -942,6 +956,10 @@ namespace SITD::Engine
 
     RE::bhkWorld* world             = playerCell->GetbhkWorld();
     const bool    allowThroughCover = config.shadowBlink && config.shadowBlinkAllowPartialCover;
+    if (!world || !HavokRayQueries::HasCrosshairTargetLOS(world, player, target, allowThroughCover)) {
+      logger::debug("ShadowDash skipped: no line of sight to '{}' (0x{:08X})", target->GetName(), target->GetFormID());
+      return false;
+    }
 
     RE::NiPoint3 dest{};
     bool         usedPrimary = false;
@@ -979,6 +997,7 @@ namespace SITD::Engine
 
     targetFormId_       = cmd.dashTargetFormId;
     lastDashWasBehind_  = usedPrimary && config.shadowDashBehindTarget;
+    lastDashWasPaired_  = false;
     startPos_           = playerPos;
     prevPos_            = playerPos;
     offsetFromTarget_   = RE::NiPoint3{dest.x - targetPos.x, dest.y - targetPos.y, dest.z - targetPos.z};
@@ -1251,14 +1270,33 @@ namespace SITD::Engine
         const bool    allowThroughCover = config.shadowBlink && config.shadowBlinkAllowPartialCover;
         RE::NiPoint3  dest              = RE::NiPoint3{liveFallback.x, liveFallback.y, liveFallback.z};
         bool          usedLiveBehind    = false;
+        bool          liveFound         = false;
         if (config.shadowDashBehindTarget) {
           if (ProbeSafeDestination(world, livePlayerPos, liveTargetPos, liveBehind, player, target, allowThroughCover, dest)) {
             usedLiveBehind = true;
+            liveFound      = true;
           } else {
-            (void)ProbeSafeDestination(world, livePlayerPos, liveTargetPos, liveFallback, player, target, allowThroughCover, dest);
+            liveFound = ProbeSafeDestination(world, livePlayerPos, liveTargetPos, liveFallback, player, target, allowThroughCover, dest);
           }
         } else {
-          (void)ProbeSafeDestination(world, livePlayerPos, liveTargetPos, liveFallback, player, target, allowThroughCover, dest);
+          liveFound = ProbeSafeDestination(world, livePlayerPos, liveTargetPos, liveFallback, player, target, allowThroughCover, dest);
+        }
+        if (!liveFound) {
+          const float        rightX = std::cos(targetYaw);
+          const float        rightY = -std::sin(targetYaw);
+          const float        stopOff = config.shadowDashStopOffset;
+          const Domain::Vec3 liveLeftFlank{liveTargetPos.x - rightX * stopOff, liveTargetPos.y - rightY * stopOff, liveTargetPos.z};
+          const Domain::Vec3 liveRightFlank{liveTargetPos.x + rightX * stopOff, liveTargetPos.y + rightY * stopOff, liveTargetPos.z};
+          liveFound = ProbeSafeDestination(world, livePlayerPos, liveTargetPos, liveLeftFlank, player, target, allowThroughCover, dest) ||
+                      ProbeSafeDestination(world, livePlayerPos, liveTargetPos, liveRightFlank, player, target, allowThroughCover, dest);
+        }
+        if (!liveFound) {
+          logger::debug(
+            "ShadowBlink aborted at arrival: destination blocked around '{}' (0x{:08X})",
+            target->GetName(),
+            target->GetFormID());
+          Reset(player, audio);
+          return;
         }
         lastDashWasBehind_ = usedLiveBehind;
 

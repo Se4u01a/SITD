@@ -2061,6 +2061,165 @@ ShadowBlinkCost=800.0
     EXPECT(NearlyEqual(zCtrl.GetShadowPoints(), 100.0f));
     EXPECT(!zCtrl.GetRenderFrame().shadowPoints.isRegenerating);
   }
+
+  void TestFreeShroudOnMarkedKillAndChainOneShots()
+  {
+    using namespace SITD::Domain;
+
+    // 1. INI parsing & sanitization for FreeShroudOnMarkedKill / FreeShroudWindowSec.
+    const auto parsed = ParseIniConfig(R"(
+[ShadowPoints]
+FreeShroudOnMarkedKill=0
+FreeShroudWindowSec=20.0
+)");
+    EXPECT(!parsed.freeShroudOnMarkedKill);
+    EXPECT(NearlyEqual(parsed.freeShroudWindowSec, 20.0f));
+
+    const auto clamped = ParseIniConfig(R"(
+[ShadowPoints]
+FreeShroudWindowSec=999.0
+)");
+    EXPECT(clamped.freeShroudOnMarkedKill);
+    EXPECT(NearlyEqual(clamped.freeShroudWindowSec, 60.0f));
+
+    const auto clampedNeg = ParseIniConfig(R"(
+[ShadowPoints]
+FreeShroudWindowSec=-5.0
+)");
+    EXPECT(NearlyEqual(clampedNeg.freeShroudWindowSec, 0.0f));
+
+    // 2. Chain one-shot Shadow Blink simulation at default balance (regen off to isolate exact shard math):
+    //    100 -> OOC Shroud (0) -> Blink (-60 = 40) -> One-shot kill (+40 = 80, FREE)
+    //    -> Combat Shroud (0 = 80, 20s) -> Blink (-60 = 20) -> One-shot kill (+40 = 60, FREE)
+    //    -> Combat Shroud (0 = 60, 20s) -> Blink (-60 = 0)  -> One-shot kill (+40 = 40, FREE)
+    //    -> Combat Shroud (0 = 40, 20s).
+    OpenStealthConfig cfg{};
+    cfg.shadowRegenOutOfCombat = 0.0f;
+    cfg.shadowRegenInCombat    = 0.0f;
+    cfg.hotkeyCanCancelShroud  = false;
+    OpenStealthController ctrl(cfg);
+    std::vector<Command>  cmds;
+
+    auto doBlink = [&](std::uint32_t targetId) {
+      FrameInput in{};
+      in.deltaSeconds         = 0.55f;
+      in.isPlayerInCombat     = true;
+      in.isHotkeyHeldForDash  = true;
+      in.hasValidAmbushWeapon = true;
+      in.hasCrosshairTarget   = true;
+      in.crosshairTarget =
+        CrosshairTargetSample{targetId, {0.0f, 500.0f, 0.0f}, {0.0f, 500.0f, 80.0f}, 0.0f, 10.0f, true, true, true};
+      ctrl.Tick(in, cmds);
+    };
+
+    EXPECT(ctrl.ToggleHotkey(cmds, false) == StartResult::Accepted);
+    EXPECT(NearlyEqual(ctrl.GetShadowPoints(), 100.0f));
+
+    doBlink(101u);
+    EXPECT(!ctrl.IsActive());
+    EXPECT(NearlyEqual(ctrl.GetShadowPoints(), 40.0f));
+    EXPECT(ctrl.GetRemainingCooldown() > 0.0f);
+    ctrl.OnAmbushHit(101u, true);
+    EXPECT(ctrl.OnPlayerKill(101u, false));
+    EXPECT(NearlyEqual(ctrl.GetShadowPoints(), 80.0f));
+    EXPECT(NearlyEqual(ctrl.GetRemainingCooldown(), 0.0f));
+    EXPECT(ctrl.HasFreeShroud());
+    EXPECT(ctrl.GetRenderFrame().shadowPoints.freeShroudReady);
+
+    EXPECT(ctrl.ToggleHotkey(cmds, true) == StartResult::Accepted);
+    EXPECT(NearlyEqual(ctrl.GetShadowPoints(), 80.0f));  // free!
+    EXPECT(!ctrl.HasFreeShroud());
+    EXPECT(NearlyEqual(ctrl.GetRemainingDuration(), 20.0f));
+
+    doBlink(102u);
+    EXPECT(NearlyEqual(ctrl.GetShadowPoints(), 20.0f));
+    ctrl.OnAmbushHit(102u, true);
+    (void)ctrl.OnPlayerKill(102u, false);
+    EXPECT(NearlyEqual(ctrl.GetShadowPoints(), 60.0f));
+    EXPECT(ctrl.HasFreeShroud());
+
+    EXPECT(ctrl.ToggleHotkey(cmds, true) == StartResult::Accepted);
+    EXPECT(NearlyEqual(ctrl.GetShadowPoints(), 60.0f));  // free!
+    EXPECT(!ctrl.HasFreeShroud());
+
+    doBlink(103u);
+    EXPECT(NearlyEqual(ctrl.GetShadowPoints(), 0.0f));
+    ctrl.OnAmbushHit(103u, true);
+    (void)ctrl.OnPlayerKill(103u, false);
+    EXPECT(NearlyEqual(ctrl.GetShadowPoints(), 40.0f));
+    EXPECT(ctrl.HasFreeShroud());
+
+    EXPECT(ctrl.ToggleHotkey(cmds, true) == StartResult::Accepted);
+    EXPECT(NearlyEqual(ctrl.GetShadowPoints(), 40.0f));  // free!
+    EXPECT(!ctrl.HasFreeShroud());
+    ctrl.Stop(BreakReason::ManualToggle, cmds);
+
+    // 3. Free Shroud enters combat Shroud even at 0.0 Shadow Points and lasts full 20.0s.
+    OpenStealthConfig zCfg = cfg;
+    zCfg.shadowGainOnKill  = 0.0f;
+    zCfg.combatCooldown    = 0.0f;
+    OpenStealthController zCtrl(zCfg);
+    for (int i = 0; i < 5; ++i) {
+      EXPECT(zCtrl.ToggleHotkey(cmds, true) == StartResult::Accepted);
+      zCtrl.Stop(BreakReason::ManualToggle, cmds);
+    }
+    EXPECT(NearlyEqual(zCtrl.GetShadowPoints(), 0.0f));
+    EXPECT(zCtrl.ToggleHotkey(cmds, true) == StartResult::InsufficientShadowPoints);
+    // Living marked target killed (no OnAmbushHit) grants free Shroud!
+    (void)zCtrl.OnPlayerKill(201u, true);
+    EXPECT(zCtrl.HasFreeShroud());
+    EXPECT(zCtrl.ToggleHotkey(cmds, true) == StartResult::Accepted);
+    EXPECT(zCtrl.IsActive());
+    EXPECT(NearlyEqual(zCtrl.GetShadowPoints(), 0.0f));
+    EXPECT(NearlyEqual(zCtrl.GetRemainingDuration(), 20.0f));
+    EXPECT(!zCtrl.HasFreeShroud());
+    zCtrl.Stop(BreakReason::ManualToggle, cmds);
+
+    // 4. Unmarked kill (and non-marked ambush hit) does NOT grant free Shroud.
+    (void)zCtrl.OnPlayerKill(202u, false);
+    EXPECT(!zCtrl.HasFreeShroud());
+    zCtrl.OnAmbushHit(203u, false);
+    (void)zCtrl.OnPlayerKill(203u, false);
+    EXPECT(!zCtrl.HasFreeShroud());
+
+    // 5. OOC Shroud entry does NOT consume the free combat Shroud charge.
+    (void)zCtrl.OnPlayerKill(204u, true);
+    EXPECT(zCtrl.HasFreeShroud());
+    EXPECT(zCtrl.ToggleHotkey(cmds, false) == StartResult::Accepted);
+    EXPECT(zCtrl.HasFreeShroud());
+    zCtrl.Stop(BreakReason::ManualToggle, cmds);
+    EXPECT(zCtrl.HasFreeShroud());
+
+    // 6. Expiry after FreeShroudWindowSec = 12.0s.
+    FrameInput t{};
+    t.deltaSeconds = 1.0f;
+    for (int i = 0; i < 11; ++i) {
+      zCtrl.Tick(t, cmds);
+    }
+    EXPECT(zCtrl.HasFreeShroud());
+    zCtrl.Tick(t, cmds);
+    EXPECT(!zCtrl.HasFreeShroud());
+
+    // 7. FreeShroudWindowSec = 0.0 persists indefinitely until used or Reset.
+    OpenStealthConfig infCfg   = zCfg;
+    infCfg.freeShroudWindowSec = 0.0f;
+    zCtrl.SetConfig(infCfg);
+    (void)zCtrl.OnPlayerKill(205u, true);
+    EXPECT(zCtrl.HasFreeShroud());
+    for (int i = 0; i < 30; ++i) {
+      zCtrl.Tick(t, cmds);
+    }
+    EXPECT(zCtrl.HasFreeShroud());
+    zCtrl.Reset(cmds);
+    EXPECT(!zCtrl.HasFreeShroud());
+
+    // 8. Disabled cleanly when FreeShroudOnMarkedKill = 0.
+    OpenStealthConfig offCfg     = zCfg;
+    offCfg.freeShroudOnMarkedKill = false;
+    zCtrl.SetConfig(offCfg);
+    (void)zCtrl.OnPlayerKill(206u, true);
+    EXPECT(!zCtrl.HasFreeShroud());
+  }
 }  // namespace
 
 int main()
@@ -2087,6 +2246,7 @@ int main()
   TestShadowBlinkCostAndCloseActivationGrace();
   TestShadowPointsDisabled();
   TestSneakScaledBlinkAndCombatDurationBalance();
+  TestFreeShroudOnMarkedKillAndChainOneShots();
 
   std::cout << "ShadowsInTheDarkness.Tests: " << g_passed << " assertions passed, " << g_failed << " failed\n";
   return g_failed == 0 ? 0 : 1;

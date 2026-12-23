@@ -177,11 +177,12 @@ namespace SITD::Engine
       return result;
     }
 
-    auto*               parentCell = player->GetParentCell();
-    RE::bhkWorld*       world      = parentCell ? parentCell->GetbhkWorld() : nullptr;
-    auto*               worldCam   = RE::Main::WorldRootCamera();
-    const RE::NiPoint3  camPos     = worldCam ? worldCam->world.translate : RE::NiPoint3{};
-    const RE::NiPoint3* camPtr     = worldCam ? &camPos : nullptr;
+    auto*         parentCell = player->GetParentCell();
+    RE::bhkWorld* world      = parentCell ? parentCell->GetbhkWorld() : nullptr;
+    if (!world) {
+      return result;
+    }
+    auto* worldCam = RE::Main::WorldRootCamera();
 
     auto populateFromActor = [&](RE::Actor* candidate, bool knownLOS, bool hasPrecomputedLOS) -> bool {
       if (IsExcludedActor(candidate, player)) {
@@ -198,18 +199,22 @@ namespace SITD::Engine
       result.level         = static_cast<float>(candidate->GetLevel());
       result.hasLOS        = hasPrecomputedLOS
                                ? knownLOS
-                               : (world ? HavokRayQueries::HasCrosshairTargetLOS(world, player, candidate, camPtr, allowPartialCover) : true);
+                               : HavokRayQueries::HasCrosshairTargetLOS(world, player, candidate, allowPartialCover);
       result.isInCombat    = candidate->IsInCombat();
       result.isValidTarget = (result.actorFormId != 0u);
       return result.isValidTarget;
     };
 
-    // 1. Direct CrosshairPickData hit (covers standard melee / activate range).
+    // 1. Direct CrosshairPickData hit (covers standard melee / activate range), always verified by strict LOS.
     if (const auto* pickData = RE::CrosshairPickData::GetSingleton()) {
       if (const auto activeRef = pickData->GetActiveTarget().get()) {
         if (auto* actor = activeRef->As<RE::Actor>()) {
-          if (populateFromActor(actor, allowPartialCover, allowPartialCover)) {
-            return result;
+          if (!IsExcludedActor(actor, player) &&
+              player->GetPosition().GetDistance(actor->GetPosition()) <= maxDistance &&
+              HavokRayQueries::HasCrosshairTargetLOS(world, player, actor, allowPartialCover)) {
+            if (populateFromActor(actor, true, true)) {
+              return result;
+            }
           }
         }
       }
@@ -267,7 +272,7 @@ namespace SITD::Engine
       const float centerSq = std::min(torsoSq, headSq);
       if (centerSq < bestCenterSq) {
         // Check LOS inside selection so an occluded enemy behind a wall never hides a visible enemy near the reticle.
-        if (world && !HavokRayQueries::HasCrosshairTargetLOS(world, player, actor, camPtr, allowPartialCover)) {
+        if (!HavokRayQueries::HasCrosshairTargetLOS(world, player, actor, allowPartialCover)) {
           continue;
         }
         bestCenterSq = centerSq;

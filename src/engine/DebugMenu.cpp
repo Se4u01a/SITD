@@ -22,8 +22,9 @@ namespace SITD::Engine
       if (g_getStatus) {
         const auto st = g_getStatus();
         api.text(
-          "Status: %s | Shadow: %.0f/%.0f | Remaining: %.1fs | Cooldown: %.1fs | Threat: %.0f%% | Tracked NPCs: %u",
+          "Status: %s%s | Shadow: %.0f/%.0f | Remaining: %.1fs | Cooldown: %.1fs | Threat: %.0f%% | Tracked NPCs: %u",
           st.isActive ? "ACTIVE" : "Inactive",
+          st.freeShroudReady ? " [FREE SHROUD]" : "",
           st.shadowPoints,
           st.maxShadowPoints,
           st.remainingDuration,
@@ -106,7 +107,7 @@ namespace SITD::Engine
             changed |= api.sliderFloat("Vanish Opacity", &g_uiConfig.shadowDashDissolveAlpha, 0.02f, 1.0f, "%.2f", 0);
           }
 
-          changed |= api.checkbox("Allow Blink Through Small Cover", &g_uiConfig.shadowBlinkAllowPartialCover);
+          changed |= api.checkbox("Allow Blink Over Low Cover (Blocked By Walls)", &g_uiConfig.shadowBlinkAllowPartialCover);
           changed |= api.checkbox("Scale Blink Range With Sneak", &g_uiConfig.shadowBlinkScaleWithSneak);
           if (g_uiConfig.shadowBlinkScaleWithSneak) {
             changed |= api.sliderFloat("Blink Base Range (m)", &g_uiConfig.shadowBlinkBaseRangeMeters, 1.0f, 60.0f, "%.1fm", 0);
@@ -165,6 +166,10 @@ namespace SITD::Engine
           changed |= api.sliderFloat("Shadow Blink Cost", &g_uiConfig.shadowBlinkCost, 0.0f, 200.0f, "%.0f", 0);
           api.separator();
           changed |= api.sliderFloat("Gain On Kill", &g_uiConfig.shadowGainOnKill, 0.0f, 100.0f, "%.0f", 0);
+          changed |= api.checkbox("Free Shroud On Marked Kill", &g_uiConfig.freeShroudOnMarkedKill);
+          if (g_uiConfig.freeShroudOnMarkedKill) {
+            changed |= api.sliderFloat("Free Shroud Window (s, 0 = No Expiry)", &g_uiConfig.freeShroudWindowSec, 0.0f, 60.0f, "%.1f", 0);
+          }
           changed |= api.sliderFloat("Ambush Kill Bonus", &g_uiConfig.shadowGainAmbushKillBonus, 0.0f, 100.0f, "%.0f", 0);
           changed |= api.sliderFloat("Gain On Backstab Hit", &g_uiConfig.shadowGainOnBackstabHit, 0.0f, 50.0f, "%.0f", 0);
           changed |= api.sliderFloat("Gain On Marked Hit", &g_uiConfig.shadowGainOnMarkedHit, 0.0f, 50.0f, "%.0f", 0);

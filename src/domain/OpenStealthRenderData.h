@@ -48,6 +48,8 @@ namespace SITD::Domain
     bool  isInCombat{false};
     bool  isDraining{false};
     bool  isRegenerating{false};
+    bool  freeShroudReady{false};
+    float freeShroudRemaining{0.0f};
     float currentPoints{100.0f};
     float maxPoints{100.0f};
     float gainFlash{0.0f};

@@ -27,11 +27,10 @@ namespace SITD::Engine::HavokRayQueries
   bool HasActorLOS(RE::bhkWorld* world, RE::Actor* source, RE::Actor* target);
 
   bool HasCrosshairTargetLOS(
-    RE::bhkWorld*       world,
-    RE::Actor*          source,
-    RE::Actor*          target,
-    const RE::NiPoint3* cameraPos,
-    bool                allowPartialCover);
+    RE::bhkWorld* world,
+    RE::Actor*    source,
+    RE::Actor*    target,
+    bool          allowPartialCover);
 
   bool SampleGroundZ(
     RE::bhkWorld* world,

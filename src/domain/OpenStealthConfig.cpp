@@ -192,6 +192,7 @@ namespace SITD::Domain
     config.shroudDrainGraceSec         = ClampFinite(config.shroudDrainGraceSec, 0.0f, 5.0f, 0.50f);
     config.shadowBlinkCost             = ClampFinite(config.shadowBlinkCost, 0.0f, 500.0f, 60.0f);
     config.shadowGainOnKill            = ClampFinite(config.shadowGainOnKill, 0.0f, 100.0f, 40.0f);
+    config.freeShroudWindowSec         = ClampFinite(config.freeShroudWindowSec, 0.0f, 60.0f, 12.0f);
     config.shadowGainAmbushKillBonus   = ClampFinite(config.shadowGainAmbushKillBonus, 0.0f, 100.0f, 0.0f);
     config.shadowGainOnBackstabHit     = ClampFinite(config.shadowGainOnBackstabHit, 0.0f, 50.0f, 10.0f);
     config.shadowGainOnMarkedHit       = ClampFinite(config.shadowGainOnMarkedHit, 0.0f, 50.0f, 6.0f);
@@ -393,6 +394,8 @@ namespace SITD::Domain
         else if (key == "shrouddraingracesec") cfg.shroudDrainGraceSec = ParseFloat(val, cfg.shroudDrainGraceSec);
         else if (key == "shadowblinkcost") cfg.shadowBlinkCost = ParseFloat(val, cfg.shadowBlinkCost);
         else if (key == "shadowgainonkill") cfg.shadowGainOnKill = ParseFloat(val, cfg.shadowGainOnKill);
+        else if (key == "freeshroudonmarkedkill") cfg.freeShroudOnMarkedKill = ParseBool(val, cfg.freeShroudOnMarkedKill);
+        else if (key == "freeshroudwindowsec") cfg.freeShroudWindowSec = ParseFloat(val, cfg.freeShroudWindowSec);
         else if (key == "shadowgainambushkillbonus") cfg.shadowGainAmbushKillBonus = ParseFloat(val, cfg.shadowGainAmbushKillBonus);
         else if (key == "shadowgainonbackstabhit") cfg.shadowGainOnBackstabHit = ParseFloat(val, cfg.shadowGainOnBackstabHit);
         else if (key == "shadowgainonmarkedhit") cfg.shadowGainOnMarkedHit = ParseFloat(val, cfg.shadowGainOnMarkedHit);
