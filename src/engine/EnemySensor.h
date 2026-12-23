@@ -34,6 +34,9 @@ namespace SITD::Engine
       RE::PlayerCharacter* player,
       float                maxDistance);
 
+    // Lightweight proximity check for hostile/in-combat living non-ally actors (no raycasts).
+    [[nodiscard]] static bool HasNearbyCombatEnemy(RE::PlayerCharacter* player, float radius);
+
     void Reset() noexcept;
 
   private:

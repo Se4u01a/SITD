@@ -22,7 +22,7 @@ namespace SITD::Engine
     float flags{0.0f};  // bit0=hasLOS, bit1=isHighAlert, bit2=isHighLevel
 
     float facingYawRad{0.0f};
-    float pad0{0.0f};
+    float visualAlphaScale{1.0f};
     float pad1{0.0f};
     float pad2{0.0f};
   };

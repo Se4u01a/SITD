@@ -42,6 +42,7 @@ namespace
     const OpenStealthConfig defaults{};
     EXPECT(NearlyEqual(defaults.duration, 0.0f));  // 0.0 = unlimited for testing
     EXPECT(NearlyEqual(defaults.cooldown, 0.0f));
+    EXPECT(NearlyEqual(defaults.combatCooldown, 4.0f));
     EXPECT(defaults.resetCooldownOnKill);
     EXPECT(defaults.requireDaggerToEnter);
     EXPECT(defaults.breakOnEquipNonDagger);
@@ -72,6 +73,9 @@ namespace
     EXPECT(NearlyEqual(defaults.peripheralAngleDeg, 30.0f));
     EXPECT(NearlyEqual(defaults.peripheralRadiusMult, 1.0f));
     EXPECT(NearlyEqual(defaults.highLevelThreshold, 0.0f));
+    EXPECT(NearlyEqual(defaults.highAlertRadiusMult, 1.15f));
+    EXPECT(NearlyEqual(defaults.closeActivationGraceSeconds, 0.80f));
+    EXPECT(NearlyEqual(defaults.highAlertSpeedMult, 2.10f));
     EXPECT(NearlyEqual(defaults.combatRadiusMult, 1.5f));
     EXPECT(NearlyEqual(defaults.verticalUpRatio, 0.35f));
     EXPECT(NearlyEqual(defaults.verticalDownRatio, 0.35f));
@@ -111,6 +115,33 @@ namespace
     EXPECT(NearlyEqual(defaults.ambushAnimSpeed, 1.50f));
     EXPECT(defaults.ambushAnimEvent == "attackStart");
     EXPECT(NearlyEqual(defaults.ambushDamageMult, 1.0f));
+    EXPECT(NearlyEqual(defaults.immuneBackstabMult, 1.60f));
+    EXPECT(NearlyEqual(defaults.markBackstabDamageMult, 1.20f));
+    EXPECT(defaults.enableShadowPoints);
+    EXPECT(NearlyEqual(defaults.maxShadowPoints, 100.0f));
+    EXPECT(NearlyEqual(defaults.shadowRegenOutOfCombat, 12.0f));
+    EXPECT(NearlyEqual(defaults.shadowRegenInCombat, 3.0f));
+    EXPECT(NearlyEqual(defaults.shroudEnterCostInCombat, 15.0f));
+    EXPECT(NearlyEqual(defaults.shroudMinPointsInCombat, 20.0f));
+    EXPECT(NearlyEqual(defaults.shroudDrainPerSecInCombat, 8.0f));
+    EXPECT(NearlyEqual(defaults.shroudDrainGraceSec, 0.50f));
+    EXPECT(NearlyEqual(defaults.shadowBlinkCost, 20.0f));
+    EXPECT(NearlyEqual(defaults.shadowGainOnKill, 35.0f));
+    EXPECT(NearlyEqual(defaults.shadowGainAmbushKillBonus, 15.0f));
+    EXPECT(NearlyEqual(defaults.shadowGainOnBackstabHit, 10.0f));
+    EXPECT(NearlyEqual(defaults.shadowGainOnMarkedHit, 6.0f));
+    EXPECT(NearlyEqual(defaults.shadowGainOnMarkedBackstabHit, 14.0f));
+    EXPECT(NearlyEqual(defaults.markedBackstabCdReduceSec, 1.0f));
+    EXPECT(NearlyEqual(defaults.shadowHitGainIcdSec, 0.35f));
+    EXPECT(NearlyEqual(defaults.shadowGainOnDodge, 15.0f));
+    EXPECT(NearlyEqual(defaults.shadowDodgeEnemyRadius, 300.0f));
+    EXPECT(NearlyEqual(defaults.shadowDodgeGainIcdSec, 1.80f));
+    EXPECT(NearlyEqual(defaults.neutralNpcConeAlpha, 0.22f));
+    EXPECT(defaults.enableShadowPointsWidget);
+    EXPECT(defaults.shadowWidgetAutoHide);
+    EXPECT(NearlyEqual(defaults.shadowWidgetPosX, 0.50f));
+    EXPECT(NearlyEqual(defaults.shadowWidgetPosY, 0.885f));
+    EXPECT(NearlyEqual(defaults.shadowWidgetScale, 1.0f));
     EXPECT(NearlyEqual(defaults.ambushHitstop, 0.06f));
     EXPECT(!defaults.ambushSlashVfx);
     EXPECT(defaults.enableShadowWorld);
@@ -653,6 +684,7 @@ LogLevel=nonsense
     cfg.breakOnActivate    = true;
     cfg.breakOnDamageTaken = true;
     cfg.cooldown           = 0.0f;
+    cfg.combatCooldown     = 0.0f;
     ctrl.SetConfig(cfg);
 
     cmds.clear();
@@ -805,8 +837,9 @@ LogLevel=nonsense
     }
     EXPECT(neutralRevealOk);
 
-    // Close-activation HighAlert test.
-    cfg.closeActivationRatio = 1.0f;
+    // Close-activation HighAlert test (instant check with grace = 0.0).
+    cfg.closeActivationRatio        = 1.0f;
+    cfg.closeActivationGraceSeconds = 0.0f;
     ctrl.SetConfig(cfg);
     cmds.clear();
     ctrl.Reset(cmds);
@@ -1180,9 +1213,10 @@ LogLevel=nonsense
     cfg.peripheralSpeedMult  = 0.45f;
     cfg.baseFillSpeed        = 1.0f;
     cfg.decaySpeed           = 2.0f;
-    cfg.cooldown             = 0.0f;
-    cfg.closeActivationRatio = 0.80f;
-    cfg.highAlertDuration    = 7.0f;
+    cfg.cooldown                    = 0.0f;
+    cfg.closeActivationRatio        = 0.80f;
+    cfg.closeActivationGraceSeconds = 0.0f;
+    cfg.highAlertDuration           = 7.0f;
 
     const Vec3 origin{0.0f, 0.0f, 0.0f};
     // 1. Angle zone classification (enemy facing North, yaw = 0).
@@ -1467,6 +1501,410 @@ LogLevel=nonsense
     }
     EXPECT(firedDash);
   }
+
+  void TestShadowPointsConfigAndSanitization()
+  {
+    using namespace SITD::Domain;
+
+    const auto cfg = ParseIniConfig(R"(
+[Timings]
+CombatCooldown=5.5
+[DetectionCircle]
+CloseActivationGraceSeconds=1.25
+[Ambush]
+ImmuneBackstabMult=1.75
+[ShadowMark]
+MarkBackstabDamageMult=1.35
+[ShadowPoints]
+EnableShadowPoints=1
+MaxShadowPoints=120.0
+ShadowRegenOutOfCombat=15.0
+ShadowRegenInCombat=4.0
+ShroudEnterCostInCombat=18.0
+ShroudMinPointsInCombat=24.0
+ShroudDrainPerSecInCombat=9.5
+ShroudDrainGraceSec=0.65
+ShadowBlinkCost=25.0
+ShadowGainOnKill=40.0
+ShadowGainAmbushKillBonus=20.0
+ShadowGainOnBackstabHit=12.0
+ShadowGainOnMarkedHit=7.0
+ShadowGainOnMarkedBackstabHit=16.0
+MarkedBackstabCdReduceSec=1.5
+ShadowHitGainIcdSec=0.40
+ShadowGainOnDodge=18.0
+ShadowDodgeEnemyRadius=350.0
+ShadowDodgeGainIcdSec=2.10
+[Visual]
+NeutralNpcConeAlpha=0.18
+EnableShadowPointsWidget=0
+ShadowWidgetAutoHide=0
+ShadowWidgetPosX=0.42
+ShadowWidgetPosY=0.82
+ShadowWidgetScale=1.25
+)");
+    EXPECT(NearlyEqual(cfg.combatCooldown, 5.5f));
+    EXPECT(NearlyEqual(cfg.closeActivationGraceSeconds, 1.25f));
+    EXPECT(NearlyEqual(cfg.immuneBackstabMult, 1.75f));
+    EXPECT(NearlyEqual(cfg.markBackstabDamageMult, 1.35f));
+    EXPECT(cfg.enableShadowPoints);
+    EXPECT(NearlyEqual(cfg.maxShadowPoints, 120.0f));
+    EXPECT(NearlyEqual(cfg.shadowRegenOutOfCombat, 15.0f));
+    EXPECT(NearlyEqual(cfg.shadowRegenInCombat, 4.0f));
+    EXPECT(NearlyEqual(cfg.shroudEnterCostInCombat, 18.0f));
+    EXPECT(NearlyEqual(cfg.shroudMinPointsInCombat, 24.0f));
+    EXPECT(NearlyEqual(cfg.shroudDrainPerSecInCombat, 9.5f));
+    EXPECT(NearlyEqual(cfg.shroudDrainGraceSec, 0.65f));
+    EXPECT(NearlyEqual(cfg.shadowBlinkCost, 25.0f));
+    EXPECT(NearlyEqual(cfg.shadowGainOnKill, 40.0f));
+    EXPECT(NearlyEqual(cfg.shadowGainAmbushKillBonus, 20.0f));
+    EXPECT(NearlyEqual(cfg.shadowGainOnBackstabHit, 12.0f));
+    EXPECT(NearlyEqual(cfg.shadowGainOnMarkedHit, 7.0f));
+    EXPECT(NearlyEqual(cfg.shadowGainOnMarkedBackstabHit, 16.0f));
+    EXPECT(NearlyEqual(cfg.markedBackstabCdReduceSec, 1.5f));
+    EXPECT(NearlyEqual(cfg.shadowHitGainIcdSec, 0.40f));
+    EXPECT(NearlyEqual(cfg.shadowGainOnDodge, 18.0f));
+    EXPECT(NearlyEqual(cfg.shadowDodgeEnemyRadius, 350.0f));
+    EXPECT(NearlyEqual(cfg.shadowDodgeGainIcdSec, 2.10f));
+    EXPECT(NearlyEqual(cfg.neutralNpcConeAlpha, 0.18f));
+    EXPECT(!cfg.enableShadowPointsWidget);
+    EXPECT(!cfg.shadowWidgetAutoHide);
+    EXPECT(NearlyEqual(cfg.shadowWidgetPosX, 0.42f));
+    EXPECT(NearlyEqual(cfg.shadowWidgetPosY, 0.82f));
+    EXPECT(NearlyEqual(cfg.shadowWidgetScale, 1.25f));
+
+    const auto clamped = ParseIniConfig(R"(
+[Timings]
+CombatCooldown=9999
+[DetectionCircle]
+CloseActivationGraceSeconds=99
+[Ambush]
+ImmuneBackstabMult=0.2
+[ShadowMark]
+MarkBackstabDamageMult=9.0
+[ShadowPoints]
+MaxShadowPoints=5.0
+ShadowDodgeGainIcdSec=0.0
+[Visual]
+NeutralNpcConeAlpha=-2.0
+ShadowWidgetPosX=5.0
+ShadowWidgetScale=0.1
+)");
+    EXPECT(NearlyEqual(clamped.combatCooldown, 300.0f));
+    EXPECT(NearlyEqual(clamped.closeActivationGraceSeconds, 5.0f));
+    EXPECT(NearlyEqual(clamped.immuneBackstabMult, 1.0f));
+    EXPECT(NearlyEqual(clamped.markBackstabDamageMult, 3.0f));
+    EXPECT(NearlyEqual(clamped.maxShadowPoints, 20.0f));
+    EXPECT(NearlyEqual(clamped.shadowDodgeGainIcdSec, 0.1f));
+    EXPECT(NearlyEqual(clamped.neutralNpcConeAlpha, 0.0f));
+    EXPECT(NearlyEqual(clamped.shadowWidgetPosX, 0.95f));
+    EXPECT(NearlyEqual(clamped.shadowWidgetScale, 0.5f));
+  }
+
+  void TestShadowPointsCombatBudgetAndRegen()
+  {
+    using namespace SITD::Domain;
+
+    OpenStealthConfig cfg{};
+    cfg.enableShadowPoints        = true;
+    cfg.cooldown                  = 0.0f;
+    cfg.combatCooldown            = 4.0f;
+    cfg.maxShadowPoints           = 100.0f;
+    cfg.shadowRegenOutOfCombat    = 12.0f;
+    cfg.shadowRegenInCombat       = 3.0f;
+    cfg.shroudEnterCostInCombat   = 15.0f;
+    cfg.shroudMinPointsInCombat   = 20.0f;
+    cfg.shroudDrainPerSecInCombat = 8.0f;
+    cfg.shroudDrainGraceSec       = 0.50f;
+    cfg.pauseCooldownWhileActive  = true;
+
+    OpenStealthController ctrl(cfg);
+    std::vector<Command>  cmds;
+    EXPECT(NearlyEqual(ctrl.GetShadowPoints(), 100.0f));
+
+    // 1. Out-of-combat Shroud is free and never drains.
+    EXPECT(ctrl.ToggleHotkey(cmds, /*isInCombat=*/false) == StartResult::Accepted);
+    EXPECT(NearlyEqual(ctrl.GetShadowPoints(), 100.0f));
+    FrameInput in{};
+    in.deltaSeconds     = 1.0f;
+    in.isPlayerInCombat = false;
+    ctrl.Tick(in, cmds);
+    EXPECT(ctrl.IsActive());
+    EXPECT(NearlyEqual(ctrl.GetShadowPoints(), 100.0f));
+    ctrl.Stop(BreakReason::ManualToggle, cmds);
+    EXPECT(NearlyEqual(ctrl.GetRemainingCooldown(), 0.0f));
+
+    // 2. In-combat Shroud deducts entry cost 15, pauses drain for 0.50s grace, then drains 8/s.
+    cmds.clear();
+    EXPECT(ctrl.ToggleHotkey(cmds, /*isInCombat=*/true) == StartResult::Accepted);
+    EXPECT(NearlyEqual(ctrl.GetShadowPoints(), 85.0f));
+    in.isPlayerInCombat = true;
+    in.deltaSeconds     = 0.40f;
+    ctrl.Tick(in, cmds);
+    EXPECT(NearlyEqual(ctrl.GetShadowPoints(), 85.0f));  // still in grace
+
+    in.deltaSeconds = 0.60f;  // 0.10s grace consumed + 0.50s drain (= -4.0)
+    ctrl.Tick(in, cmds);
+    EXPECT(NearlyEqual(ctrl.GetShadowPoints(), 81.0f));
+    EXPECT(ctrl.GetRenderFrame().shadowPoints.isDraining);
+
+    // Passive regen is paused while active; drain continues until OutOfShadowPoints triggers CombatCooldown=4.0s.
+    in.deltaSeconds = 1.0f;
+    for (int i = 0; i < 12 && ctrl.IsActive(); ++i) {
+      cmds.clear();
+      ctrl.Tick(in, cmds);
+    }
+    EXPECT(!ctrl.IsActive());
+    EXPECT(ctrl.GetLastBreakReason() == BreakReason::OutOfShadowPoints);
+    EXPECT(NearlyEqual(ctrl.GetShadowPoints(), 0.0f));
+    EXPECT(NearlyEqual(ctrl.GetRemainingCooldown(), 4.0f));
+
+    // 3. Cannot re-enter in combat below min points (20), triggers insufficientFlash.
+    in.deltaSeconds = 1.0f;
+    for (int i = 0; i < 4; ++i) {
+      ctrl.Tick(in, cmds);
+    }
+    EXPECT(NearlyEqual(ctrl.GetRemainingCooldown(), 0.0f));
+    EXPECT(NearlyEqual(ctrl.GetShadowPoints(), 12.0f));  // 4s * 3.0/s
+    EXPECT(ctrl.ToggleHotkey(cmds, /*isInCombat=*/true) == StartResult::InsufficientShadowPoints);
+    EXPECT(ctrl.GetRenderFrame().shadowPoints.insufficientFlash > 0.5f);
+
+    // 4. Out-of-combat regen restores at +12/s.
+    in.isPlayerInCombat = false;
+    in.deltaSeconds     = 1.0f;
+    ctrl.Tick(in, cmds);
+    EXPECT(NearlyEqual(ctrl.GetShadowPoints(), 24.0f));
+    EXPECT(ctrl.ToggleHotkey(cmds, /*isInCombat=*/true) == StartResult::Accepted);
+    EXPECT(NearlyEqual(ctrl.GetShadowPoints(), 9.0f));
+  }
+
+  void TestShadowPointsRecoveryActionsAndIcd()
+  {
+    using namespace SITD::Domain;
+
+    OpenStealthConfig cfg{};
+    cfg.enableShadowPoints            = true;
+    cfg.combatCooldown                = 4.0f;
+    cfg.shadowRegenInCombat           = 0.0f;
+    cfg.shadowRegenOutOfCombat        = 0.0f;
+    cfg.shroudEnterCostInCombat       = 15.0f;
+    cfg.shroudMinPointsInCombat       = 20.0f;
+    cfg.shroudDrainPerSecInCombat     = 0.0f;
+    cfg.shadowBlinkCost               = 20.0f;
+    cfg.shadowGainOnKill              = 35.0f;
+    cfg.shadowGainAmbushKillBonus     = 15.0f;
+    cfg.shadowGainOnBackstabHit       = 10.0f;
+    cfg.shadowGainOnMarkedHit         = 6.0f;
+    cfg.shadowGainOnMarkedBackstabHit = 14.0f;
+    cfg.markedBackstabCdReduceSec     = 1.0f;
+    cfg.shadowHitGainIcdSec           = 0.35f;
+    cfg.shadowGainOnDodge             = 15.0f;
+    cfg.shadowDodgeGainIcdSec         = 1.80f;
+
+    OpenStealthController ctrl(cfg);
+    std::vector<Command>  cmds;
+
+    // Spend down to 0 via repeated combat entry/exit so gains are measurable.
+    for (int i = 0; i < 6; ++i) {
+      if (ctrl.GetShadowPoints() < 20.0f) break;
+      ctrl.ToggleHotkey(cmds, true);
+      ctrl.Stop(BreakReason::ManualToggle, cmds);
+      FrameInput t{};
+      t.deltaSeconds     = 1.0f;
+      t.isPlayerInCombat = true;
+      for (int k = 0; k < 4; ++k) ctrl.Tick(t, cmds);
+    }
+    // Start cleanly from 10.0 points by draining once from 25 -> 10 (wait: 100->85->70->55->40->25->10).
+    EXPECT(NearlyEqual(ctrl.GetShadowPoints(), 10.0f));
+
+    // Backstab hit (+10) -> 20, immediate second hit blocked by 0.35s ICD.
+    EXPECT(NearlyEqual(ctrl.OnCombatMeleeHit(/*isBehind=*/true, /*isMarked=*/false), 10.0f));
+    EXPECT(NearlyEqual(ctrl.GetShadowPoints(), 20.0f));
+    EXPECT(NearlyEqual(ctrl.OnCombatMeleeHit(true, true), 0.0f));
+
+    FrameInput in{};
+    in.deltaSeconds     = 0.40f;
+    in.isPlayerInCombat = true;
+    ctrl.Tick(in, cmds);
+
+    // Marked front hit (+6) -> 26.
+    EXPECT(NearlyEqual(ctrl.OnCombatMeleeHit(false, true), 6.0f));
+    EXPECT(NearlyEqual(ctrl.GetShadowPoints(), 26.0f));
+
+    // Trigger 4.0s combat cooldown, then verify marked backstab grants +14 and trims CD by 1.0s.
+    ctrl.ToggleHotkey(cmds, true);  // 26 -> 11
+    ctrl.Stop(BreakReason::ManualToggle, cmds);
+    EXPECT(NearlyEqual(ctrl.GetRemainingCooldown(), 4.0f));
+    ctrl.Tick(in, cmds);  // CD -> 3.60
+    EXPECT(NearlyEqual(ctrl.OnCombatMeleeHit(true, true), 14.0f));
+    EXPECT(NearlyEqual(ctrl.GetShadowPoints(), 25.0f));
+    EXPECT(NearlyEqual(ctrl.GetRemainingCooldown(), 2.60f));
+
+    // Combat dodge (+15) -> 40, immediate dodge blocked by 1.80s ICD.
+    EXPECT(NearlyEqual(ctrl.OnPlayerDodge(), 15.0f));
+    EXPECT(NearlyEqual(ctrl.GetShadowPoints(), 40.0f));
+    EXPECT(NearlyEqual(ctrl.OnPlayerDodge(), 0.0f));
+    in.deltaSeconds = 1.0f;
+    ctrl.Tick(in, cmds);
+    ctrl.Tick(in, cmds);
+    EXPECT(NearlyEqual(ctrl.OnPlayerDodge(), 15.0f));
+    EXPECT(NearlyEqual(ctrl.GetShadowPoints(), 55.0f));
+
+    // Non-matching kill after AmbushHit gives only base +35 (and clears CD).
+    ctrl.OnAmbushHit(1001u);
+    EXPECT(ctrl.OnPlayerKill(2002u) == true);
+    EXPECT(NearlyEqual(ctrl.GetRemainingCooldown(), 0.0f));
+    EXPECT(NearlyEqual(ctrl.GetShadowPoints(), 90.0f));
+
+    // Matching Ambush kill grants full +50 (clamped to 100).
+    ctrl.ToggleHotkey(cmds, true);  // 90 -> 75
+    ctrl.Stop(BreakReason::ManualToggle, cmds);
+    ctrl.ToggleHotkey(cmds, true);  // blocked by CD
+    ctrl.OnAmbushHit(3003u);
+    // Reset to ~40 points by draining via Reset + spending doesn't keep value, so test directly on a fresh controller.
+    OpenStealthController ctrl2(cfg);
+    cmds.clear();
+    for (int i = 0; i < 6; ++i) {
+      ctrl2.ToggleHotkey(cmds, true);
+      ctrl2.Stop(BreakReason::ManualToggle, cmds);
+      FrameInput t{};
+      t.deltaSeconds     = 1.0f;
+      t.isPlayerInCombat = true;
+      for (int k = 0; k < 4; ++k) ctrl2.Tick(t, cmds);
+    }
+    EXPECT(NearlyEqual(ctrl2.GetShadowPoints(), 10.0f));
+    ctrl2.OnAmbushHit(3003u);
+    (void)ctrl2.OnPlayerKill(3003u);
+    EXPECT(NearlyEqual(ctrl2.GetShadowPoints(), 60.0f));  // 10 + 35 + 15
+  }
+
+  void TestShadowBlinkCostAndCloseActivationGrace()
+  {
+    using namespace SITD::Domain;
+
+    OpenStealthConfig cfg{};
+    cfg.enableShadowPoints          = true;
+    cfg.hotkeyCanCancelShroud       = false;
+    cfg.shadowDashOnHoldHotkey      = true;
+    cfg.shadowDashHoldDuration      = 0.50f;
+    cfg.shadowDashOnAttack          = false;
+    cfg.enableShadowDash            = true;
+    cfg.shadowDashMaxDistance       = 500.0f;
+    cfg.shadowBlinkCost             = 20.0f;
+    cfg.shroudEnterCostInCombat     = 15.0f;
+    cfg.shroudMinPointsInCombat     = 20.0f;
+    cfg.shroudDrainPerSecInCombat   = 0.0f;
+    cfg.shadowRegenInCombat         = 0.0f;
+    cfg.shadowRegenOutOfCombat      = 0.0f;
+    cfg.closeActivationRatio        = 0.80f;
+    cfg.closeActivationGraceSeconds = 0.80f;
+    cfg.highAlertDuration           = 7.0f;
+
+    OpenStealthController ctrl(cfg);
+    std::vector<Command>  cmds;
+
+    // 1. Out-of-combat hold-X blink deducts 20 points.
+    EXPECT(ctrl.ToggleHotkey(cmds, false) == StartResult::Accepted);
+    FrameInput in{};
+    in.deltaSeconds         = 0.25f;
+    in.isHotkeyHeldForDash  = true;
+    in.hasValidAmbushWeapon = true;
+    in.hasCrosshairTarget   = true;
+    in.crosshairTarget      = CrosshairTargetSample{701u, {0.0f, 300.0f, 0.0f}, {0.0f, 300.0f, 80.0f}, 0.0f, 10.0f, true, false, true};
+    ctrl.Tick(in, cmds);
+    EXPECT(ctrl.GetRenderFrame().ambushMarker.hasEnoughPoints);
+    cmds.clear();
+    ctrl.Tick(in, cmds);
+    EXPECT(!ctrl.IsActive());
+    EXPECT(NearlyEqual(ctrl.GetShadowPoints(), 80.0f));
+
+    // 2. Drain down to 10 points -> diamond reports !hasEnoughPoints, hold-X won't charge & flashes insufficient,
+    // while LMB melee Ambush still opens at 0 cost.
+    for (int i = 0; i < 4; ++i) {
+      ctrl.ToggleHotkey(cmds, true);
+      ctrl.Stop(BreakReason::ManualToggle, cmds);
+      FrameInput t{};
+      t.deltaSeconds     = 1.0f;
+      t.isPlayerInCombat = true;
+      for (int k = 0; k < 4; ++k) ctrl.Tick(t, cmds);
+    }
+    EXPECT(NearlyEqual(ctrl.GetShadowPoints(), 20.0f));  // 80 -> 65 -> 50 -> 35 -> 20
+    // One more step drops below 20 -> 5.
+    ctrl.ToggleHotkey(cmds, true);
+    ctrl.Stop(BreakReason::ManualToggle, cmds);
+    FrameInput t{};
+    t.deltaSeconds     = 1.0f;
+    t.isPlayerInCombat = true;
+    for (int k = 0; k < 4; ++k) ctrl.Tick(t, cmds);
+    EXPECT(NearlyEqual(ctrl.GetShadowPoints(), 5.0f));
+
+    // Enter OOC (free even at 5 points) and try hold-X blink -> rejected, no dash, insufficientFlash triggered.
+    EXPECT(ctrl.ToggleHotkey(cmds, false) == StartResult::Accepted);
+    cmds.clear();
+    in.deltaSeconds = 0.30f;
+    ctrl.Tick(in, cmds);
+    EXPECT(ctrl.IsActive());
+    EXPECT(!ctrl.GetRenderFrame().ambushMarker.hasEnoughPoints);
+    EXPECT(NearlyEqual(ctrl.GetRenderFrame().ambushMarker.chargeProgress, 0.0f));
+    EXPECT(ctrl.GetRenderFrame().shadowPoints.insufficientFlash > 0.5f);
+
+    // LMB melee Ambush still works at 0 cost!
+    AttackIntent atk{};
+    atk.weapon = WeaponKind::Dagger;
+    EXPECT(ctrl.OnPlayerAttack(atk, cmds));
+    EXPECT(ctrl.IsAmbushWindowOpen());
+    EXPECT(NearlyEqual(ctrl.GetShadowPoints(), 5.0f));
+
+    // 3. CloseActivationGraceSeconds = 0.80: slipping behind enemy before 0.80s avoids HighAlert.
+    std::vector<EnemySample> frontEnemy{
+      EnemySample{702u, 0u, {0.0f, 150.0f, 0.0f}, std::numbers::pi_v<float>, 10.0f, true, true, false},
+    };
+    FrameInput gIn{};
+    gIn.playerPosition = {0.0f, 0.0f, 0.0f};
+    gIn.enemies        = frontEnemy;
+    gIn.deltaSeconds   = 0.35f;
+    cmds.clear();
+    ctrl.ToggleHotkey(cmds, false);
+    ctrl.Tick(gIn, cmds);
+    EXPECT(!ctrl.IsEnemyHighAlert(702u));  // still inside 0.80s grace
+    gIn.playerPosition = {0.0f, 260.0f, 0.0f};  // escaped behind enemy (facing South)
+    gIn.deltaSeconds   = 0.50f;
+    ctrl.Tick(gIn, cmds);
+    EXPECT(!ctrl.IsEnemyHighAlert(702u));
+
+    // Staying close in front past 0.80s DOES trigger HighAlert.
+    ctrl.Stop(BreakReason::ManualToggle, cmds);
+    gIn.playerPosition = {0.0f, 0.0f, 0.0f};
+    gIn.deltaSeconds   = 0.45f;
+    ctrl.ToggleHotkey(cmds, false);
+    ctrl.Tick(gIn, cmds);
+    EXPECT(!ctrl.IsEnemyHighAlert(702u));
+    ctrl.Tick(gIn, cmds);
+    EXPECT(ctrl.IsEnemyHighAlert(702u));
+  }
+
+  void TestShadowPointsDisabled()
+  {
+    using namespace SITD::Domain;
+
+    OpenStealthConfig cfg{};
+    cfg.enableShadowPoints        = false;
+    cfg.shadowBlinkCost           = 80.0f;
+    cfg.shroudEnterCostInCombat   = 50.0f;
+    cfg.shroudMinPointsInCombat   = 50.0f;
+    cfg.shroudDrainPerSecInCombat = 50.0f;
+    cfg.combatCooldown            = 0.0f;
+
+    OpenStealthController ctrl(cfg);
+    std::vector<Command>  cmds;
+    EXPECT(ctrl.ToggleHotkey(cmds, true) == StartResult::Accepted);
+    FrameInput in{};
+    in.deltaSeconds     = 5.0f;
+    in.isPlayerInCombat = true;
+    ctrl.Tick(in, cmds);
+    EXPECT(ctrl.IsActive());
+    EXPECT(NearlyEqual(ctrl.GetShadowPoints(), 100.0f));
+  }
 }  // namespace
 
 int main()
@@ -1487,6 +1925,11 @@ int main()
   TestVisionConeAndPeripheralDetection();
   TestVerticalDetectionRange();
   TestHoldHotkeyChargeRingAndNonCancel();
+  TestShadowPointsConfigAndSanitization();
+  TestShadowPointsCombatBudgetAndRegen();
+  TestShadowPointsRecoveryActionsAndIcd();
+  TestShadowBlinkCostAndCloseActivationGrace();
+  TestShadowPointsDisabled();
 
   std::cout << "ShadowsInTheDarkness.Tests: " << g_passed << " assertions passed, " << g_failed << " failed\n";
   return g_failed == 0 ? 0 : 1;

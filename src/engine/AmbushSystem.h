@@ -21,9 +21,11 @@ namespace SITD::Engine
     std::function<bool()>                                 isAmbushWindowOpen;
     std::function<bool()>                                 isSuppressingMidDashHit;
     std::function<bool()>                                 tryConsumeAmbushHit;
-    std::function<void(SITDAPI::AmbushContext&)>          invokeCallbacks;
-    std::function<bool(const RE::Actor*)>                         isBehindDashTarget;
-    std::function<void(RE::PlayerCharacter*, RE::Actor*, bool)>   onAmbushImpact;
+    std::function<void(SITDAPI::AmbushContext&)>                invokeCallbacks;
+    std::function<bool(const RE::Actor*)>                       isBehindDashTarget;
+    std::function<void(RE::PlayerCharacter*, RE::Actor*, bool)> onAmbushImpact;
+    std::function<bool(std::uint32_t)>                          isTargetMarked;
+    std::function<void(std::uint32_t, bool, bool)>              onCombatMeleeHit;
   };
 
   class AmbushSystem

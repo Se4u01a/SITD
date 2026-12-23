@@ -68,6 +68,8 @@ namespace
     std::atomic<float>         remainingDuration{0.0f};
     std::atomic<float>         remainingCooldown{0.0f};
     std::atomic<float>         maxThreatProgress{0.0f};
+    std::atomic<float>         shadowPoints{100.0f};
+    std::atomic<float>         maxShadowPoints{100.0f};
     std::atomic<bool>          ambushWindowOpen{false};
     std::atomic<std::uint32_t> trackedEnemyCount{0};
 
@@ -102,6 +104,7 @@ namespace
       case Domain::BreakReason::DamageTaken: return "DamageTaken";
       case Domain::BreakReason::LifecycleReset: return "LifecycleReset";
       case Domain::BreakReason::NonDaggerEquip: return "NonDaggerEquip";
+      case Domain::BreakReason::OutOfShadowPoints: return "OutOfShadowPoints";
     }
     return "Unknown";
   }
@@ -137,6 +140,8 @@ namespace
     g_runtime->remainingDuration.store(g_runtime->controller.GetRemainingDuration(), std::memory_order_release);
     g_runtime->remainingCooldown.store(g_runtime->controller.GetRemainingCooldown(), std::memory_order_release);
     g_runtime->maxThreatProgress.store(g_runtime->controller.GetMaxThreatProgress(), std::memory_order_release);
+    g_runtime->shadowPoints.store(g_runtime->controller.GetShadowPoints(), std::memory_order_release);
+    g_runtime->maxShadowPoints.store(g_runtime->controller.GetMaxShadowPoints(), std::memory_order_release);
     g_runtime->ambushWindowOpen.store(g_runtime->controller.IsAmbushWindowOpen(), std::memory_order_release);
     g_runtime->trackedEnemyCount.store(
       static_cast<std::uint32_t>(g_runtime->controller.GetRenderFrame().enemies.size()),
@@ -304,6 +309,7 @@ namespace
     input.playerYawRad         = player->GetAngleZ();
     input.playerSneak          = sneakVal;
     input.isPlayerSprinting    = sprinting;
+    input.isPlayerInCombat     = player->IsInCombat();
     input.isHotkeyHeldForDash  = Engine::GameEvents::IsHotkeyHeldForDash();
     input.hasValidAmbushWeapon = g_runtime->config.requireDagger ? Engine::GameEvents::HasValidDaggerLoadout(player) : true;
     input.hasCrosshairTarget   = liveCrosshair.isValidTarget;
@@ -376,10 +382,15 @@ namespace
         req.useDefaultDuration = opts.useDefaultDuration;
         req.durationSeconds    = opts.durationSeconds;
         req.ignoreCooldown     = opts.ignoreCooldown;
+        req.isInCombat         = player->IsInCombat();
 
         std::vector<Domain::Command> cmds;
-        if (g_runtime->controller.TryStart(req, cmds) == Domain::StartResult::Accepted) {
+        const auto                   res = g_runtime->controller.TryStart(req, cmds);
+        if (res == Domain::StartResult::Accepted) {
           ExecuteCommands(cmds, player);
+        } else if (res == Domain::StartResult::InsufficientShadowPoints) {
+          SyncMirrors();
+          logger::debug("API StartOpenStealth rejected: insufficient Shadow Points");
         }
       });
 
@@ -642,8 +653,22 @@ namespace
               },
               .onAmbushImpact = [](RE::PlayerCharacter* impactPlayer, RE::Actor* impactTarget, bool isBackstab) {
                 if (!g_runtime) return;
+                if (impactTarget) {
+                  g_runtime->controller.OnAmbushHit(impactTarget->GetFormID());
+                }
                 g_runtime->dash.OnAmbushImpact(
                   impactPlayer, impactTarget, g_runtime->config, &g_runtime->audio, &g_runtime->debuffs, isBackstab);
+              },
+              .isTargetMarked = [](std::uint32_t targetFormId) -> bool {
+                return g_runtime && g_runtime->debuffs.IsMarked(targetFormId);
+              },
+              .onCombatMeleeHit = [](std::uint32_t, bool isBehind, bool isMarked) {
+                if (!g_runtime) return;
+                const float gained = g_runtime->controller.OnCombatMeleeHit(isBehind, isMarked);
+                SyncMirrors();
+                if (gained > 0.01f) {
+                  logger::debug("Shadow Points +{:.1f} from combat hit (behind={}, marked={})", gained, isBehind, isMarked);
+                }
               },
           });
           g_runtime->hooksInstalled = detOk && visOk && frameOk;
@@ -700,6 +725,8 @@ namespace
               .remainingDuration = g_runtime->remainingDuration.load(std::memory_order_acquire),
               .remainingCooldown = g_runtime->remainingCooldown.load(std::memory_order_acquire),
               .maxThreatProgress = g_runtime->maxThreatProgress.load(std::memory_order_acquire),
+              .shadowPoints      = g_runtime->shadowPoints.load(std::memory_order_acquire),
+              .maxShadowPoints   = g_runtime->maxShadowPoints.load(std::memory_order_acquire),
               .trackedEnemyCount = g_runtime->trackedEnemyCount.load(std::memory_order_acquire),
             };
           });
@@ -801,11 +828,18 @@ SKSEPluginLoad(const SKSE::LoadInterface* skse)
         }
 
         std::vector<Domain::Command> cmds;
-        const auto                   res = g_runtime->controller.ToggleHotkey(cmds);
+        const auto                   res = g_runtime->controller.ToggleHotkey(cmds, player->IsInCombat());
         if (res == Domain::StartResult::Accepted && !cmds.empty()) {
           ExecuteCommands(cmds, player);
         } else if (res == Domain::StartResult::OnCooldown) {
           logger::debug("Shroud of Shadow on cooldown ({:.2f}s remaining)", g_runtime->controller.GetRemainingCooldown());
+        } else if (res == Domain::StartResult::InsufficientShadowPoints) {
+          SyncMirrors();
+          RE::SendHUDMessage::ShowHUDMessage("Not enough Shadow Points");
+          logger::debug(
+            "Shroud of Shadow rejected: insufficient Shadow Points ({:.1f}/{:.1f})",
+            g_runtime->controller.GetShadowPoints(),
+            g_runtime->controller.GetMaxShadowPoints());
         }
       },
       .onPlayerAttack = [](Domain::WeaponKind weapon) {
@@ -868,11 +902,23 @@ SKSEPluginLoad(const SKSE::LoadInterface* skse)
           ExecuteCommands(cmds, RE::PlayerCharacter::GetSingleton());
         }
       },
-      .onPlayerKill = []() {
+      .onPlayerKill = [](std::uint32_t victimFormId) {
         if (!g_runtime) return;
-        if (g_runtime->controller.OnPlayerKill()) {
-          SyncMirrors();
+        const bool clearedCd = g_runtime->controller.OnPlayerKill(victimFormId);
+        SyncMirrors();
+        if (clearedCd) {
           logger::info("Shroud of Shadow cooldown reset on kill");
+        }
+      },
+      .onPlayerDodge = []() {
+        if (!g_runtime || !g_runtime->dataLoaded) return;
+        auto* player = RE::PlayerCharacter::GetSingleton();
+        if (!player || player->IsDead() || !player->IsInCombat()) return;
+        if (!Engine::EnemySensor::HasNearbyCombatEnemy(player, g_runtime->config.shadowDodgeEnemyRadius)) return;
+        const float gained = g_runtime->controller.OnPlayerDodge();
+        SyncMirrors();
+        if (gained > 0.01f) {
+          logger::debug("Shadow Points +{:.1f} from combat dodge", gained);
         }
       },
       .onLifecycleReset = [](const char* reason) {

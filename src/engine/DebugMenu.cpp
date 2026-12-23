@@ -22,8 +22,10 @@ namespace SITD::Engine
       if (g_getStatus) {
         const auto st = g_getStatus();
         api.text(
-          "Status: %s | Remaining: %.1fs | Cooldown: %.1fs | Threat: %.0f%% | Tracked NPCs: %u",
+          "Status: %s | Shadow: %.0f/%.0f | Remaining: %.1fs | Cooldown: %.1fs | Threat: %.0f%% | Tracked NPCs: %u",
           st.isActive ? "ACTIVE" : "Inactive",
+          st.shadowPoints,
+          st.maxShadowPoints,
           st.remainingDuration,
           st.remainingCooldown,
           st.maxThreatProgress * 100.0f,
@@ -35,8 +37,9 @@ namespace SITD::Engine
 
       if (api.collapsingHeader("Shroud of Shadow", SMF::kTreeNodeDefaultOpen)) {
         changed |= api.sliderFloat("Duration (s, 0 = Unlimited)", &g_uiConfig.duration, 0.0f, 120.0f, "%.1f", 0);
-        changed |= api.sliderFloat("Cooldown (s)", &g_uiConfig.cooldown, 0.0f, 60.0f, "%.1f", 0);
-        if (g_uiConfig.cooldown > 0.0f) {
+        changed |= api.sliderFloat("Cooldown (s, Out of Combat)", &g_uiConfig.cooldown, 0.0f, 60.0f, "%.1f", 0);
+        changed |= api.sliderFloat("Combat Cooldown (s)", &g_uiConfig.combatCooldown, 0.0f, 60.0f, "%.1f", 0);
+        if (g_uiConfig.cooldown > 0.0f || g_uiConfig.combatCooldown > 0.0f) {
           changed |= api.checkbox("Pause Cooldown While Active", &g_uiConfig.pauseCooldownWhileActive);
           changed |= api.checkbox("Reset Cooldown On Kill", &g_uiConfig.resetCooldownOnKill);
         }
@@ -75,6 +78,7 @@ namespace SITD::Engine
       if (api.collapsingHeader("Ambush & Shadow Blink", SMF::kTreeNodeDefaultOpen)) {
         changed |= api.checkbox("Apply Standing Sneak Attack (Vanilla/Requiem)", &g_uiConfig.applySneakAttack);
         changed |= api.sliderFloat("Ambush Extra Damage Mult", &g_uiConfig.ambushDamageMult, 0.25f, 5.0f, "%.2fx", 0);
+        changed |= api.sliderFloat("Immune Backstab Mult (No Crit)", &g_uiConfig.immuneBackstabMult, 1.0f, 5.0f, "%.2fx", 0);
         changed |= api.sliderFloat("Ambush Hitstop (s)", &g_uiConfig.ambushHitstop, 0.0f, 0.25f, "%.3f", 0);
         changed |= api.checkbox("Ambush Slash VFX (ssex)", &g_uiConfig.ambushSlashVfx);
         changed |= api.checkbox("Backstab Stagger", &g_uiConfig.ambushBackstabStagger);
@@ -134,8 +138,36 @@ namespace SITD::Engine
           changed |= api.sliderFloat("Mark Duration (s)", &g_uiConfig.markDuration, 0.5f, 30.0f, "%.1f", 0);
           changed |= api.sliderFloat("Turn Speed Mult", &g_uiConfig.markTurnSpeedMult, 0.05f, 1.00f, "%.2fx", 0);
           changed |= api.sliderFloat("Max Turn Speed (deg/s)", &g_uiConfig.markMaxTurnDegPerSec, 0.0f, 180.0f, "%.0f", 0);
+          changed |= api.sliderFloat("Marked Backstab Damage Mult", &g_uiConfig.markBackstabDamageMult, 1.0f, 3.0f, "%.2fx", 0);
           changed |= api.checkbox("Show 3D Mark & Timer Ring", &g_uiConfig.enableMarkVisual);
         }
+      }
+
+      if (api.collapsingHeader("Shadow Points & Combat Loop", 0)) {
+        changed |= api.checkbox("Enable Shadow Points Economy", &g_uiConfig.enableShadowPoints);
+        if (g_uiConfig.enableShadowPoints) {
+          changed |= api.sliderFloat("Max Shadow Points", &g_uiConfig.maxShadowPoints, 20.0f, 300.0f, "%.0f", 0);
+          changed |= api.sliderFloat("Regen Out of Combat (/s)", &g_uiConfig.shadowRegenOutOfCombat, 0.0f, 60.0f, "%.1f", 0);
+          changed |= api.sliderFloat("Regen In Combat (/s)", &g_uiConfig.shadowRegenInCombat, 0.0f, 30.0f, "%.1f", 0);
+          changed |= api.sliderFloat("Combat Entry Cost", &g_uiConfig.shroudEnterCostInCombat, 0.0f, 100.0f, "%.0f", 0);
+          changed |= api.sliderFloat("Combat Min Points To Enter", &g_uiConfig.shroudMinPointsInCombat, 0.0f, 100.0f, "%.0f", 0);
+          changed |= api.sliderFloat("Combat Drain (/s)", &g_uiConfig.shroudDrainPerSecInCombat, 0.0f, 40.0f, "%.1f", 0);
+          changed |= api.sliderFloat("Combat Drain Grace (s)", &g_uiConfig.shroudDrainGraceSec, 0.0f, 3.0f, "%.2f", 0);
+          changed |= api.sliderFloat("Shadow Blink Cost", &g_uiConfig.shadowBlinkCost, 0.0f, 100.0f, "%.0f", 0);
+          api.separator();
+          changed |= api.sliderFloat("Gain On Kill", &g_uiConfig.shadowGainOnKill, 0.0f, 100.0f, "%.0f", 0);
+          changed |= api.sliderFloat("Ambush Kill Bonus", &g_uiConfig.shadowGainAmbushKillBonus, 0.0f, 100.0f, "%.0f", 0);
+          changed |= api.sliderFloat("Gain On Backstab Hit", &g_uiConfig.shadowGainOnBackstabHit, 0.0f, 50.0f, "%.0f", 0);
+          changed |= api.sliderFloat("Gain On Marked Hit", &g_uiConfig.shadowGainOnMarkedHit, 0.0f, 50.0f, "%.0f", 0);
+          changed |= api.sliderFloat("Gain On Marked Backstab", &g_uiConfig.shadowGainOnMarkedBackstabHit, 0.0f, 50.0f, "%.0f", 0);
+          changed |= api.sliderFloat("Marked Backstab CD Trim (s)", &g_uiConfig.markedBackstabCdReduceSec, 0.0f, 5.0f, "%.2f", 0);
+          changed |= api.sliderFloat("Melee Hit Gain ICD (s)", &g_uiConfig.shadowHitGainIcdSec, 0.0f, 2.0f, "%.2f", 0);
+          changed |= api.sliderFloat("Gain On Combat Dodge", &g_uiConfig.shadowGainOnDodge, 0.0f, 50.0f, "%.0f", 0);
+          changed |= api.sliderFloat("Dodge Enemy Radius", &g_uiConfig.shadowDodgeEnemyRadius, 50.0f, 1000.0f, "%.0f", 0);
+          changed |= api.sliderFloat("Dodge Gain ICD (s)", &g_uiConfig.shadowDodgeGainIcdSec, 0.1f, 5.0f, "%.2f", 0);
+        }
+        api.separator();
+        changed |= api.sliderFloat("Close Activation Grace (s)", &g_uiConfig.closeActivationGraceSeconds, 0.0f, 3.0f, "%.2f", 0);
       }
 
       if (api.collapsingHeader("Audio", 0)) {
@@ -168,6 +200,7 @@ namespace SITD::Engine
             }
             changed |= api.sliderFloat("Ground Illumination", &g_uiConfig.circleLightIntensity, 0.0f, 1.5f, "%.2f", 0);
           }
+          changed |= api.sliderFloat("Neutral NPC Cone Alpha", &g_uiConfig.neutralNpcConeAlpha, 0.0f, 1.0f, "%.2f", 0);
 
           changed |= api.checkbox("Radial Screen Vignette", &g_uiConfig.enableVignette);
           if (g_uiConfig.enableVignette) {
@@ -177,6 +210,13 @@ namespace SITD::Engine
           changed |= api.checkbox("Ambush Target Mark", &g_uiConfig.enableAmbushMark);
           changed |= api.checkbox("Off-screen Threat Arcs", &g_uiConfig.enableOffscreenIndicators);
           changed |= api.checkbox("HUD Timer", &g_uiConfig.enableHudTimer);
+          changed |= api.checkbox("Shadow Shards Widget", &g_uiConfig.enableShadowPointsWidget);
+          if (g_uiConfig.enableShadowPointsWidget) {
+            changed |= api.checkbox("Widget Auto-Hide (OOC 100%)", &g_uiConfig.shadowWidgetAutoHide);
+            changed |= api.sliderFloat("Widget Pos X", &g_uiConfig.shadowWidgetPosX, 0.05f, 0.95f, "%.3f", 0);
+            changed |= api.sliderFloat("Widget Pos Y", &g_uiConfig.shadowWidgetPosY, 0.05f, 0.95f, "%.3f", 0);
+            changed |= api.sliderFloat("Widget Scale", &g_uiConfig.shadowWidgetScale, 0.5f, 2.0f, "%.2f", 0);
+          }
 
           if (!useD3D11) {
             int segs = static_cast<int>(g_uiConfig.circleSegments);

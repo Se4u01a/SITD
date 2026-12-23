@@ -1,0 +1,221 @@
+#include "domain/ShadowPoints.h"
+
+#include <algorithm>
+#include <cmath>
+
+namespace SITD::Domain
+{
+  namespace
+  {
+    float SanitizeMax(float v) noexcept
+    {
+      return (std::isfinite(v) && v >= 20.0f) ? v : 100.0f;
+    }
+
+    float SanitizePositive(float v) noexcept
+    {
+      return (std::isfinite(v) && v > 0.0f) ? v : 0.0f;
+    }
+  }  // namespace
+
+  void ShadowPointsTracker::Reset(const OpenStealthConfig& config) noexcept
+  {
+    max_                   = SanitizeMax(config.maxShadowPoints);
+    current_               = max_;
+    hitGainIcdRemaining_   = 0.0f;
+    dodgeGainIcdRemaining_ = 0.0f;
+    drainGraceRemaining_   = 0.0f;
+    gainFlash_             = 0.0f;
+    spendFlash_            = 0.0f;
+    insufficientFlash_     = 0.0f;
+  }
+
+  void ShadowPointsTracker::OnConfigChanged(const OpenStealthConfig& config) noexcept
+  {
+    max_     = SanitizeMax(config.maxShadowPoints);
+    current_ = std::clamp(current_, 0.0f, max_);
+  }
+
+  bool ShadowPointsTracker::Tick(
+    float                    dt,
+    bool                     shroudActive,
+    bool                     isInCombat,
+    const OpenStealthConfig& config) noexcept
+  {
+    const float safeDt = SanitizePositive(dt);
+
+    gainFlash_             = std::max(0.0f, gainFlash_ - safeDt / kGainFlashDurationSec);
+    spendFlash_            = std::max(0.0f, spendFlash_ - safeDt / kSpendFlashDurationSec);
+    insufficientFlash_     = std::max(0.0f, insufficientFlash_ - safeDt / kInsufficientFlashDurationSec);
+    hitGainIcdRemaining_   = std::max(0.0f, hitGainIcdRemaining_ - safeDt);
+    dodgeGainIcdRemaining_ = std::max(0.0f, dodgeGainIcdRemaining_ - safeDt);
+
+    if (!config.enableShadowPoints) {
+      drainGraceRemaining_ = 0.0f;
+      return false;
+    }
+
+    if (!shroudActive) {
+      drainGraceRemaining_ = 0.0f;
+      const float rate     = isInCombat ? SanitizePositive(config.shadowRegenInCombat)
+                                        : SanitizePositive(config.shadowRegenOutOfCombat);
+      if (rate > 0.0f && current_ < max_) {
+        current_ = std::min(max_, current_ + rate * safeDt);
+      }
+      return false;
+    }
+
+    if (!isInCombat) {
+      return false;
+    }
+
+    float drainDt = safeDt;
+    if (drainGraceRemaining_ > 0.0f) {
+      const float consumed = std::min(drainGraceRemaining_, drainDt);
+      drainGraceRemaining_ -= consumed;
+      drainDt -= consumed;
+    }
+
+    const float drainRate = SanitizePositive(config.shroudDrainPerSecInCombat);
+    if (drainDt > 0.0f && drainRate > 0.0f) {
+      current_ = std::max(0.0f, current_ - drainRate * drainDt);
+    }
+
+    return current_ <= 0.0f;
+  }
+
+  bool ShadowPointsTracker::CanEnterShroud(bool isInCombat, const OpenStealthConfig& config) const noexcept
+  {
+    if (!config.enableShadowPoints || !isInCombat) {
+      return true;
+    }
+    const float required = std::max(SanitizePositive(config.shroudMinPointsInCombat),
+                                    SanitizePositive(config.shroudEnterCostInCombat));
+    return current_ + 1e-4f >= required;
+  }
+
+  void ShadowPointsTracker::OnEnterShroud(bool isInCombat, const OpenStealthConfig& config) noexcept
+  {
+    drainGraceRemaining_ = SanitizePositive(config.shroudDrainGraceSec);
+    if (!config.enableShadowPoints || !isInCombat) {
+      return;
+    }
+    const float enterCost = SanitizePositive(config.shroudEnterCostInCombat);
+    if (enterCost > 0.0f) {
+      current_    = std::max(0.0f, current_ - enterCost);
+      spendFlash_ = 1.0f;
+    }
+  }
+
+  bool ShadowPointsTracker::CanAfford(float cost, const OpenStealthConfig& config) const noexcept
+  {
+    if (!config.enableShadowPoints) {
+      return true;
+    }
+    const float safeCost = SanitizePositive(cost);
+    return current_ + 1e-4f >= safeCost;
+  }
+
+  bool ShadowPointsTracker::TrySpend(float cost, const OpenStealthConfig& config) noexcept
+  {
+    if (!config.enableShadowPoints) {
+      return true;
+    }
+    const float safeCost = SanitizePositive(cost);
+    if (safeCost <= 0.0f) {
+      return true;
+    }
+    if (current_ + 1e-4f < safeCost) {
+      TriggerInsufficientFlash();
+      return false;
+    }
+    current_    = std::max(0.0f, current_ - safeCost);
+    spendFlash_ = 1.0f;
+    return true;
+  }
+
+  float ShadowPointsTracker::Grant(float amount) noexcept
+  {
+    const float safeAmt = SanitizePositive(amount);
+    if (safeAmt <= 0.0f) {
+      return 0.0f;
+    }
+    const float prev = current_;
+    current_         = std::min(max_, current_ + safeAmt);
+    const float gained = current_ - prev;
+    if (gained > 1e-4f) {
+      gainFlash_ = 1.0f;
+    }
+    return gained;
+  }
+
+  void ShadowPointsTracker::TriggerInsufficientFlash() noexcept
+  {
+    insufficientFlash_ = 1.0f;
+  }
+
+  MeleeShadowGainResult ShadowPointsTracker::OnCombatMeleeHit(
+    bool                     isBehind,
+    bool                     isMarked,
+    const OpenStealthConfig& config) noexcept
+  {
+    MeleeShadowGainResult result{};
+    if (!config.enableShadowPoints || (!isBehind && !isMarked)) {
+      return result;
+    }
+    if (hitGainIcdRemaining_ > 0.0f) {
+      return result;
+    }
+
+    hitGainIcdRemaining_ = SanitizePositive(config.shadowHitGainIcdSec);
+    if (isBehind && isMarked) {
+      result.pointsGranted   = Grant(config.shadowGainOnMarkedBackstabHit);
+      result.cooldownReduced = SanitizePositive(config.markedBackstabCdReduceSec);
+    } else if (isBehind) {
+      result.pointsGranted = Grant(config.shadowGainOnBackstabHit);
+    } else {
+      result.pointsGranted = Grant(config.shadowGainOnMarkedHit);
+    }
+    return result;
+  }
+
+  float ShadowPointsTracker::OnPlayerDodge(const OpenStealthConfig& config) noexcept
+  {
+    if (!config.enableShadowPoints || dodgeGainIcdRemaining_ > 0.0f) {
+      return 0.0f;
+    }
+    dodgeGainIcdRemaining_ = std::max(0.1f, SanitizePositive(config.shadowDodgeGainIcdSec));
+    return Grant(config.shadowGainOnDodge);
+  }
+
+  float ShadowPointsTracker::OnPlayerKill(bool isAmbushKill, const OpenStealthConfig& config) noexcept
+  {
+    if (!config.enableShadowPoints) {
+      return 0.0f;
+    }
+    const float total = SanitizePositive(config.shadowGainOnKill) +
+                        (isAmbushKill ? SanitizePositive(config.shadowGainAmbushKillBonus) : 0.0f);
+    return Grant(total);
+  }
+
+  ShadowPointsState ShadowPointsTracker::BuildState(
+    bool                     isInCombat,
+    bool                     shroudActive,
+    const OpenStealthConfig& config) const noexcept
+  {
+    const bool isDraining =
+      config.enableShadowPoints && shroudActive && isInCombat && drainGraceRemaining_ <= 0.0f &&
+      config.shroudDrainPerSecInCombat > 0.0f;
+
+    return ShadowPointsState{
+      .enabled           = config.enableShadowPoints,
+      .isInCombat        = isInCombat,
+      .isDraining        = isDraining,
+      .currentPoints     = current_,
+      .maxPoints         = max_,
+      .gainFlash         = gainFlash_,
+      .spendFlash        = spendFlash_,
+      .insufficientFlash = insufficientFlash_,
+    };
+  }
+}  // namespace SITD::Domain

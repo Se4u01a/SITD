@@ -31,14 +31,17 @@ namespace SITD::Domain
   OpenStealthController::OpenStealthController(OpenStealthConfig config) : config_(std::move(config))
   {
     SanitizeConfig(config_);
+    shadowPoints_.Reset(config_);
   }
 
   void OpenStealthController::SetConfig(OpenStealthConfig config) noexcept
   {
     SanitizeConfig(config);
-    config_            = std::move(config);
-    maxCooldown_       = config_.cooldown;
-    remainingCooldown_ = std::min(remainingCooldown_, config_.cooldown);
+    config_ = std::move(config);
+    const float maxCd  = std::max(config_.cooldown, config_.combatCooldown);
+    maxCooldown_       = std::min(maxCooldown_, maxCd);
+    remainingCooldown_ = std::min(remainingCooldown_, maxCd);
+    shadowPoints_.OnConfigChanged(config_);
 
     if (active_) {
       if (config_.duration <= 0.0f) {
@@ -53,8 +56,8 @@ namespace SITD::Domain
         maxDuration_       = config_.duration;
         remainingDuration_ = std::min(remainingDuration_, config_.duration);
       }
-      SyncRenderFrameMetadata(renderFrame_.playerPosition, renderFrame_.playerYawRad);
     }
+    SyncRenderFrameMetadata(renderFrame_.playerPosition, renderFrame_.playerYawRad);
   }
 
   StartResult OpenStealthController::TryStart(const StartRequest& request, std::vector<Command>& outCommands)
@@ -65,15 +68,25 @@ namespace SITD::Domain
     if (!request.ignoreCooldown && remainingCooldown_ > 0.0f) {
       return StartResult::OnCooldown;
     }
+    if (!shadowPoints_.CanEnterShroud(request.isInCombat, config_)) {
+      lastKnownInCombat_ = request.isInCombat;
+      shadowPoints_.TriggerInsufficientFlash();
+      SyncRenderFrameMetadata(renderFrame_.playerPosition, renderFrame_.playerYawRad);
+      return StartResult::InsufficientShadowPoints;
+    }
 
+    lastKnownInCombat_             = request.isInCombat;
     active_                        = true;
-    pendingCloseActivationCheck_   = true;
+    closeActivationCheckArmed_     = true;
+    closeActivationGraceRemaining_ = std::max(0.0f, config_.closeActivationGraceSeconds);
+    prevHoldRejected_              = false;
     ambushAvailable_               = true;
     ambushWindowRemaining_         = 0.0f;
     maxThreatProgress_             = 0.0f;
     dashHoldElapsed_               = 0.0f;
     dashHoldTargetId_              = 0u;
     lastBreakReason_               = BreakReason::None;
+    shadowPoints_.OnEnterShroud(request.isInCombat, config_);
 
     if (request.useDefaultDuration) {
       if (config_.duration <= 0.0f) {
@@ -95,9 +108,10 @@ namespace SITD::Domain
       remainingDuration_ = maxDuration_;
     }
 
-    maxCooldown_ = config_.cooldown;
+    const float enterCd = EffectiveCooldown(request.isInCombat);
+    maxCooldown_        = enterCd;
     if (!config_.pauseCooldownWhileActive) {
-      remainingCooldown_ = config_.cooldown;
+      remainingCooldown_ = enterCd;
     }
 
     for (auto& [id, track] : tracks_) {
@@ -119,7 +133,7 @@ namespace SITD::Domain
     return StartResult::Accepted;
   }
 
-  StartResult OpenStealthController::ToggleHotkey(std::vector<Command>& outCommands)
+  StartResult OpenStealthController::ToggleHotkey(std::vector<Command>& outCommands, bool isInCombat)
   {
     if (active_) {
       if (!config_.hotkeyCanCancelShroud) {
@@ -131,6 +145,7 @@ namespace SITD::Domain
     StartRequest req{};
     req.useDefaultDuration = true;
     req.ignoreCooldown     = false;
+    req.isInCombat         = isInCombat;
     return TryStart(req, outCommands);
   }
 
@@ -139,15 +154,18 @@ namespace SITD::Domain
     if (!active_) {
       return;
     }
-    StopInternal(reason, /*clearAmbush=*/true, /*triggerCooldown=*/true, outCommands);
+    StopInternal(reason, /*clearAmbush=*/true, /*triggerCooldown=*/true, outCommands, lastKnownInCombat_);
   }
 
   void OpenStealthController::Reset(std::vector<Command>& outCommands)
   {
-    const bool wasActive = active_;
+    const bool wasActive           = active_;
     active_                        = false;
     unlimited_                     = false;
-    pendingCloseActivationCheck_   = false;
+    closeActivationCheckArmed_     = false;
+    closeActivationGraceRemaining_ = 0.0f;
+    lastKnownInCombat_             = false;
+    prevHoldRejected_              = false;
     remainingDuration_             = 0.0f;
     maxDuration_                   = 0.0f;
     remainingCooldown_             = 0.0f;
@@ -157,9 +175,13 @@ namespace SITD::Domain
     dashHoldTargetId_              = 0u;
     ambushAvailable_               = false;
     ambushWindowRemaining_         = 0.0f;
+    lastAmbushTargetFormId_        = 0u;
+    lastAmbushKillWindowRemaining_ = 0.0f;
     lastBreakReason_               = BreakReason::LifecycleReset;
+    shadowPoints_.Reset(config_);
     tracks_.clear();
     renderFrame_ = {};
+    SyncRenderFrameMetadata({}, 0.0f);
 
     if (wasActive) {
       Command cmd{};
@@ -172,6 +194,26 @@ namespace SITD::Domain
   void OpenStealthController::Tick(const FrameInput& input, std::vector<Command>& outCommands)
   {
     const float dt = SanitizeDelta(input.deltaSeconds);
+
+    bool anyEnemyInCombat = false;
+    for (const auto& enemy : input.enemies) {
+      if (enemy.actorFormId != 0 && enemy.isInCombat) {
+        const float dist = Distance3D(input.playerPosition, enemy.position);
+        if (std::isfinite(dist) && dist <= config_.scanRadius) {
+          anyEnemyInCombat = true;
+          break;
+        }
+      }
+    }
+    const bool effectiveInCombat = input.isPlayerInCombat || anyEnemyInCombat;
+    lastKnownInCombat_           = effectiveInCombat;
+
+    if (lastAmbushKillWindowRemaining_ > 0.0f) {
+      lastAmbushKillWindowRemaining_ = std::max(0.0f, lastAmbushKillWindowRemaining_ - dt);
+      if (lastAmbushKillWindowRemaining_ <= 0.0f) {
+        lastAmbushTargetFormId_ = 0u;
+      }
+    }
 
     // 1. Always tick HighAlert timers on all tracked actors (persists across exit/re-entry).
     for (auto& [id, track] : tracks_) {
@@ -194,6 +236,9 @@ namespace SITD::Domain
       }
     }
 
+    // 3b. Tick mixed Shadow Points economy (regen while inactive, drain in combat while active after grace).
+    const bool shadowDepleted = shadowPoints_.Tick(dt, active_, effectiveInCombat, config_);
+
     if (!active_) {
       for (auto& [id, track] : tracks_) {
         track.coneProgress = 0.0f;
@@ -202,8 +247,15 @@ namespace SITD::Domain
       maxThreatProgress_        = 0.0f;
       dashHoldElapsed_          = 0.0f;
       dashHoldTargetId_         = 0u;
+      prevHoldRejected_         = false;
       renderFrame_.ambushMarker = {};
       renderFrame_.enemies.clear();
+      SyncRenderFrameMetadata(input.playerPosition, input.playerYawRad);
+      return;
+    }
+
+    if (shadowDepleted) {
+      StopInternal(BreakReason::OutOfShadowPoints, /*clearAmbush=*/true, /*triggerCooldown=*/true, outCommands, effectiveInCombat);
       SyncRenderFrameMetadata(input.playerPosition, input.playerYawRad);
       return;
     }
@@ -212,7 +264,7 @@ namespace SITD::Domain
     if (!unlimited_) {
       remainingDuration_ = std::max(0.0f, remainingDuration_ - dt);
       if (remainingDuration_ <= 0.0f) {
-        StopInternal(BreakReason::TimerExpired, /*clearAmbush=*/true, /*triggerCooldown=*/true, outCommands);
+        StopInternal(BreakReason::TimerExpired, /*clearAmbush=*/true, /*triggerCooldown=*/true, outCommands, effectiveInCombat);
         SyncRenderFrameMetadata(input.playerPosition, input.playerYawRad);
         return;
       }
@@ -220,14 +272,20 @@ namespace SITD::Domain
 
     // 5. Sprint break check (disabled by default when BreakOnSprint = false).
     if (input.isPlayerSprinting && config_.breakOnSprint) {
-      StopInternal(BreakReason::Sprint, /*clearAmbush=*/true, /*triggerCooldown=*/true, outCommands);
+      StopInternal(BreakReason::Sprint, /*clearAmbush=*/true, /*triggerCooldown=*/true, outCommands, effectiveInCombat);
       SyncRenderFrameMetadata(input.playerPosition, input.playerYawRad);
       return;
     }
 
-    // 6. Update tracked enemies, alert cones, close-activation HighAlert, and render frame.
-    const bool runCloseCheck     = pendingCloseActivationCheck_;
-    pendingCloseActivationCheck_ = false;
+    // 6. Update tracked enemies, alert cones, close-activation HighAlert (after grace buffer), and render frame.
+    bool runCloseCheck = false;
+    if (closeActivationCheckArmed_) {
+      closeActivationGraceRemaining_ = std::max(0.0f, closeActivationGraceRemaining_ - dt);
+      if (closeActivationGraceRemaining_ <= 0.0f) {
+        runCloseCheck              = true;
+        closeActivationCheckArmed_ = false;
+      }
+    }
 
     renderFrame_.enemies.clear();
     renderFrame_.enemies.reserve(input.enemies.size());
@@ -357,11 +415,12 @@ namespace SITD::Domain
                              ? input.crosshairTarget.torsoPosition
                              : Vec3{input.crosshairTarget.position.x, input.crosshairTarget.position.y, input.crosshairTarget.position.z + 85.0f};
         renderFrame_.ambushMarker = AmbushTargetMarker{
-          .valid          = true,
-          .actorFormId    = input.crosshairTarget.actorFormId,
-          .worldPos       = torso,
-          .distance       = Distance3D(input.playerPosition, input.crosshairTarget.position),
-          .chargeProgress = 0.0f,
+          .valid           = true,
+          .hasEnoughPoints = shadowPoints_.CanAfford(config_.shadowBlinkCost, config_),
+          .actorFormId     = input.crosshairTarget.actorFormId,
+          .worldPos        = torso,
+          .distance        = Distance3D(input.playerPosition, input.crosshairTarget.position),
+          .chargeProgress  = 0.0f,
         };
       }
     }
@@ -398,29 +457,43 @@ namespace SITD::Domain
       reveal.wasBehindEnemy          = detectorBehind;
       outCommands.push_back(reveal);
 
-      StopInternal(BreakReason::DetectedByCone, /*clearAmbush=*/true, /*triggerCooldown=*/true, outCommands);
+      StopInternal(BreakReason::DetectedByCone, /*clearAmbush=*/true, /*triggerCooldown=*/true, outCommands, effectiveInCombat);
     }
 
     // 8. Hold-hotkey (X) Shadow Blink charge ring around the focused assassin diamond.
+    if (!input.isHotkeyHeldForDash) {
+      prevHoldRejected_ = false;
+    }
     if (active_ && config_.enableShadowDash && config_.shadowDashOnHoldHotkey && input.isHotkeyHeldForDash &&
         input.hasValidAmbushWeapon && renderFrame_.ambushMarker.valid && activeDashPlan.shouldDash) {
-      if (dashHoldTargetId_ != renderFrame_.ambushMarker.actorFormId) {
-        dashHoldElapsed_  = 0.0f;
-        dashHoldTargetId_ = renderFrame_.ambushMarker.actorFormId;
-      }
-      dashHoldElapsed_ += dt;
-      const float holdDur = std::max(0.05f, config_.shadowDashHoldDuration);
-      const float prog    = std::clamp(dashHoldElapsed_ / holdDur, 0.0f, 1.0f);
-      renderFrame_.ambushMarker.chargeProgress = prog;
-      if (prog >= 1.0f) {
-        const float extraDashWindow = EmitShadowDashCommand(
-          input.crosshairTarget.actorFormId,
-          input.playerPosition,
-          input.crosshairTarget.position,
-          activeDashPlan,
-          outCommands);
-        ambushWindowRemaining_ = config_.ambushWindow + extraDashWindow;
-        StopInternal(BreakReason::DaggerAttack, /*clearAmbush=*/false, /*triggerCooldown=*/true, outCommands);
+      if (!renderFrame_.ambushMarker.hasEnoughPoints) {
+        dashHoldElapsed_                         = 0.0f;
+        dashHoldTargetId_                        = 0u;
+        renderFrame_.ambushMarker.chargeProgress = 0.0f;
+        if (!prevHoldRejected_) {
+          shadowPoints_.TriggerInsufficientFlash();
+          prevHoldRejected_ = true;
+        }
+      } else {
+        if (dashHoldTargetId_ != renderFrame_.ambushMarker.actorFormId) {
+          dashHoldElapsed_  = 0.0f;
+          dashHoldTargetId_ = renderFrame_.ambushMarker.actorFormId;
+        }
+        dashHoldElapsed_ += dt;
+        const float holdDur                      = std::max(0.05f, config_.shadowDashHoldDuration);
+        const float prog                         = std::clamp(dashHoldElapsed_ / holdDur, 0.0f, 1.0f);
+        renderFrame_.ambushMarker.chargeProgress = prog;
+        if (prog >= 1.0f) {
+          (void)shadowPoints_.TrySpend(config_.shadowBlinkCost, config_);
+          const float extraDashWindow = EmitShadowDashCommand(
+            input.crosshairTarget.actorFormId,
+            input.playerPosition,
+            input.crosshairTarget.position,
+            activeDashPlan,
+            outCommands);
+          ambushWindowRemaining_ = config_.ambushWindow + extraDashWindow;
+          StopInternal(BreakReason::DaggerAttack, /*clearAmbush=*/false, /*triggerCooldown=*/true, outCommands, effectiveInCombat);
+        }
       }
     } else {
       dashHoldElapsed_                         = 0.0f;
@@ -467,22 +540,27 @@ namespace SITD::Domain
           config_,
           targetVisualRadius);
         if (plan.shouldDash) {
-          extraDashWindow = EmitShadowDashCommand(
-            intent.crosshairTarget.actorFormId,
-            intent.playerPosition,
-            intent.crosshairTarget.position,
-            plan,
-            outCommands);
+          if (shadowPoints_.CanAfford(config_.shadowBlinkCost, config_)) {
+            (void)shadowPoints_.TrySpend(config_.shadowBlinkCost, config_);
+            extraDashWindow = EmitShadowDashCommand(
+              intent.crosshairTarget.actorFormId,
+              intent.playerPosition,
+              intent.crosshairTarget.position,
+              plan,
+              outCommands);
+          } else {
+            shadowPoints_.TriggerInsufficientFlash();
+          }
         }
       }
 
       ambushWindowRemaining_ = config_.ambushWindow + extraDashWindow;
-      StopInternal(BreakReason::DaggerAttack, /*clearAmbush=*/false, /*triggerCooldown=*/true, outCommands);
+      StopInternal(BreakReason::DaggerAttack, /*clearAmbush=*/false, /*triggerCooldown=*/true, outCommands, lastKnownInCombat_);
       return true;
     }
 
     if (config_.breakOnNonDaggerAttack) {
-      StopInternal(BreakReason::NonDaggerAttack, /*clearAmbush=*/true, /*triggerCooldown=*/true, outCommands);
+      StopInternal(BreakReason::NonDaggerAttack, /*clearAmbush=*/true, /*triggerCooldown=*/true, outCommands, lastKnownInCombat_);
     }
     return false;
   }
@@ -501,7 +579,7 @@ namespace SITD::Domain
     ambushWindowRemaining_ = 0.0f;
 
     if (active_) {
-      StopInternal(BreakReason::DaggerAttack, /*clearAmbush=*/true, /*triggerCooldown=*/true, outCommands);
+      StopInternal(BreakReason::DaggerAttack, /*clearAmbush=*/true, /*triggerCooldown=*/true, outCommands, lastKnownInCombat_);
     }
     return true;
   }
@@ -509,40 +587,74 @@ namespace SITD::Domain
   void OpenStealthController::OnSpellCast(std::vector<Command>& outCommands)
   {
     if (active_ && config_.breakOnSpellCast) {
-      StopInternal(BreakReason::SpellCast, /*clearAmbush=*/true, /*triggerCooldown=*/true, outCommands);
+      StopInternal(BreakReason::SpellCast, /*clearAmbush=*/true, /*triggerCooldown=*/true, outCommands, lastKnownInCombat_);
     }
   }
 
   void OpenStealthController::OnActivateObject(std::vector<Command>& outCommands)
   {
     if (active_ && config_.breakOnActivate) {
-      StopInternal(BreakReason::Activate, /*clearAmbush=*/true, /*triggerCooldown=*/true, outCommands);
+      StopInternal(BreakReason::Activate, /*clearAmbush=*/true, /*triggerCooldown=*/true, outCommands, lastKnownInCombat_);
     }
   }
 
   void OpenStealthController::OnDamageTaken(std::vector<Command>& outCommands)
   {
     if (active_ && config_.breakOnDamageTaken) {
-      StopInternal(BreakReason::DamageTaken, /*clearAmbush=*/true, /*triggerCooldown=*/true, outCommands);
+      StopInternal(BreakReason::DamageTaken, /*clearAmbush=*/true, /*triggerCooldown=*/true, outCommands, lastKnownInCombat_);
     }
   }
 
   void OpenStealthController::OnEquipNonDagger(std::vector<Command>& outCommands)
   {
     if (active_ && config_.breakOnEquipNonDagger) {
-      StopInternal(BreakReason::NonDaggerEquip, /*clearAmbush=*/true, /*triggerCooldown=*/true, outCommands);
+      StopInternal(BreakReason::NonDaggerEquip, /*clearAmbush=*/true, /*triggerCooldown=*/true, outCommands, lastKnownInCombat_);
     }
   }
 
-  bool OpenStealthController::OnPlayerKill() noexcept
+  void OpenStealthController::OnAmbushHit(std::uint32_t targetFormId) noexcept
   {
-    if (!config_.resetCooldownOnKill) {
-      return false;
+    lastAmbushTargetFormId_        = targetFormId;
+    lastAmbushKillWindowRemaining_ = 1.5f;
+  }
+
+  bool OpenStealthController::OnPlayerKill(std::uint32_t victimFormId) noexcept
+  {
+    const bool isAmbushKill =
+      (lastAmbushKillWindowRemaining_ > 0.0f) &&
+      (victimFormId == 0u || lastAmbushTargetFormId_ == 0u || victimFormId == lastAmbushTargetFormId_);
+    if (isAmbushKill) {
+      lastAmbushTargetFormId_        = 0u;
+      lastAmbushKillWindowRemaining_ = 0.0f;
     }
-    const bool hadCooldown = (remainingCooldown_ > 0.0f);
-    remainingCooldown_     = 0.0f;
-    renderFrame_.remainingCooldown = 0.0f;
+
+    (void)shadowPoints_.OnPlayerKill(isAmbushKill, config_);
+
+    bool hadCooldown = false;
+    if (config_.resetCooldownOnKill) {
+      hadCooldown                    = (remainingCooldown_ > 0.0f);
+      remainingCooldown_             = 0.0f;
+      renderFrame_.remainingCooldown = 0.0f;
+    }
+    SyncRenderFrameMetadata(renderFrame_.playerPosition, renderFrame_.playerYawRad);
     return hadCooldown;
+  }
+
+  float OpenStealthController::OnCombatMeleeHit(bool isBehind, bool isMarked) noexcept
+  {
+    const auto res = shadowPoints_.OnCombatMeleeHit(isBehind, isMarked, config_);
+    if (res.cooldownReduced > 0.0f && remainingCooldown_ > 0.0f) {
+      remainingCooldown_ = std::max(0.0f, remainingCooldown_ - res.cooldownReduced);
+    }
+    SyncRenderFrameMetadata(renderFrame_.playerPosition, renderFrame_.playerYawRad);
+    return res.pointsGranted;
+  }
+
+  float OpenStealthController::OnPlayerDodge() noexcept
+  {
+    const float gained = shadowPoints_.OnPlayerDodge(config_);
+    SyncRenderFrameMetadata(renderFrame_.playerPosition, renderFrame_.playerYawRad);
+    return gained;
   }
 
   void OpenStealthController::SetMarkedEnemies(std::span<const TurnSlowMarkVisual> marks)
@@ -595,20 +707,28 @@ namespace SITD::Domain
     return extraDashWindow;
   }
 
+  float OpenStealthController::EffectiveCooldown(bool isInCombat) const noexcept
+  {
+    return isInCombat ? std::max(config_.cooldown, config_.combatCooldown) : config_.cooldown;
+  }
+
   void OpenStealthController::StopInternal(
     BreakReason           reason,
     bool                  clearAmbush,
     bool                  triggerCooldown,
-    std::vector<Command>& outCommands)
+    std::vector<Command>& outCommands,
+    bool                  isInCombat)
   {
-    active_                      = false;
-    unlimited_                   = false;
-    pendingCloseActivationCheck_ = false;
-    remainingDuration_           = 0.0f;
-    maxThreatProgress_           = 0.0f;
-    dashHoldElapsed_             = 0.0f;
-    dashHoldTargetId_            = 0u;
-    lastBreakReason_             = reason;
+    active_                        = false;
+    unlimited_                     = false;
+    closeActivationCheckArmed_     = false;
+    closeActivationGraceRemaining_ = 0.0f;
+    prevHoldRejected_              = false;
+    remainingDuration_             = 0.0f;
+    maxThreatProgress_             = 0.0f;
+    dashHoldElapsed_               = 0.0f;
+    dashHoldTargetId_              = 0u;
+    lastBreakReason_               = reason;
 
     if (clearAmbush) {
       ambushAvailable_       = false;
@@ -616,8 +736,9 @@ namespace SITD::Domain
     }
 
     if (triggerCooldown && config_.pauseCooldownWhileActive) {
-      remainingCooldown_ = config_.cooldown;
-      maxCooldown_       = config_.cooldown;
+      const float cd     = EffectiveCooldown(isInCombat);
+      remainingCooldown_ = cd;
+      maxCooldown_       = cd;
     }
 
     for (auto& [id, track] : tracks_) {
@@ -645,6 +766,7 @@ namespace SITD::Domain
     renderFrame_.maxThreatProgress = maxThreatProgress_;
     renderFrame_.playerPosition    = playerPos;
     renderFrame_.playerYawRad      = playerYawRad;
+    renderFrame_.shadowPoints      = shadowPoints_.BuildState(lastKnownInCombat_, active_, config_);
   }
 
   void OpenStealthController::PruneInactiveTracks()

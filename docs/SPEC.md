@@ -11,7 +11,8 @@
 - **Входит в scope v0.1:**
   - собственный встроенный слой невидимости (адаптированные наработки из `SOF9`: перехват `DoDetect`, `SetActorsDetectionEvent`, подавление `ActorKnowledge` / `CombatGroup` / bump-detection, прозрачность `SetAlpha`/`UpdateAlpha`, теневой шейдер `DA02ArmorShadow`, настраиваемый бонус скорости `SpeedMult` с cosave-защитой `'SITD'`/`'SPDB'`);
   - сессия `Shroud of Shadow` (вход по хоткею `X`, `HotkeyCanCancelShroud = 0` — повторное нажатие `X` не выключает режим, а зажатие `X` на `0.50 с` с фокусом на цели запускает `Shadow Blink` / `Shadow Dash`; поддержка конечного таймера и безлимитного режима `<= 0` через API, кулдаун с паузой во время активности);
-  - расчёт зон видимости живых не-союзных NPC по формуле `PlayerSneak` vs `EnemyLevel` с клампами `[MinRadius, MaxRadius]`, множителем опасного врага (`EnemyLevel >= PlayerSneak + k`), `High Alert`, множителем боя (`CombatRadiusMult = 1.5`) и **ограничением по вертикали (`VerticalUpRatio = 0.35`, `VerticalDownRatio = 0.35`, суммарно 70% от `effectiveRadius`)** (**режим `VisionConeOnly = 1` по умолчанию**: основной сектор `90°` `±45°`, периферийные крылья по `30°` слева и справа `45°..75°` с замедленным заполнением `PeripheralSpeedMult = 0.45`, и полная слепая зона `210°` за спиной врага — со спины враги игрока не замечают);
+  - расчёт зон видимости живых не-союзных NPC по формуле `PlayerSneak` vs `EnemyLevel` с клампами `[MinRadius, MaxRadius]`, множителем опасного врага (`EnemyLevel >= PlayerSneak + k`), перебалансированным `High Alert` (`HighAlertRadiusMult = 1.15`, `HighAlertSpeedMult = 2.10`, буфер прощения близкой активации `CloseActivationGraceSeconds = 0.80`), множителем боя (`CombatRadiusMult = 1.5`) и **ограничением по вертикали (`VerticalUpRatio = 0.35`, `VerticalDownRatio = 0.35`, суммарно 70% от `effectiveRadius`)** (**режим `VisionConeOnly = 1` по умолчанию**: основной сектор `90°` `±45°`, периферийные крылья по `30°` слева и справа `45°..75°` с замедленным заполнением `PeripheralSpeedMult = 0.45`, и полная слепая зона `210°` за спиной врага — со спины враги игрока не замечают);
+  - визуальное приглушение мирных/нейтральных NPC (`NeutralNpcConeAlpha = 0.22` по умолчанию; враждебные, в бою, под `High Alert`, с заполняющимся конусом или в прицеле остаются на полной яркости);
   - механика растущего красного конуса поиска (поворот к игроку `coneYaw`, рост от центра к границе круга при нахождении в зоне видимости и наличии LOS, откат на последнем `coneYaw`, `High Alert` на всю `CombatGroup` в бою или `detectLevel = 100` без принудительного агра вне боя);
   - сохранение скрытности при беге и **спринте** (`BreakOnSprint = 0` по умолчанию), флаговые правила раннего срыва (`BreakOnSpellCast`, `BreakOnNonDaggerAttack`, `BreakOnActivate`, `BreakOnDamageTaken`);
   - система **`Ambush` кинжалом** (полноценная стоячая сник-атака с расчётом перков и иммунитетов `Requiem` + `Precision`, C++ колбэки `SITDAPI`, `ModCallbackEvent("SITD_AmbushHit")`, опциональный `AmbushSpell`) + конфигурируемый рывок **`Shadow Dash`** к врагу в прицеле при атаке из `Shroud of Shadow`;
@@ -19,9 +20,10 @@
   - публичный C++ ABI (`include/ShadowsInTheDarknessAPI.h`) и Papyrus-обёртки.
 - **Вынесено в последующие этапы (v0.2+, не входит в v0.1, но учитывается в границах домена):**
   - отдельные правила для **лука** в `Shroud of Shadow` (Этап 8);
-  - ресурс **«Очки тьмы»** — генерация и траты (Этап 9);
-  - **бессмертные теневые фантомы**, отвлекающие и иногда атакующие врагов с опорой на `GhostTrails` (Этап 10);
-  - Фаза 2 рендера: нативный `D3D11DecalRenderer` с чтением Z-буфера (Этап 7).
+  - **бессмертные теневые фантомы**, отвлекающие и иногда атакующие врагов с опорой на `GhostTrails` (Этап 10, резерв стоимости `40` Очков тьмы уже заложен в баланс);
+  - Фаза 2 рендера: нативный `D3D11DecalRenderer` с чтением Z-буфера (Этап 7 — **выполнен в Этапе 3.2**).
+- **Включено в v0.2 Фаза 1 (Этап 9):**
+  - ресурс **«Очки тьмы» (`Shadow Points`)** со смешанным восстановлением (пассивный реген + мгновенные триггеры боя), раздельным бюджетом `Shroud of Shadow` вне боя / в бою, боевым кулдауном `CombatCooldown = 4.0`, стоимостью `Shadow Blink = 20`, бонусами по иммунным (`ImmuneBackstabMult = 1.60`) и отмеченным (`MarkBackstabDamageMult = 1.20`) целям со спины и векторным виджетом **«5 Осколков Тени»** (`Shadow Shards`).
 
 ---
 
@@ -35,7 +37,8 @@
 - **Длительность:**
   - `Duration = 0.0` — безлимитный режим (временно выставлено по умолчанию на время тестов); `Duration > 0.0` (`[0.5..3600.0]`) — конечный таймер.
   - В API `useDefaultDuration == false` и `durationSeconds <= 0.0` также задают безлимитный режим.
-- **Кулдаун (`Cooldown`, временно `0.0` на время тестов; боевой дефолт `8.0` с) и сброс при убийстве:**
+- **Кулдаун (`Cooldown = 0.0` вне боя, `CombatCooldown = 4.0` с в бою) и сброс при убийстве:**
+  - В бою после выхода из `Shroud of Shadow` действует эффективный кулдаун `max(Cooldown, CombatCooldown)` (вне боя — `Cooldown`).
   - Если `PauseCooldownWhileActive = true` (по умолчанию, стиль PoE2), КД начинает убывать только после выхода из `Shroud of Shadow`.
   - Если `ResetCooldownOnKill = true` (по умолчанию), убийство врага игроком мгновенно обнуляет текущий кулдаун `Shroud of Shadow`.
 - **Тень-фантом и шлейф рывка (`[Phantom]`):**
@@ -95,7 +98,9 @@ $$M_{\text{combat}} = \text{isInCombat}\ ?\ \text{CombatRadiusMult}\ :\ 1.0$$
     2. Снятие встроенного слоя невидимости (`DetectionOverrides` + `PlayerVisualController`);
     3. **Если враг враждебен / в бою:** раскрытие актуальной позиции игрока заметившему и всей его `CombatGroup` (`detectLevel = 100`, `kTargetKnown`, `lastKnownLoc = playerPos`) + наложение `HighAlert` (`HighAlertDuration`, дефолт `7.0 с`) на заметившего и **всех членов его `CombatGroup`**;
     4. **Если NPC нейтральный вне боя:** просто раскрытие `detectLevel = 100` в `ActorKnowledge` **без принудительного перевода в бой / агра** (плюс `HighAlert` на самого NPC).
-- **Близкая активация (`High Alert`):** если игрок активирует `Shroud of Shadow` уже внутри видимой зоны врага (`zone != Outside` или `VisionConeOnly = 0`), при `hasLOS = true` и дистанции `<= effectiveRadius * CloseActivationRatio`, на этого врага сразу вешается `High Alert`. Со спины врага `High Alert` при активации **не** срабатывает.
+- **Близкая активация (`High Alert`) и буфер прощения (`CloseActivationGraceSeconds = 0.80`):** если игрок активирует `Shroud of Shadow` уже внутри видимой зоны врага (`zone != Outside` или `VisionConeOnly = 0`), при `hasLOS = true` и дистанции `<= effectiveRadius * CloseActivationRatio`, запускается буфер прощения `CloseActivationGraceSeconds` (`0.80 с`). Проверка срабатывает только по истечении этого буфера: если игрок за `0.80 с` успел уйти за спину врага, за укрытие или прыгнуть блинком — штрафной `High Alert` не вешается. При `CloseActivationGraceSeconds = 0.0` проверка выполняется на первом кадре. Со спины врага `High Alert` при активации **не** срабатывает.
+- **Перебалансировка `High Alert`:** акцент перенесён с раздутия радиуса на скорость реакции — `HighAlertRadiusMult = 1.15` (вместо `1.30`) и `HighAlertSpeedMult = 2.10` (вместо `1.75`).
+- **Фильтрация мирных NPC:** `NeutralNpcConeAlpha = 0.22` приглушает конусы спокойных нейтральных жителей (и исключает их из `unionSd` тёмной внешней полутени); враждебные NPC, NPC в бою, под `High Alert`, с заполняющимся конусом или взятые в прицел всегда отображаются с полной яркостью `1.0`.
 
 ### 2.4. Система `Ambush` (кинжал v0.1) и `Shadow Dash`
 - **Квалификация оружия (`RequireDagger = 1` по умолчанию):**
@@ -113,28 +118,48 @@ $$M_{\text{combat}} = \text{isInCombat}\ ?\ \text{CombatRadiusMult}\ :\ 1.0$$
   - Цель механики — дать игроку окно после сник-атаки в спину, чтобы успеть нанести серию ударов с двух рук за спиной врага.
   - При `EnableTurnSlowMark = 1` сник-атака (если `MarkOnlyFromBehind = 1`, то только со спины, после парного бэкстаба или `ShadowDash` за спину) вешает на цель метку на `MarkDuration` (`5.0 с`), ограничивающую скорость поворота врага по оси yaw (`a_deltaAngle.z` масштабируется на `MarkTurnSpeedMult = 0.70` — на 30% медленнее базовой; опциональный потолок `MarkMaxTurnDegPerSec = 0.0` град/с отключён по умолчанию) через lock-free vtable-хук `VTABLE_Character[0]` слот `0x11A` (`Character::ModifyMovementData`, `REL::ID(36965)`, только для NPC). Поле `middleHigh->rotationSpeed.z` намеренно **не** перезаписывается, чтобы не ломать интегратор скорости `MovementHandlerAgentAngleController` (`ID 90085`).
   - Метка **сохраняется после выхода из `Shroud of Shadow`**, поддерживает до `8` целей одновременно (при переполнении вытесняется цель с наименьшим оставшимся временем) и отображается в мире отдельным 3D-сигилом с радиальным таймером (`EnableMarkVisual = 1`).
-- **Полноценная стоячая сник-атака (`ApplySneakAttack = 1`):**
+- **Полноценная стоячая сник-атака (`ApplySneakAttack = 1`), бонусы по иммунным и отмеченным целям:**
   - При попадании во время `AmbushWindow` система обеспечивает **полный расчёт сник-атаки** (`RE::HitData::Flag::kSneakAttack` + корректная работа перков `EntryPoint::kModSneakAttackMult` и сохранение иммунитетов `Requiem`, даже если игрок стоит в полный рост).
+  - Если цель иммунна к сник-криту (`finalMult <= 1.0`, флаг `kSneakAttack` не выставился), а удар нанесён со спины (`isBackstab == true`), применяется умеренный тактический множитель `ImmuneBackstabMult = 1.60` (без постановки флага `kSneakAttack`, чтобы не ломать иммунитеты сборки).
+  - Вне `AmbushWindow` удары кинжалом (или допустимым мили-оружием при `RequireDagger = 0`) со спины по врагу под `Shadow Mark` получают множитель `MarkBackstabDamageMult = 1.20`.
 - **Конвейер `AmbushDispatcher`:**
   1. Формирует `AmbushContext` (`targetFormId`, `weaponFormId`, `baseDamage`, `bonusDamage = 0`, `damageMultiplier = 1`, `isRanged = false`, `applySneakAttack = config.applySneakAttack`).
   2. Вызывает зарегистрированные C++ колбэки (`SITDAPI::AmbushCallback`).
   3. Применяет `bonusDamage` и `damageMultiplier` к урону в `HitData`, а при `ctx.applySneakAttack == true` — полный расчёт сник-атаки.
   4. Отправляет `SKSE::ModCallbackEvent("SITD_AmbushHit")` и при заданном `AmbushSpell` кастует заклинание на цель.
 
+### 2.5. Ресурс «Очки тьмы» (`Shadow Points`) и виджет «5 Осколков Тени»
+- **Пул:** `0..MaxShadowPoints` (`100.0`, 5 осколков по `20.0`). При загрузке/сбросе запас полный (`100`). При `EnableShadowPoints = 0` все ограничения и расход ресурса отключены.
+- **Смешанное восстановление (пассивный реген приостанавливается во время активного `Shroud of Shadow`):**
+  - Вне боя: `ShadowRegenOutOfCombat = +12.0 / с` (полное восстановление за `~8 с`).
+  - В бою: `ShadowRegenInCombat = +3.0 / с` (1 осколок за `~6.7 с`).
+  - Убийство врага: `ShadowGainOnKill = +35.0` (+ бонус `ShadowGainAmbushKillBonus = +15.0`, итого `+50` за `Ambush`-убийство в окне `1.5 с` после удара) и мгновенный сброс КД `Shroud`.
+  - Удар в спину в бою (вне `Shroud`, ICD `ShadowHitGainIcdSec = 0.35 с`): `+10.0` (`ShadowGainOnBackstabHit`); удар по `Shadow Mark` спереди/сбоку: `+6.0` (`ShadowGainOnMarkedHit`); удар со спины по `Shadow Mark`: `+14.0` (`ShadowGainOnMarkedBackstabHit`) и срез КД `Shroud` на `MarkedBackstabCdReduceSec = 1.0 с`.
+  - Уклонение в бою (`TUDM`/`TK Dodge`/`MCO`, рядом с враждебным/боевым врагом в радиусе `ShadowDodgeEnemyRadius = 300.0`, ICD `ShadowDodgeGainIcdSec = 1.80 с`): `ShadowGainOnDodge = +15.0`.
+- **Траты и раздельный бюджет «вне боя / в бою»:**
+  - Вход в `Shroud` вне боя: `0` (свободная разведка); поддержание вне боя: `0 / с`.
+  - Вход в `Shroud` в бою: требует `>= max(ShroudMinPointsInCombat(20), ShroudEnterCostInCombat(15))`, списывает `15.0` (при нехватке вход отклоняется, вспышка нехватки на виджете).
+  - Поддержание `Shroud` в бою: пауза `ShroudDrainGraceSec = 0.50 с`, затем расход `ShroudDrainPerSecInCombat = 8.0 / с`; при достижении `0` покров снимается (`BreakReason::OutOfShadowPoints`) и запускается `CombatCooldown = 4.0 с`.
+  - Ближний `Ambush` (ЛКМ): `0`.
+  - `Shadow Blink` (удержание `X` или `ShadowDashOnAttack`): списывает `ShadowBlinkCost = 20.0` (при нехватке удержание не заряжается, ромб тускнеет и виджет вспыхивает багровым; для `ShadowDashOnAttack` происходит откат на бесплатный ближний `Ambush`).
+  - Резерв под Этап 10 (фантом-приманка): `40.0` (2 осколка).
+- **Виджет «5 Осколков Тени» (`Shadow Shards`):** 5 вытянутых ромбов-кристаллов с филигранной дугой по центру внизу (`ShadowWidgetPosX = 0.50`, `ShadowWidgetPosY = 0.885`, `ShadowWidgetScale = 1.0`), плавное заполнение снизу вверх (точный выпуклый полигон), мениск активного осколка, фиолетовая вспышка при приходе очков, багровая пульсация при нехватке, компактный микро-бар боевого КД под рельсой и авто-скрытие вне боя при `100%` (`ShadowWidgetAutoHide = 1`).
+
 ---
 
 ## 3. Схема конфигурации (`config/ShadowsInTheDarkness.ini`)
 
 Все ключи проверяются авто-инвариантом `ini_sync` (`tools/VerifyInvariants.py`):
-- `[Timings]`: `Duration`, `Cooldown`, `PauseCooldownWhileActive`, `ResetCooldownOnKill`, `AmbushWindow`, `HighAlertDuration`
+- `[Timings]`: `Duration`, `Cooldown`, `CombatCooldown`, `PauseCooldownWhileActive`, `ResetCooldownOnKill`, `AmbushWindow`, `HighAlertDuration`
 - `[Shroud]`: `SpeedBonus`, `PlayerStealthAlpha`, `ShadowEffectShader`, `ShroudEnterSound`, `ShroudAmbientVolume`, `CountAsSneaking`, `RequireDaggerToEnter`, `BreakOnEquipNonDagger`, `BreakOnSprint`, `BreakOnSpellCast`, `BreakOnNonDaggerAttack`, `BreakOnActivate`, `BreakOnDamageTaken`
 - `[Phantom]`: `EnableEntryPhantom`, `EntryPhantomDuration`, `UseGhostTrailsDefault`, `PhantomColorRGBA`, `PhantomIntensity`, `PhantomRimPower`, `EnableDashGhosts`, `DashGhostCount`, `DashGhostInterval`, `DashGhostLifetime`, `DashGhostColorRGBA`, `DashGhostIntensity`, `DashGhostRimPower`
-- `[DetectionCircle]`: `MinRadius`, `MaxRadius`, `BaseRadius`, `SneakWeight`, `LevelWeight`, `VisionConeOnly`, `MainVisionAngleDeg`, `PeripheralAngleDeg`, `PeripheralRadiusMult`, `BackRadiusMult`, `HighLevelThreshold`, `HighLevelRadiusMult`, `HighAlertRadiusMult`, `CombatRadiusMult`, `HardMaxMultiplier`, `CloseActivationRatio`, `VerticalUpRatio`, `VerticalDownRatio`, `ScanRadius`
+- `[DetectionCircle]`: `MinRadius`, `MaxRadius`, `BaseRadius`, `SneakWeight`, `LevelWeight`, `VisionConeOnly`, `MainVisionAngleDeg`, `PeripheralAngleDeg`, `PeripheralRadiusMult`, `BackRadiusMult`, `HighLevelThreshold`, `HighLevelRadiusMult`, `HighAlertRadiusMult`, `CombatRadiusMult`, `HardMaxMultiplier`, `CloseActivationRatio`, `CloseActivationGraceSeconds`, `VerticalUpRatio`, `VerticalDownRatio`, `ScanRadius`
 - `[AlertCone]`: `ConeHalfAngleDeg`, `BaseFillSpeed`, `DecaySpeed`, `HighAlertSpeedMult`, `PeripheralSpeedMult`, `BackSpeedMult`, `SneakSlowdownFactor`, `MaxProximityMult`
-- `[Ambush]`: `ApplySneakAttack`, `RequireDagger`, `EnableShadowDash`, `ShadowDashOnHoldHotkey`, `ShadowDashHoldDuration`, `ShadowDashOnAttack`, `ShadowBlink`, `ShadowBlinkDelay`, `AmbushPairedBackstab`, `AmbushPairedSpeed`, `ShadowDashMaxDistance`, `ShadowDashCircleRatio`, `ShadowDashStopOffset`, `ShadowDashSpeed`, `ShadowDashDissolveAlpha`, `ShadowDashFovBoost`, `ShadowDashSound`, `AmbushHitSound`, `AmbushMuteAmbient`, `AmbushMuteKillMoveSound`, `AmbushSlowMo`, `AmbushSlowWorld`, `AmbushSlowPlayer`, `AmbushSlowHold`, `AmbushSlowEaseOut`, `AmbushBackstabAnim`, `AmbushAnimSpeed`, `AmbushAnimEvent`, `AmbushDamageMult`, `AmbushHitstop`, `AmbushSlashVfx`, `ShadowDashBehindTarget`, `AmbushSpell`, `AmbushBackstabStagger`, `AmbushStaggerMagnitude`, `AmbushStaggerBypassImmunity`
-- `[ShadowMark]`: `EnableTurnSlowMark`, `MarkOnlyFromBehind`, `MarkDuration`, `MarkTurnSpeedMult`, `MarkMaxTurnDegPerSec`, `EnableMarkVisual`
+- `[Ambush]`: `ApplySneakAttack`, `RequireDagger`, `EnableShadowDash`, `ShadowDashOnHoldHotkey`, `ShadowDashHoldDuration`, `ShadowDashOnAttack`, `ShadowBlink`, `ShadowBlinkDelay`, `AmbushPairedBackstab`, `AmbushPairedSpeed`, `ShadowDashMaxDistance`, `ShadowDashCircleRatio`, `ShadowDashStopOffset`, `ShadowDashSpeed`, `ShadowDashDissolveAlpha`, `ShadowDashFovBoost`, `ShadowDashSound`, `AmbushHitSound`, `AmbushMuteAmbient`, `AmbushMuteKillMoveSound`, `AmbushSlowMo`, `AmbushSlowWorld`, `AmbushSlowPlayer`, `AmbushSlowHold`, `AmbushSlowEaseOut`, `AmbushBackstabAnim`, `AmbushAnimSpeed`, `AmbushAnimEvent`, `AmbushDamageMult`, `ImmuneBackstabMult`, `AmbushHitstop`, `AmbushSlashVfx`, `ShadowDashBehindTarget`, `AmbushSpell`, `AmbushBackstabStagger`, `AmbushStaggerMagnitude`, `AmbushStaggerBypassImmunity`
+- `[ShadowMark]`: `EnableTurnSlowMark`, `MarkOnlyFromBehind`, `MarkDuration`, `MarkTurnSpeedMult`, `MarkMaxTurnDegPerSec`, `MarkBackstabDamageMult`, `EnableMarkVisual`
+- `[ShadowPoints]`: `EnableShadowPoints`, `MaxShadowPoints`, `ShadowRegenOutOfCombat`, `ShadowRegenInCombat`, `ShroudEnterCostInCombat`, `ShroudMinPointsInCombat`, `ShroudDrainPerSecInCombat`, `ShroudDrainGraceSec`, `ShadowBlinkCost`, `ShadowGainOnKill`, `ShadowGainAmbushKillBonus`, `ShadowGainOnBackstabHit`, `ShadowGainOnMarkedHit`, `ShadowGainOnMarkedBackstabHit`, `MarkedBackstabCdReduceSec`, `ShadowHitGainIcdSec`, `ShadowGainOnDodge`, `ShadowDodgeEnemyRadius`, `ShadowDodgeGainIcdSec`
 - `[Triggers]`: `HotkeyScanCode` (`45` = `X`), `HotkeyCanCancelShroud` (`0` = удержание заряжает рывок без отмены режима)
-- `[Visual]`: `EnableRenderer`, `RendererMode` (`auto|d3d11|imgui`), `EnableShadowWorld`, `ShadowWorldDesaturation`, `ShadowWorldDarken`, `ShadowWorldTintRGBA`, `CircleLightIntensity`, `EnableVignette`, `VignetteStrength`, `EnableAmbushMark`, `EnableOffscreenIndicators`, `EnableHudTimer`, `CircleSegments`, `GroundSamplePoints`, `CircleColorRGBA`, `HighAlertCircleColorRGBA`, `ConeColorRGBA`
+- `[Visual]`: `EnableRenderer`, `RendererMode` (`auto|d3d11|imgui`), `EnableShadowWorld`, `ShadowWorldDesaturation`, `ShadowWorldDarken`, `ShadowWorldTintRGBA`, `CircleLightIntensity`, `NeutralNpcConeAlpha`, `EnableVignette`, `VignetteStrength`, `EnableAmbushMark`, `EnableOffscreenIndicators`, `EnableHudTimer`, `EnableShadowPointsWidget`, `ShadowWidgetAutoHide`, `ShadowWidgetPosX`, `ShadowWidgetPosY`, `ShadowWidgetScale`, `CircleSegments`, `GroundSamplePoints`, `CircleColorRGBA`, `HighAlertCircleColorRGBA`, `ConeColorRGBA`
 - `[General]`: `LogLevel`
 
 ---
@@ -182,3 +207,15 @@ $$M_{\text{combat}} = \text{isInCombat}\ ?\ \text{CombatRadiusMult}\ :\ 1.0$$
    - *When* активируется `Shroud of Shadow` (или открывается `AmbushWindow` при `ApplySneakAttack = 1`).
    - *Then* условия перков/магических эффектов/заклинаний (`TESCondition` `IsSneaking`), Papyrus `Actor.IsSneaking()` и боевые проверки сник-атак (`HitData`/`VATS`) возвращают `true` (с сохранением `!IsSwimming() && !IsOnMount()`), условия активных эффектов обновляются мгновенно, при этом игрок может свободно присесть на `Ctrl` (`TESIdleForm` обходит эмуляцию), карманная кража/воровство остаются только для реального присяда, а спринт, `TKDodge`, стоячая скорость, камера, анимации OAR и альфа `PlayerVisualController` остаются без изменений.
    - *When* `CountAsSneaking = 0` → `IsSneaking` возвращает фактическое состояние присяда игрока (кроме временного `ScopedAmbushSneakContext` внутри самого расчёта `Ambush`-удара).
+9. **Очки тьмы (`ShadowPoints`), раздельный боевой бюджет и восстановление:**
+   - *Given* `EnableShadowPoints = 1`, `MaxShadowPoints = 100`, `CombatCooldown = 4.0`.
+   - *When* игрок вне боя → `Shroud` активируется за `0` очков и не расходуется; при нехватке очков (`< 20`) в бою вход отклоняется (`InsufficientShadowPoints`) и вспыхивает предупреждение.
+   - *When* игрок в бою при `100` очках → вход списывает `15`, через `0.50 с` начинается расход `8/с`, на `0` покров снимается (`OutOfShadowPoints`) и стартует `CombatCooldown = 4.0 с`.
+   - *When* игрок наносит удар со спины по отмеченной цели (`Shadow Mark`) → начисляется `+14` очков и срезается `1.0 с` с КД (с ICD `0.35 с`); убийство с `Ambush` возвращает `+50` и полностью сбрасывает КД; уклонение в бою возвращает `+15` (ICD `1.80 с`).
+   - *When* очков `< 20` → удержание `X` на цели не заряжает `Shadow Blink` (виджет пульсирует багровым), но обычный удар ЛКМ (`Ambush`) остаётся бесплатным.
+10. **Буфер прощения близкой активации (`CloseActivationGraceSeconds = 0.80`):**
+    - *Given* игрок активирует `Shroud of Shadow` вплотную перед врагом (`<= CloseActivationRatio * R`).
+    - *When* за `< 0.80 с` игрок успевает обойти за спину (или прыгнуть блинком) → `High Alert` не вешается.
+    - *When* по истечении `0.80 с` игрок всё ещё стоит вплотную спереди в LOS → вешается `High Alert`.
+11. **Отключение `EnableShadowPoints = 0`:**
+    - *Given* `EnableShadowPoints = 0` → `Shroud` в бою и `Shadow Blink` не ограничиваются и не расходуют Очки тьмы.

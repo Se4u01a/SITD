@@ -35,10 +35,23 @@ namespace SITD::Domain
   struct AmbushTargetMarker
   {
     bool          valid{false};
+    bool          hasEnoughPoints{true};
     std::uint32_t actorFormId{0};
     Vec3          worldPos{};
     float         distance{0.0f};
     float         chargeProgress{0.0f};  // [0.0..1.0] hold-X blink charge ring around the diamond
+  };
+
+  struct ShadowPointsState
+  {
+    bool  enabled{true};
+    bool  isInCombat{false};
+    bool  isDraining{false};
+    float currentPoints{100.0f};
+    float maxPoints{100.0f};
+    float gainFlash{0.0f};
+    float spendFlash{0.0f};
+    float insufficientFlash{0.0f};
   };
 
   struct TurnSlowMarkVisual
@@ -61,6 +74,7 @@ namespace SITD::Domain
     Vec3                            playerPosition{};
     float                           playerYawRad{0.0f};
     AmbushTargetMarker              ambushMarker{};
+    ShadowPointsState               shadowPoints{};
     std::vector<EnemyRenderTrack>   enemies{};
     std::vector<TurnSlowMarkVisual> markedEnemies{};
   };

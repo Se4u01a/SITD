@@ -2,6 +2,7 @@
 #include "engine/AmbushSystem.h"
 
 #include "domain/BackstabDebuff.h"
+#include "domain/DetectionFormula.h"
 
 #include <algorithm>
 #include <cctype>
@@ -232,7 +233,7 @@ namespace SITD::Engine
         g_origCalculateSneakAttack(hitData);
       }
 
-      if (!hitData || !g_hooks.config || !g_hooks.isAmbushWindowOpen || !g_hooks.isAmbushWindowOpen()) {
+      if (!hitData || !g_hooks.config) {
         return;
       }
 
@@ -272,6 +273,30 @@ namespace SITD::Engine
         if (!weapon || !weapon->IsMelee()) {
           return;
         }
+      }
+
+      const float rawHeading = target->GetHeading(false);
+      const float targetYaw  = std::isfinite(rawHeading) ? rawHeading : target->GetAngleZ();
+      const auto  targetPos  = target->GetPosition();
+      const auto  playerPos  = player->GetPosition();
+      const Domain::Vec3 targetVec{targetPos.x, targetPos.y, targetPos.z};
+      const Domain::Vec3 playerVec{playerPos.x, playerPos.y, playerPos.z};
+
+      const bool ambushOpen = g_hooks.isAmbushWindowOpen && g_hooks.isAmbushWindowOpen();
+      if (!ambushOpen) {
+        const bool isCombatTarget = target->IsInCombat() || target->IsHostileToActor(player);
+        if (!isCombatTarget) {
+          return;
+        }
+        const bool targetMarked = g_hooks.isTargetMarked && g_hooks.isTargetMarked(target->GetFormID());
+        const bool isBehind     = Domain::IsPlayerBehindEnemy(targetVec, targetYaw, playerVec);
+        if (targetMarked && isBehind && g_hooks.config->markBackstabDamageMult > 1.0f) {
+          hitData->totalDamage *= g_hooks.config->markBackstabDamageMult;
+        }
+        if ((isBehind || targetMarked) && g_hooks.onCombatMeleeHit) {
+          g_hooks.onCombatMeleeHit(target->GetFormID(), isBehind, targetMarked);
+        }
+        return;
       }
 
       if (!g_hooks.tryConsumeAmbushHit || !g_hooks.tryConsumeAmbushHit()) {
@@ -326,15 +351,19 @@ namespace SITD::Engine
       }
 
       const bool dashBehind = g_hooks.isBehindDashTarget && g_hooks.isBehindDashTarget(target);
-      const auto targetPos  = target->GetPosition();
-      const auto playerPos  = player->GetPosition();
       const bool isBackstab = Domain::ShouldApplyBackstabEffects(
         /*isPairedBackstab=*/false,
         dashBehind,
-        Domain::Vec3{targetPos.x, targetPos.y, targetPos.z},
-        target->GetAngleZ(),
-        Domain::Vec3{playerPos.x, playerPos.y, playerPos.z},
+        targetVec,
+        targetYaw,
+        playerVec,
         g_hooks.config->markOnlyFromBehind);
+
+      // Tactical backstab bonus against sneak-crit-immune targets (does NOT set kSneakAttack flag).
+      if (ctx.applySneakAttack && !hitData->flags.any(RE::HitData::Flag::kSneakAttack) && isBackstab &&
+          g_hooks.config->immuneBackstabMult > 1.0f) {
+        hitData->totalDamage *= g_hooks.config->immuneBackstabMult;
+      }
 
       // Clear weak vanilla hit stagger when our reliable backstab stagger will take over on the next frame.
       if (g_hooks.config->ambushBackstabStagger && isBackstab) {

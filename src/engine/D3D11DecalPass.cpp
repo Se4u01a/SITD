@@ -54,7 +54,7 @@ struct EnemyData
 {
     float4 relPosAndRadius; // xyz = enemyPos - camPos (at actor feet), w = visualRadius
     float4 coneAndFlags;    // x = coneProgress, y = coneYawRad, z = halfAngleRad, w = bitmask
-    float4 facingAndPad;    // x = facingYawRad
+    float4 facingAndPad;    // x = facingYawRad, y = visualAlphaScale
 };
 
 cbuffer DecalCB : register(b0)
@@ -179,6 +179,10 @@ float4 PSMain(VSOut input) : SV_Target
                     bool  isHighAlert = (bits & 2u) != 0u;
                     bool  isHighLevel = (bits & 4u) != 0u;
                     float losAlpha    = hasLOS ? 1.0 : 0.35;
+                    float npcAlpha    = saturate(g_Enemies[i].facingAndPad.y);
+                    if (npcAlpha <= 0.002) {
+                        continue;
+                    }
 
                     float aa = clamp(fwidth(r) * 1.25, 1.5, 16.0);
 
@@ -203,16 +207,18 @@ float4 PSMain(VSOut input) : SV_Target
                         sd             = lerp(dSide, l, hc) + cornerR * hc * (1.0 - hc);
                     }
 
-                    // Smooth-union merge so overlapping NPC cones flow into one clean silhouette without crossing borders.
-                    float maskedSd = sd + (1.0 - groundMask) * 140.0;
-                    if (unionSd > 1e4) {
-                        unionSd = maskedSd;
-                    } else {
-                        float k = 52.0;
-                        float h = saturate(0.5 + 0.5 * (unionSd - maskedSd) / k);
-                        unionSd = lerp(unionSd, maskedSd, h) - k * h * (1.0 - h);
+                    // Smooth-union merge for full-weight NPCs only (dimmed neutrals never cast dark outer halos).
+                    if (npcAlpha >= 0.50) {
+                        float maskedSd = sd + (1.0 - groundMask) * 140.0;
+                        if (unionSd > 1e4) {
+                            unionSd = maskedSd;
+                        } else {
+                            float k = 52.0;
+                            float h = saturate(0.5 + 0.5 * (unionSd - maskedSd) / k);
+                            unionSd = lerp(unionSd, maskedSd, h) - k * h * (1.0 - h);
+                        }
+                        unionGround = max(unionGround, groundMask * losAlpha);
                     }
-                    unionGround = max(unionGround, groundMask * losAlpha);
 
                     // Single unified cone with clean constant-width shadow blur & continuous center-to-peripheral fade.
                     float edgeBlur   = max(aa * 2.0, clamp(radius * 0.14, 24.0, 72.0));
@@ -227,7 +233,7 @@ float4 PSMain(VSOut input) : SV_Target
                                        : lerp(0.55, 1.00, 0.5 + 0.5 * cos(lookDiff));
                     float normR      = saturate(r / max(radius, 1.0));
                     float radFade    = lerp(1.00, 0.74, normR * normR);
-                    float enemyLit   = shapeMask * angFade * radFade * groundMask * losAlpha;
+                    float enemyLit   = shapeMask * angFade * radFade * groundMask * losAlpha * npcAlpha;
 
                     float4 baseCol   = isHighAlert ? g_HighAlertColor : g_CircleColor;
                     float  threatMul = isHighAlert ? 1.35 : (isHighLevel ? 1.18 : 1.0);

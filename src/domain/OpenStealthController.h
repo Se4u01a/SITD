@@ -3,6 +3,7 @@
 #include "domain/DetectionFormula.h"
 #include "domain/OpenStealthConfig.h"
 #include "domain/OpenStealthRenderData.h"
+#include "domain/ShadowPoints.h"
 
 #include <cstdint>
 #include <span>
@@ -13,25 +14,27 @@ namespace SITD::Domain
 {
   enum class StartResult : std::uint8_t
   {
-    Accepted      = 0,
-    AlreadyActive = 1,
-    OnCooldown    = 2
+    Accepted                 = 0,
+    AlreadyActive            = 1,
+    OnCooldown               = 2,
+    InsufficientShadowPoints = 3
   };
 
   enum class BreakReason : std::uint8_t
   {
-    None            = 0,
-    ManualToggle    = 1,
-    TimerExpired    = 2,
-    DetectedByCone  = 3,
-    DaggerAttack    = 4,
-    NonDaggerAttack = 5,
-    SpellCast       = 6,
-    Sprint          = 7,
-    Activate        = 8,
-    DamageTaken     = 9,
-    LifecycleReset  = 10,
-    NonDaggerEquip  = 11
+    None              = 0,
+    ManualToggle      = 1,
+    TimerExpired      = 2,
+    DetectedByCone    = 3,
+    DaggerAttack      = 4,
+    NonDaggerAttack   = 5,
+    SpellCast         = 6,
+    Sprint            = 7,
+    Activate          = 8,
+    DamageTaken       = 9,
+    LifecycleReset    = 10,
+    NonDaggerEquip    = 11,
+    OutOfShadowPoints = 12
   };
 
   enum class WeaponKind : std::uint8_t
@@ -92,6 +95,7 @@ namespace SITD::Domain
     bool  useDefaultDuration{true};
     float durationSeconds{0.0f};
     bool  ignoreCooldown{false};
+    bool  isInCombat{false};
   };
 
   struct EnemySample
@@ -125,6 +129,7 @@ namespace SITD::Domain
     float                        playerYawRad{0.0f};
     float                        playerSneak{15.0f};
     bool                         isPlayerSprinting{false};
+    bool                         isPlayerInCombat{false};
     bool                         isHotkeyHeldForDash{false};
     bool                         hasValidAmbushWeapon{true};
     bool                         hasCrosshairTarget{false};
@@ -150,7 +155,7 @@ namespace SITD::Domain
     [[nodiscard]] const OpenStealthConfig& GetConfig() const noexcept { return config_; }
 
     StartResult TryStart(const StartRequest& request, std::vector<Command>& outCommands);
-    StartResult ToggleHotkey(std::vector<Command>& outCommands);
+    StartResult ToggleHotkey(std::vector<Command>& outCommands, bool isInCombat = false);
     void        Stop(BreakReason reason, std::vector<Command>& outCommands);
     void        Reset(std::vector<Command>& outCommands);
 
@@ -165,14 +170,24 @@ namespace SITD::Domain
     void OnActivateObject(std::vector<Command>& outCommands);
     void OnDamageTaken(std::vector<Command>& outCommands);
     void OnEquipNonDagger(std::vector<Command>& outCommands);
-    // Resets remaining cooldown immediately when ResetCooldownOnKill is enabled. Returns true if cooldown was cleared.
-    bool OnPlayerKill() noexcept;
+    // Records an Ambush hit target for bonus Shadow Points if killed shortly afterward.
+    void OnAmbushHit(std::uint32_t targetFormId) noexcept;
+    // Grants Shadow Points (with Ambush bonus) and resets remaining cooldown when ResetCooldownOnKill is enabled.
+    // Returns true if a non-zero cooldown was cleared.
+    bool OnPlayerKill(std::uint32_t victimFormId = 0u) noexcept;
+    // Grants combat melee Shadow Points (backstab / Shadow Mark) and trims cooldown on marked backstab.
+    float OnCombatMeleeHit(bool isBehind, bool isMarked) noexcept;
+    // Grants Shadow Points on combat dodge (enforces internal cooldown).
+    float OnPlayerDodge() noexcept;
 
     [[nodiscard]] bool        IsActive() const noexcept { return active_; }
     [[nodiscard]] bool        IsUnlimited() const noexcept { return unlimited_; }
     [[nodiscard]] float       GetRemainingDuration() const noexcept { return remainingDuration_; }
     [[nodiscard]] float       GetRemainingCooldown() const noexcept { return remainingCooldown_; }
     [[nodiscard]] float       GetMaxThreatProgress() const noexcept { return maxThreatProgress_; }
+    [[nodiscard]] float       GetShadowPoints() const noexcept { return shadowPoints_.GetCurrent(); }
+    [[nodiscard]] float       GetMaxShadowPoints() const noexcept { return shadowPoints_.GetMax(); }
+    [[nodiscard]] bool        IsInCombat() const noexcept { return lastKnownInCombat_; }
     [[nodiscard]] bool        IsAmbushWindowOpen() const noexcept { return ambushAvailable_ && (active_ || ambushWindowRemaining_ > 0.0f); }
     [[nodiscard]] float       GetAmbushWindowRemaining() const noexcept { return ambushWindowRemaining_; }
     [[nodiscard]] BreakReason GetLastBreakReason() const noexcept { return lastBreakReason_; }
@@ -200,7 +215,13 @@ namespace SITD::Domain
       Vec3                  targetPos,
       const ShadowDashPlan& plan,
       std::vector<Command>& outCommands) const;
-    void StopInternal(BreakReason reason, bool clearAmbush, bool triggerCooldown, std::vector<Command>& outCommands);
+    float EffectiveCooldown(bool isInCombat) const noexcept;
+    void  StopInternal(
+       BreakReason           reason,
+       bool                  clearAmbush,
+       bool                  triggerCooldown,
+       std::vector<Command>& outCommands,
+       bool                  isInCombat);
     void SyncRenderFrameMetadata(Vec3 playerPos, float playerYawRad) noexcept;
     void PruneInactiveTracks();
 
@@ -208,7 +229,10 @@ namespace SITD::Domain
 
     bool          active_{false};
     bool          unlimited_{false};
-    bool          pendingCloseActivationCheck_{false};
+    bool          closeActivationCheckArmed_{false};
+    float         closeActivationGraceRemaining_{0.0f};
+    bool          lastKnownInCombat_{false};
+    bool          prevHoldRejected_{false};
     float         remainingDuration_{0.0f};
     float         maxDuration_{0.0f};
     float         remainingCooldown_{0.0f};
@@ -218,8 +242,11 @@ namespace SITD::Domain
     std::uint32_t dashHoldTargetId_{0u};
     bool          ambushAvailable_{false};
     float         ambushWindowRemaining_{0.0f};
+    std::uint32_t lastAmbushTargetFormId_{0u};
+    float         lastAmbushKillWindowRemaining_{0.0f};
     BreakReason   lastBreakReason_{BreakReason::None};
 
+    ShadowPointsTracker                                shadowPoints_{};
     std::unordered_map<std::uint32_t, EnemyTrackState> tracks_{};
     OpenStealthRenderFrame                             renderFrame_{};
   };

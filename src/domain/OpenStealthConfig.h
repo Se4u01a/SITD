@@ -14,6 +14,7 @@ namespace SITD::Domain
     // 0.0f = unlimited duration (for testing or toggle-only playstyle); > 0 = timed [0.5..3600.0]
     float duration{0.0f};
     float cooldown{0.0f};
+    float combatCooldown{4.0f};
     bool  pauseCooldownWhileActive{true};
     bool  resetCooldownOnKill{true};
     float ambushWindow{0.45f};
@@ -62,10 +63,11 @@ namespace SITD::Domain
     float backRadiusMult{0.72f};
     float highLevelThreshold{0.0f};
     float highLevelRadiusMult{1.25f};
-    float highAlertRadiusMult{1.30f};
+    float highAlertRadiusMult{1.15f};
     float combatRadiusMult{1.5f};
     float hardMaxMultiplier{1.50f};
     float closeActivationRatio{0.60f};
+    float closeActivationGraceSeconds{0.80f};
     float verticalUpRatio{0.35f};
     float verticalDownRatio{0.35f};
     float scanRadius{2600.0f};
@@ -74,7 +76,7 @@ namespace SITD::Domain
     float coneHalfAngleDeg{22.0f};
     float baseFillSpeed{0.85f};
     float decaySpeed{1.40f};
-    float highAlertSpeedMult{1.75f};
+    float highAlertSpeedMult{2.10f};
     float peripheralSpeedMult{0.45f};
     float backSpeedMult{0.50f};
     float sneakSlowdownFactor{0.45f};
@@ -110,6 +112,7 @@ namespace SITD::Domain
     float       ambushAnimSpeed{1.50f};
     std::string ambushAnimEvent{"attackStart"};
     float       ambushDamageMult{1.0f};
+    float       immuneBackstabMult{1.60f};
     float       ambushHitstop{0.06f};
     bool        ambushSlashVfx{false};
     bool        shadowDashBehindTarget{true};
@@ -124,7 +127,29 @@ namespace SITD::Domain
     float markDuration{5.0f};
     float markTurnSpeedMult{0.70f};
     float markMaxTurnDegPerSec{0.0f};
+    float markBackstabDamageMult{1.20f};
     bool  enableMarkVisual{true};
+
+    // [ShadowPoints]
+    bool  enableShadowPoints{true};
+    float maxShadowPoints{100.0f};
+    float shadowRegenOutOfCombat{12.0f};
+    float shadowRegenInCombat{3.0f};
+    float shroudEnterCostInCombat{15.0f};
+    float shroudMinPointsInCombat{20.0f};
+    float shroudDrainPerSecInCombat{8.0f};
+    float shroudDrainGraceSec{0.50f};
+    float shadowBlinkCost{20.0f};
+    float shadowGainOnKill{35.0f};
+    float shadowGainAmbushKillBonus{15.0f};
+    float shadowGainOnBackstabHit{10.0f};
+    float shadowGainOnMarkedHit{6.0f};
+    float shadowGainOnMarkedBackstabHit{14.0f};
+    float markedBackstabCdReduceSec{1.0f};
+    float shadowHitGainIcdSec{0.35f};
+    float shadowGainOnDodge{15.0f};
+    float shadowDodgeEnemyRadius{300.0f};
+    float shadowDodgeGainIcdSec{1.80f};
 
     // [Triggers]
     std::uint32_t hotkeyScanCode{45};  // 0x2D = 'X'
@@ -138,11 +163,17 @@ namespace SITD::Domain
     float                shadowWorldDarken{0.28f};
     std::array<float, 4> shadowWorldTintRGBA{0.68f, 0.82f, 1.00f, 0.65f};
     float                circleLightIntensity{0.72f};
+    float                neutralNpcConeAlpha{0.22f};
     bool                 enableVignette{true};
     float                vignetteStrength{0.85f};
     bool                 enableAmbushMark{true};
     bool                 enableOffscreenIndicators{true};
     bool                 enableHudTimer{true};
+    bool                 enableShadowPointsWidget{true};
+    bool                 shadowWidgetAutoHide{true};
+    float                shadowWidgetPosX{0.50f};
+    float                shadowWidgetPosY{0.885f};
+    float                shadowWidgetScale{1.0f};
     std::uint32_t        circleSegments{40};
     std::uint32_t        groundSamplePoints{16};
     std::array<float, 4> circleColorRGBA{0.94f, 0.97f, 1.0f, 0.68f};

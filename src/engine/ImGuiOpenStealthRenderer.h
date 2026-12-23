@@ -58,6 +58,7 @@ namespace SITD::Engine
       bool                      hasLOS{false};
       bool                      isHighAlert{false};
       bool                      isHighLevel{false};
+      float                     visualAlphaScale{1.0f};
       bool                      hasGazeIndicator{false};
       Domain::Vec3              gazeStart{};
       Domain::Vec3              gazeTip{};
@@ -82,8 +83,10 @@ namespace SITD::Engine
       float                            maxCooldown{0.0f};
       float                            maxThreatProgress{0.0f};
       float                            shadowFade{0.0f};
+      float                            shadowWidgetAlpha{0.0f};
       float                            timeSeconds{0.0f};
       Domain::AmbushTargetMarker              ambushMarker{};
+      Domain::ShadowPointsState               shadowPoints{};
       Domain::OpenStealthConfig               config{};
       CameraSnapshot                          camera{};
       D3D11DecalFrameData                     d3d11Frame{};
@@ -114,6 +117,7 @@ namespace SITD::Engine
     bool                                                preUiHookActive_{false};
     float                                               elapsedTime_{0.0f};
     float                                               shadowFade_{0.0f};
+    float                                               shadowWidgetAlpha_{0.0f};
     D3D11DecalPass                                      d3d11Pass_{};
     std::unordered_map<std::uint32_t, GroundCacheEntry> groundCache_{};
 

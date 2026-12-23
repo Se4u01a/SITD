@@ -13,6 +13,8 @@ namespace SITD::Engine
     float         remainingDuration{0.0f};
     float         remainingCooldown{0.0f};
     float         maxThreatProgress{0.0f};
+    float         shadowPoints{100.0f};
+    float         maxShadowPoints{100.0f};
     std::uint32_t trackedEnemyCount{0};
   };
 

@@ -116,6 +116,57 @@ namespace SITD::Engine
       }
     }
 
+    float ComputeEnemyVisualAlpha(
+      const Domain::EnemyRenderTrack&       enemy,
+      const Domain::OpenStealthRenderFrame& frame,
+      const Domain::OpenStealthConfig&      config) noexcept
+    {
+      const bool isCrosshair = frame.ambushMarker.valid && (frame.ambushMarker.actorFormId == enemy.actorFormId);
+      if (enemy.isHostileOrInCombat || enemy.isInCombat || enemy.isHighAlert || enemy.coneProgress > 0.01f || isCrosshair) {
+        return 1.0f;
+      }
+      return std::clamp(config.neutralNpcConeAlpha, 0.0f, 1.0f);
+    }
+
+    void DrawShardFilled(
+      const SMF::Api&  api,
+      SMF::ImDrawList* dl,
+      float            px,
+      float            py,
+      float            hw,
+      float            hh,
+      float            frac,
+      SMF::ImU32       col)
+    {
+      const float f = std::clamp(frac, 0.0f, 1.0f);
+      if (f <= 0.005f) {
+        return;
+      }
+      const SMF::ImVec2 B{px, py + hh};
+      const SMF::ImVec2 R{px + hw, py};
+      const SMF::ImVec2 T{px, py - hh};
+      const SMF::ImVec2 L{px - hw, py};
+
+      if (f >= 0.999f) {
+        api.addTriangleFilled(dl, B, L, T, col);
+        api.addTriangleFilled(dl, B, T, R, col);
+      } else if (f <= 0.5f) {
+        const float       t  = f * 2.0f;
+        const float       yF = py + hh * (1.0f - t);
+        const SMF::ImVec2 LP{px - hw * t, yF};
+        const SMF::ImVec2 RP{px + hw * t, yF};
+        api.addTriangleFilled(dl, B, LP, RP, col);
+      } else {
+        const float       t  = (1.0f - f) * 2.0f;
+        const float       yF = py - hh * (1.0f - t);
+        const SMF::ImVec2 LP{px - hw * t, yF};
+        const SMF::ImVec2 RP{px + hw * t, yF};
+        api.addTriangleFilled(dl, B, L, LP, col);
+        api.addTriangleFilled(dl, B, LP, RP, col);
+        api.addTriangleFilled(dl, B, RP, R, col);
+      }
+    }
+
     void DrawClippedSegment3D(
       const SMF::Api&          api,
       SMF::ImDrawList*         drawList,
@@ -237,7 +288,8 @@ namespace SITD::Engine
   void ImGuiOpenStealthRenderer::Reset()
   {
     groundCache_.clear();
-    shadowFade_ = 0.0f;
+    shadowFade_        = 0.0f;
+    shadowWidgetAlpha_ = 0.0f;
     std::scoped_lock lock(snapshotMutex_);
     snapshot_ = {};
   }
@@ -296,6 +348,20 @@ namespace SITD::Engine
       shadowFade_ = std::max(0.0f, shadowFade_ - safeDt / 0.20f);
     }
 
+    const bool spEnabled = config.enableRenderer && config.enableShadowPointsWidget && frame.shadowPoints.enabled;
+    const bool hasFlash =
+      frame.shadowPoints.gainFlash > 0.01f || frame.shadowPoints.spendFlash > 0.01f ||
+      frame.shadowPoints.insufficientFlash > 0.01f;
+    const bool belowFull = frame.shadowPoints.currentPoints + 0.1f < frame.shadowPoints.maxPoints;
+    const bool hasCd     = frame.remainingCooldown > 0.01f;
+    const bool wantWidget =
+      spEnabled && (!config.shadowWidgetAutoHide || frame.isActive || frame.shadowPoints.isInCombat || belowFull || hasCd || hasFlash);
+    if (wantWidget) {
+      shadowWidgetAlpha_ = std::min(1.0f, shadowWidgetAlpha_ + safeDt / 0.18f);
+    } else {
+      shadowWidgetAlpha_ = std::max(0.0f, shadowWidgetAlpha_ - safeDt / 0.45f);
+    }
+
     RenderSnapshot next{};
     next.hasFrame          = true;
     next.suppressHud       = ShouldSuppressHud();
@@ -307,16 +373,24 @@ namespace SITD::Engine
     next.maxCooldown       = frame.maxCooldown;
     next.maxThreatProgress = frame.maxThreatProgress;
     next.shadowFade        = shadowFade_;
+    next.shadowWidgetAlpha = shadowWidgetAlpha_;
     next.timeSeconds       = elapsedTime_;
     next.ambushMarker      = frame.ambushMarker;
+    next.shadowPoints      = frame.shadowPoints;
     next.markedEnemies     = frame.markedEnemies;
     next.config            = config;
 
     const bool   hasVisibleMarks = config.enableMarkVisual && !frame.markedEnemies.empty();
+    const bool   needsTime       = config.enableRenderer &&
+                                   (frame.isActive || shadowFade_ > 0.002f || hasVisibleMarks || shadowWidgetAlpha_ > 0.005f) &&
+                                   player;
+    if (needsTime) {
+      elapsedTime_ += safeDt;
+      next.timeSeconds = elapsedTime_;
+    }
+
     Domain::Vec3 camPos{};
     if (config.enableRenderer && (frame.isActive || shadowFade_ > 0.002f || hasVisibleMarks) && player) {
-      elapsedTime_ += safeDt;
-
       if (auto* cam = RE::Main::WorldRootCamera()) {
         std::memcpy(next.camera.worldToCam, cam->GetRuntimeData().worldToCam, sizeof(next.camera.worldToCam));
         next.camera.port      = cam->GetRuntimeData2().port;
@@ -377,6 +451,9 @@ namespace SITD::Engine
           std::uint32_t gpuIdx = 0u;
           for (const auto& enemy : frame.enemies) {
             if (gpuIdx >= D3D11DecalFrameData::kMaxEnemies) break;
+            const float npcAlpha = ComputeEnemyVisualAlpha(enemy, frame, config);
+            if (npcAlpha <= 0.005f) continue;
+
             std::uint32_t bits = 0u;
             if (enemy.hasLOS) bits |= 1u;
             if (enemy.isHighAlert) bits |= 2u;
@@ -393,6 +470,7 @@ namespace SITD::Engine
               .coneHalfAngleRad = enemy.coneHalfAngleDeg * kDegToRad,
               .flags            = static_cast<float>(bits),
               .facingYawRad     = enemy.facingYawRad,
+              .visualAlphaScale = npcAlpha,
             };
           }
           next.d3d11Frame.enemyCount = gpuIdx;
@@ -424,6 +502,10 @@ namespace SITD::Engine
         next.enemies.reserve(frame.enemies.size());
 
         for (const auto& enemy : frame.enemies) {
+          const float npcAlpha = ComputeEnemyVisualAlpha(enemy, frame, config);
+          if (npcAlpha <= 0.005f) {
+            continue;
+          }
           auto [cacheIt, isNew] = groundCache_.try_emplace(enemy.actorFormId, GroundCacheEntry{});
           auto& entry           = cacheIt->second;
           entry.seen            = true;
@@ -474,6 +556,7 @@ namespace SITD::Engine
           vis.hasLOS           = enemy.hasLOS;
           vis.isHighAlert      = enemy.isHighAlert;
           vis.isHighLevel      = enemy.isHighLevel;
+          vis.visualAlphaScale = npcAlpha;
 
           auto buildArc = [&](float startYaw, float endYaw, float rad, std::uint32_t steps, std::vector<Domain::Vec3>& outPts) {
             if (endYaw - startYaw <= 1e-3f || steps == 0u) {
@@ -725,7 +808,7 @@ namespace SITD::Engine
         if (!snap.useD3D11) {
           const auto& baseRgba = enemy.isHighAlert ? snap.config.highAlertCircleColorRGBA : snap.config.circleColorRGBA;
           const float fillMult = enemy.isHighLevel ? 0.58f : (enemy.isHighAlert ? 0.52f : 0.46f);
-          const float losScale = enemy.hasLOS ? 1.0f : 0.34f;
+          const float losScale = (enemy.hasLOS ? 1.0f : 0.34f) * std::clamp(enemy.visualAlphaScale, 0.0f, 1.0f);
 
           auto drawFan = [&](const std::vector<Domain::Vec3>& arc, float mult) {
             if (arc.size() < 2) return;
@@ -818,8 +901,11 @@ namespace SITD::Engine
           const float tick  = 16.5f * pulse;
 
           const SMF::ImU32 darkBack = SMF::PackRGBA(0.02f, 0.02f, 0.03f, 0.78f);
-          const SMF::ImU32 ringCol  = SMF::PackRGBA(0.96f, 0.22f, 0.22f, 0.94f);
-          const SMF::ImU32 coreCol  = SMF::PackRGBA(1.00f, 0.88f, 0.84f, 0.96f);
+          const bool       canBlink = snap.ambushMarker.hasEnoughPoints;
+          const SMF::ImU32 ringCol  = canBlink ? SMF::PackRGBA(0.96f, 0.22f, 0.22f, 0.94f)
+                                               : SMF::PackRGBA(0.54f, 0.34f, 0.36f, 0.72f);
+          const SMF::ImU32 coreCol  = canBlink ? SMF::PackRGBA(1.00f, 0.88f, 0.84f, 0.96f)
+                                               : SMF::PackRGBA(0.68f, 0.58f, 0.60f, 0.78f);
 
           const std::array<SMF::ImVec2, 5> outerDia{
             SMF::ImVec2{pt.x, pt.y - outer},
@@ -965,12 +1051,138 @@ namespace SITD::Engine
       }
     }
 
-    // 3. Compact HUD timer / cooldown bar.
-    if (snap.config.enableHudTimer && (snap.isActive || snap.remainingCooldown > 0.01f)) {
+    // 3. "5 Shadow Shards" vector HUD widget (mixed Shadow Points economy).
+    const bool showShards =
+      snap.config.enableShadowPointsWidget && snap.shadowPoints.enabled && snap.shadowWidgetAlpha > 0.01f;
+    const float wScale  = std::clamp(snap.config.shadowWidgetScale, 0.5f, 2.0f);
+    const float wCenterX = vpPos.x + vpSize.x * std::clamp(snap.config.shadowWidgetPosX, 0.05f, 0.95f);
+    const float wCenterY = vpPos.y + vpSize.y * std::clamp(snap.config.shadowWidgetPosY, 0.05f, 0.95f);
+
+    if (showShards) {
+      constexpr int   kShardCount = 5;
+      constexpr std::array<float, kShardCount> kYOff{2.5f, 0.6f, -1.5f, 0.6f, 2.5f};
+      constexpr std::array<float, kShardCount> kHalfW{8.5f, 9.2f, 10.6f, 9.2f, 8.5f};
+      constexpr std::array<float, kShardCount> kHalfH{13.5f, 15.0f, 17.5f, 15.0f, 13.5f};
+      const float spacing = 30.0f * wScale;
+      const float alpha   = std::clamp(snap.shadowWidgetAlpha, 0.0f, 1.0f);
+
+      const auto& sp      = snap.shadowPoints;
+      const float maxPts  = std::max(1.0f, sp.maxPoints);
+      const float perShard = maxPts / static_cast<float>(kShardCount);
+      const float gainF   = std::clamp(sp.gainFlash, 0.0f, 1.0f);
+      const float spendF  = std::clamp(sp.spendFlash, 0.0f, 1.0f);
+      const float insF    = std::clamp(sp.insufficientFlash, 0.0f, 1.0f);
+      const float drainPulse = sp.isDraining ? (0.5f + 0.5f * std::sin(snap.timeSeconds * 7.5f)) : 0.0f;
+
+      // Obsidian-silver filigree rail connecting the 5 shards.
+      const SMF::ImU32 railShadow = SMF::PackRGBA(0.01f, 0.01f, 0.03f, 0.62f * alpha);
+      const SMF::ImU32 railCol    = SMF::PackRGBA(
+        0.58f + 0.36f * insF + 0.22f * gainF,
+        0.62f * (1.0f - insF) + 0.14f * insF + 0.10f * gainF,
+        0.82f * (1.0f - insF) + 0.18f * insF + 0.14f * gainF,
+        0.55f * alpha);
+
+      std::array<SMF::ImVec2, 7> railPts{
+        SMF::ImVec2{wCenterX - 88.0f * wScale, wCenterY + 3.0f * wScale},
+        SMF::ImVec2{wCenterX - 2.0f * spacing, wCenterY + kYOff[0] * wScale},
+        SMF::ImVec2{wCenterX - 1.0f * spacing, wCenterY + kYOff[1] * wScale},
+        SMF::ImVec2{wCenterX,                  wCenterY + kYOff[2] * wScale},
+        SMF::ImVec2{wCenterX + 1.0f * spacing, wCenterY + kYOff[3] * wScale},
+        SMF::ImVec2{wCenterX + 2.0f * spacing, wCenterY + kYOff[4] * wScale},
+        SMF::ImVec2{wCenterX + 88.0f * wScale, wCenterY + 3.0f * wScale},
+      };
+      api.addPolyline(fg, railPts.data(), 7, railShadow, SMF::kDrawFlagsNone, 3.8f * wScale);
+      api.addPolyline(fg, railPts.data(), 7, railCol, SMF::kDrawFlagsNone, 1.3f * wScale);
+
+      // Tiny diamond end-caps on the rail.
+      for (float side : {-1.0f, 1.0f}) {
+        const float ex = wCenterX + side * 88.0f * wScale;
+        const float ey = wCenterY + 3.0f * wScale;
+        DrawShardFilled(api, fg, ex, ey, 3.2f * wScale, 3.2f * wScale, 1.0f, railCol);
+      }
+
+      for (int i = 0; i < kShardCount; ++i) {
+        const float idxF = static_cast<float>(i);
+        const float px   = wCenterX + (idxF - 2.0f) * spacing;
+        const float py   = wCenterY + kYOff[static_cast<std::size_t>(i)] * wScale;
+        const float hw   = kHalfW[static_cast<std::size_t>(i)] * wScale;
+        const float hh   = kHalfH[static_cast<std::size_t>(i)] * wScale;
+
+        const float frac   = std::clamp((sp.currentPoints - idxF * perShard) / perShard, 0.0f, 1.0f);
+        const float breath = 0.5f + 0.5f * std::sin(snap.timeSeconds * 2.4f + idxF * 0.65f);
+
+        // Dark backing shadow + obsidian translucent core.
+        DrawShardFilled(api, fg, px, py, hw + 2.2f * wScale, hh + 2.6f * wScale, 1.0f, SMF::PackRGBA(0.01f, 0.01f, 0.03f, 0.68f * alpha));
+        DrawShardFilled(api, fg, px, py, hw, hh, 1.0f, SMF::PackRGBA(0.05f, 0.05f, 0.09f, 0.78f * alpha));
+
+        if (frac > 0.005f) {
+          const float r = std::clamp(0.38f + 0.08f * breath + 0.44f * gainF + 0.24f * drainPulse + 0.54f * insF, 0.0f, 1.0f);
+          const float g = std::clamp(0.44f + 0.08f * breath + 0.24f * gainF + 0.08f * spendF - 0.26f * insF, 0.0f, 1.0f);
+          const float b = std::clamp(0.84f + 0.10f * breath + 0.16f * gainF - 0.16f * drainPulse - 0.60f * insF, 0.0f, 1.0f);
+          const float a = (0.86f + 0.12f * gainF) * alpha;
+          DrawShardFilled(api, fg, px, py, hw - 1.0f * wScale, hh - 1.2f * wScale, frac, SMF::PackRGBA(r, g, b, a));
+
+          // Specular upper-left facet highlight on full shards.
+          if (frac >= 0.999f) {
+            const SMF::ImVec2 T{px, py - hh + 1.4f * wScale};
+            const SMF::ImVec2 L{px - hw + 1.2f * wScale, py};
+            const SMF::ImVec2 C{px, py};
+            api.addTriangleFilled(
+              fg, T, L, C, SMF::PackRGBA(0.88f, 0.92f, 1.00f, (0.20f + 0.26f * gainF + 0.06f * breath) * alpha));
+          } else {
+            // Glowing horizontal meniscus line on partially filled shard.
+            const float fHw = (frac <= 0.5f) ? (hw * (frac * 2.0f)) : (hw * ((1.0f - frac) * 2.0f));
+            const float yF  = (frac <= 0.5f) ? (py + hh * (1.0f - frac * 2.0f)) : (py - hh * (1.0f - (1.0f - frac) * 2.0f));
+            api.addLine(
+              fg,
+              {px - fHw, yF},
+              {px + fHw, yF},
+              SMF::PackRGBA(0.92f, 0.94f, 1.00f, 0.92f * alpha),
+              1.6f * wScale);
+          }
+        }
+
+        // Crisp shard rim (muted slate when empty, ice-violet when full, crimson pulse on insufficient).
+        const float rimFull = (frac >= 0.999f) ? 1.0f : 0.0f;
+        const float rimR    = std::clamp(0.46f + 0.28f * rimFull + 0.24f * gainF + 0.50f * insF, 0.0f, 1.0f);
+        const float rimG    = std::clamp(0.48f + 0.28f * rimFull + 0.16f * gainF - 0.34f * insF, 0.0f, 1.0f);
+        const float rimB    = std::clamp(0.62f + 0.34f * rimFull + 0.12f * gainF - 0.42f * insF, 0.0f, 1.0f);
+        const float rimA    = (0.48f + 0.40f * rimFull + 0.12f * gainF + 0.40f * insF) * alpha;
+        const std::array<SMF::ImVec2, 5> outline{
+          SMF::ImVec2{px, py - hh},
+          SMF::ImVec2{px + hw, py},
+          SMF::ImVec2{px, py + hh},
+          SMF::ImVec2{px - hw, py},
+          SMF::ImVec2{px, py - hh},
+        };
+        if (gainF > 0.05f || insF > 0.05f) {
+          const SMF::ImU32 bloomCol =
+            (insF >= gainF) ? SMF::PackRGBA(0.96f, 0.16f, 0.22f, 0.36f * insF * alpha)
+                            : SMF::PackRGBA(0.76f, 0.42f, 1.00f, 0.38f * gainF * alpha);
+          api.addPolyline(fg, outline.data(), 5, bloomCol, SMF::kDrawFlagsNone, 4.4f * wScale);
+        }
+        api.addPolyline(fg, outline.data(), 5, SMF::PackRGBA(rimR, rimG, rimB, rimA), SMF::kDrawFlagsNone, (1.35f + 0.35f * rimFull) * wScale);
+      }
+
+      // Sleek combat cooldown micro-bar tucked underneath the shard rail.
+      if (!snap.isActive && snap.remainingCooldown > 0.01f && snap.maxCooldown > 1e-3f) {
+        const float cdFrac = std::clamp(snap.remainingCooldown / snap.maxCooldown, 0.0f, 1.0f);
+        const float cdW    = 124.0f * wScale;
+        const float cdH    = 3.5f * wScale;
+        const float cdX    = wCenterX - cdW * 0.5f;
+        const float cdY    = wCenterY + 24.0f * wScale;
+        api.addRectFilled(fg, {cdX, cdY}, {cdX + cdW, cdY + cdH}, SMF::PackRGBA(0.03f, 0.03f, 0.06f, 0.72f * alpha), 2.0f * wScale, SMF::kDrawFlagsNone);
+        api.addRectFilled(fg, {cdX, cdY}, {cdX + cdW * cdFrac, cdY + cdH}, SMF::PackRGBA(0.68f, 0.52f, 0.96f, 0.88f * alpha), 2.0f * wScale, SMF::kDrawFlagsNone);
+      }
+    }
+
+    // 4. Compact HUD timer / cooldown bar (shifted above Shadow Shards; avoids duplicate cooldown bar).
+    const bool timerHasWork = snap.isActive || (!showShards && snap.remainingCooldown > 0.01f);
+    if (snap.config.enableHudTimer && timerHasWork) {
       const float barW = 220.0f;
       const float barH = 10.0f;
       const float barX = vpPos.x + (vpSize.x - barW) * 0.5f;
-      const float barY = vpPos.y + vpSize.y * 0.87f;
+      const float barY = showShards ? (wCenterY - 34.0f * wScale) : (vpPos.y + vpSize.y * 0.87f);
 
       const SMF::ImU32 bgCol     = SMF::PackRGBA(0.05f, 0.05f, 0.08f, 0.72f);
       const SMF::ImU32 borderCol = SMF::PackRGBA(0.75f, 0.80f, 0.90f, 0.55f);

@@ -265,6 +265,34 @@ namespace SITD::Engine
     return result;
   }
 
+  bool EnemySensor::HasNearbyCombatEnemy(RE::PlayerCharacter* player, float radius)
+  {
+    if (!player || !std::isfinite(radius) || radius <= 0.0f) {
+      return false;
+    }
+    auto* processLists = RE::ProcessLists::GetSingleton();
+    if (!processLists) {
+      return false;
+    }
+
+    const RE::NiPoint3 playerPos = player->GetPosition();
+    const float        radiusSq  = radius * radius;
+    for (const auto& actorHandle : processLists->highActorHandles) {
+      auto  actorPtr = actorHandle.get();
+      auto* actor    = actorPtr.get();
+      if (IsExcludedActor(actor, player)) {
+        continue;
+      }
+      if (!actor->IsInCombat() && !actor->IsHostileToActor(player)) {
+        continue;
+      }
+      if (actor->GetPosition().GetSquaredDistance(playerPos) <= radiusSq) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   void EnemySensor::Reset() noexcept
   {
     losCache_.clear();

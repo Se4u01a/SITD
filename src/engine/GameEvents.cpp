@@ -135,6 +135,30 @@ namespace SITD::Engine
       return false;
     }
 
+    bool IsDodgeAnimTag(std::string_view tag) noexcept
+    {
+      // RollTrigger & SidestepTrigger verified in STB's The Ultimate Dodge Mod (UDActivationScript.psc).
+      static constexpr std::array<std::string_view, 11> kDodgeTags = {
+        "RollTrigger",
+        "SidestepTrigger",
+        "TKDodgeForward",
+        "TKDodgeBack",
+        "TKDodgeLeft",
+        "TKDodgeRight",
+        "TKDR_DodgeStart",
+        "TKDodgeStart",
+        "Dodge",
+        "MCO_DodgeOpen",
+        "SneakSprintStartRoll",
+      };
+      for (const auto candidate : kDodgeTags) {
+        if (EqualsIgnoreCase(tag, candidate)) {
+          return true;
+        }
+      }
+      return false;
+    }
+
     class InputEventSink final : public RE::BSTEventSink<RE::InputEvent*>
     {
     public:
@@ -407,11 +431,12 @@ namespace SITD::Engine
           return RE::BSEventNotifyControl::kContinue;
         }
 
-        // Non-player killed by player -> trigger ResetCooldownOnKill once on initial dying edge (!dead).
+        // Non-player killed by player -> trigger Shadow Points kill gain & ResetCooldownOnKill once on initial dying edge (!dead).
         if (!a_event->dead && a_event->actorKiller && a_event->actorKiller->IsPlayerRef()) {
-          QueueOnMainThread([]() {
+          const std::uint32_t victimId = a_event->actorDying->GetFormID();
+          QueueOnMainThread([victimId]() {
             if (g_callbacks.onPlayerKill) {
-              g_callbacks.onPlayerKill();
+              g_callbacks.onPlayerKill(victimId);
             }
           });
         }
@@ -435,12 +460,22 @@ namespace SITD::Engine
         if (!a_event || !a_event->holder || !a_event->holder->IsPlayerRef()) {
           return RE::BSEventNotifyControl::kContinue;
         }
-        if (!g_callbacks.isStealthActive || !g_callbacks.isStealthActive()) {
-          return RE::BSEventNotifyControl::kContinue;
-        }
 
         const std::string_view tag = a_event->tag.c_str();
         if (tag.empty()) {
+          return RE::BSEventNotifyControl::kContinue;
+        }
+
+        if (IsDodgeAnimTag(tag)) {
+          QueueOnMainThread([]() {
+            if (g_callbacks.onPlayerDodge) {
+              g_callbacks.onPlayerDodge();
+            }
+          });
+          return RE::BSEventNotifyControl::kContinue;
+        }
+
+        if (!g_callbacks.isStealthActive || !g_callbacks.isStealthActive()) {
           return RE::BSEventNotifyControl::kContinue;
         }
 
