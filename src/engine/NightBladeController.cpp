@@ -6,6 +6,7 @@
 #include "engine/GameEvents.h"
 #include "engine/HavokRayQueries.h"
 #include "engine/PlayerVisualController.h"
+#include "engine/ShadowDash.h"
 #include "engine/StealthAudio.h"
 
 #include <algorithm>
@@ -15,11 +16,23 @@ namespace SITD::Engine
 {
   namespace
   {
-    float EaseOutQuad(float t) noexcept
+    float EaseOutCubic(float t) noexcept
     {
       const float x = std::clamp(t, 0.0f, 1.0f);
       const float u = 1.0f - x;
-      return 1.0f - u * u;
+      return 1.0f - u * u * u;
+    }
+
+    void SetActorFade(RE::PlayerCharacter* player, float fade) noexcept
+    {
+      if (!player) return;
+      for (const bool fp : {false, true}) {
+        if (auto* root = player->Get3D(fp)) {
+          if (auto* node = root->AsFadeNode()) {
+            node->GetRuntimeData().currentFade = fade;
+          }
+        }
+      }
     }
 
     float SmoothStep(float x) noexcept
@@ -71,6 +84,9 @@ namespace SITD::Engine
 
     float ComputeSwingYaw(const RE::PlayerCharacter* player) noexcept
     {
+      if (auto* cam = RE::PlayerCamera::GetSingleton(); cam && cam->IsInThirdPerson()) {
+        return player ? player->GetAngleZ() : 0.0f;
+      }
       if (auto* cam = RE::Main::WorldRootCamera()) {
         const auto& m    = cam->GetRuntimeData().worldToCam;
         const float fwdX = m[3][0];
@@ -100,43 +116,17 @@ namespace SITD::Engine
     };
   }  // namespace
 
-  void NightBladeController::ApplyWeaponSpeed(RE::PlayerCharacter* player, float bonusFraction) noexcept
+  void NightBladeController::ApplyWeaponSpeed(RE::PlayerCharacter*, float bonusFraction) noexcept
   {
-    RestoreWeaponSpeed(player);
-    if (!player || !std::isfinite(bonusFraction) || bonusFraction <= 1e-3f) {
-      return;
-    }
-    auto* av = player->AsActorValueOwner();
-    if (!av) {
-      return;
-    }
-    const float current  = av->GetActorValue(RE::ActorValue::kWeaponSpeedMult);
-    const float normal   = (std::isfinite(current) && current > 0.0f) ? current : 1.0f;
-    const float target   = normal * (1.0f + std::clamp(bonusFraction, 0.0f, 1.0f));
-    weaponSpeedDelta_    = target - current;
-    weaponSpeedGraphVal_ = target;
-
-    av->ModActorValue(RE::ACTOR_VALUE_MODIFIER::kTemporary, RE::ActorValue::kWeaponSpeedMult, weaponSpeedDelta_);
-    (void)player->SetGraphVariableFloat("weaponSpeedMult", target);
+    const float safeBonus = std::isfinite(bonusFraction) ? std::clamp(bonusFraction, 0.0f, 1.0f) : 0.0f;
+    ShadowDash::SetPlayerAttackSpeedMult(1.0f + safeBonus);
+    weaponSpeedDelta_ = 0.0f;
   }
 
-  void NightBladeController::RestoreWeaponSpeed(RE::PlayerCharacter* player) noexcept
+  void NightBladeController::RestoreWeaponSpeed(RE::PlayerCharacter*) noexcept
   {
-    if (std::fabs(weaponSpeedDelta_) < 1e-4f) {
-      weaponSpeedDelta_    = 0.0f;
-      weaponSpeedGraphVal_ = 1.0f;
-      return;
-    }
-    auto* targetPlayer = player ? player : RE::PlayerCharacter::GetSingleton();
-    if (targetPlayer) {
-      if (auto* av = targetPlayer->AsActorValueOwner()) {
-        av->ModActorValue(RE::ACTOR_VALUE_MODIFIER::kTemporary, RE::ActorValue::kWeaponSpeedMult, -weaponSpeedDelta_);
-        const float restored = av->GetActorValue(RE::ActorValue::kWeaponSpeedMult);
-        (void)targetPlayer->SetGraphVariableFloat("weaponSpeedMult", restored > 0.0f ? restored : 1.0f);
-      }
-    }
-    weaponSpeedDelta_    = 0.0f;
-    weaponSpeedGraphVal_ = 1.0f;
+    ShadowDash::SetPlayerAttackSpeedMult(1.0f);
+    weaponSpeedDelta_ = 0.0f;
   }
 
   void NightBladeController::SetCollisions(RE::PlayerCharacter* player, bool off) noexcept
@@ -201,6 +191,10 @@ namespace SITD::Engine
   {
     stepActive_ = false;
     SetCollisions(player, false);
+    if (stepVanished_) {
+      SetActorFade(player, 1.0f);
+      stepVanished_ = false;
+    }
     if (alphaApplied_) {
       auto& visuals = GetPlayerVisualController();
       if (player && visuals.IsActive()) {
@@ -240,10 +234,26 @@ namespace SITD::Engine
 
     const RE::NiPoint3 startPos = player->GetPosition();
     stepStartPos_               = startPos;
+    stepPrevPos_                = startPos;
     stepEndPos_                 = RE::NiPoint3{
       cmd.dashPlan.primaryDestination.x,
       cmd.dashPlan.primaryDestination.y,
       cmd.dashPlan.primaryDestination.z,
+    };
+    RE::NiPoint3 refTargetPos{
+      cmd.dashTargetPosition.x,
+      cmd.dashTargetPosition.y,
+      cmd.dashTargetPosition.z,
+    };
+    if (entryTargetId_ != 0u) {
+      if (auto* targetActor = RE::TESForm::LookupByID<RE::Actor>(entryTargetId_); targetActor && targetActor->Is3DLoaded()) {
+        refTargetPos = targetActor->GetPosition();
+      }
+    }
+    stepOffsetFromTarget_ = RE::NiPoint3{
+      stepEndPos_.x - refTargetPos.x,
+      stepEndPos_.y - refTargetPos.y,
+      stepEndPos_.z - refTargetPos.z,
     };
     stepDuration_ = std::clamp(cmd.nightBladeStepDuration, 0.06f, 0.50f);
     stepElapsed_  = 0.0f;
@@ -254,16 +264,13 @@ namespace SITD::Engine
     const float dist = std::hypot(dx, dy);
 
     if (dist > 32.0f) {
-      stepActive_ = true;
+      stepActive_   = true;
+      stepVanished_ = true;
       SetCollisions(player, true);
-      auto& visuals = GetPlayerVisualController();
-      if (visuals.IsActive()) {
-        savedAlpha_ = visuals.TargetAlpha();
-        visuals.UpdateLiveAlpha(player, 0.12f);
-        alphaApplied_ = true;
-      }
+      SetActorFade(player, 0.18f);
       fovDecaying_ = false;
       SetFovOffset(kFovPeakDeg);
+      RE::ShakeCamera(0.10f, startPos, 0.12f);
     } else {
       player->SetAngle(RE::NiPoint3{player->GetAngleX(), 0.0f, stepFaceYaw_});
       fovDecaying_     = true;
@@ -301,7 +308,7 @@ namespace SITD::Engine
     swingDebounce_ = kSwingDebounceSec;
 
     const auto         pos    = player->GetPosition();
-    const Domain::Vec3 origin{pos.x, pos.y, pos.z + 75.0f};
+    const Domain::Vec3 origin{pos.x, pos.y, pos.z + 68.0f};
     const float        yaw    = ComputeSwingYaw(player);
     const float        range  = Domain::ComputeNightBladeCleaveRangeUnits(config);
     const float        angle  = std::clamp(config.nightBladeCleaveAngleDeg, 45.0f, 180.0f);
@@ -425,67 +432,66 @@ namespace SITD::Engine
       return;
     }
 
-    // Re-sync weaponSpeedMult graph variable so animation resets never drop the NightBlade attack-speed bonus.
-    if (std::fabs(weaponSpeedDelta_) > 1e-4f) {
-      (void)player->SetGraphVariableFloat("weaponSpeedMult", weaponSpeedGraphVal_);
-    }
-
     if (stepActive_) {
       stepElapsed_ += dt;
       const float rawT  = std::clamp(stepElapsed_ / std::max(0.05f, stepDuration_), 0.0f, 1.0f);
-      const float eased = EaseOutQuad(rawT);
-      const float goalX = stepStartPos_.x + (stepEndPos_.x - stepStartPos_.x) * eased;
-      const float goalY = stepStartPos_.y + (stepEndPos_.y - stepStartPos_.y) * eased;
+      const float eased = EaseOutCubic(rawT);
 
-      const RE::NiPoint3 curPos     = player->GetPosition();
-      const float        stepDx     = goalX - curPos.x;
-      const float        stepDy     = goalY - curPos.y;
-      const float        stepDist   = std::hypot(stepDx, stepDy);
-      auto*              parentCell = player->GetParentCell();
-      RE::bhkWorld*      world      = parentCell ? parentCell->GetbhkWorld() : nullptr;
-      bool               hitWall    = false;
+      RE::Actor*   entryTarget = (entryTargetId_ != 0u) ? RE::TESForm::LookupByID<RE::Actor>(entryTargetId_) : nullptr;
+      RE::NiPoint3 endPos      = stepEndPos_;
+      if (entryTarget && !entryTarget->IsDead() && entryTarget->Is3DLoaded()) {
+        const auto tPos = entryTarget->GetPosition();
+        endPos          = RE::NiPoint3{
+          tPos.x + stepOffsetFromTarget_.x,
+          tPos.y + stepOffsetFromTarget_.y,
+          tPos.z + stepOffsetFromTarget_.z,
+        };
+      }
 
-      if (stepDist > 0.25f) {
-        const float dirX      = stepDx / stepDist;
-        const float dirY      = stepDy / stepDist;
-        const float probeDist = stepDist + kWallMarginUnits;
-        float       waistFrac = 1.0f;
-        float       chestFrac = 1.0f;
-        if (world) {
-          const RE::NiPoint3 waistFrom{curPos.x, curPos.y, curPos.z + 45.0f};
-          const RE::NiPoint3 waistTo{curPos.x + dirX * probeDist, curPos.y + dirY * probeDist, curPos.z + 45.0f};
-          const RE::NiPoint3 chestFrom{curPos.x, curPos.y, curPos.z + 90.0f};
-          const RE::NiPoint3 chestTo{curPos.x + dirX * probeDist, curPos.y + dirY * probeDist, curPos.z + 90.0f};
-          (void)HavokRayQueries::CastClearRay(world, waistFrom, waistTo, player, nullptr, waistFrac);
-          (void)HavokRayQueries::CastClearRay(world, chestFrom, chestTo, player, nullptr, chestFrac);
+      float desX = stepStartPos_.x + (endPos.x - stepStartPos_.x) * eased;
+      float desY = stepStartPos_.y + (endPos.y - stepStartPos_.y) * eased;
+      float desZ = stepStartPos_.z + (endPos.z - stepStartPos_.z) * eased;
+
+      auto*         parentCell  = player->GetParentCell();
+      RE::bhkWorld* world       = parentCell ? parentCell->GetbhkWorld() : nullptr;
+      bool          hitObstacle = false;
+      if (world) {
+        float              hitFraction = 1.0f;
+        const RE::NiPoint3 rayFrom{stepPrevPos_.x, stepPrevPos_.y, stepPrevPos_.z + 68.0f};
+        const RE::NiPoint3 rayTo{desX, desY, desZ + 68.0f};
+        if (!HavokRayQueries::CastClearRay(world, rayFrom, rayTo, player, entryTarget, hitFraction)) {
+          const float safeFrac = std::max(0.0f, hitFraction * 0.80f);
+          desX                 = stepPrevPos_.x + (desX - stepPrevPos_.x) * safeFrac;
+          desY                 = stepPrevPos_.y + (desY - stepPrevPos_.y) * safeFrac;
+          hitObstacle          = true;
         }
-
-        const float minFrac = std::min(waistFrac, chestFrac);
-        float       allowed = stepDist;
-        if (minFrac < 0.999f) {
-          allowed = std::max(0.0f, minFrac * probeDist - kWallMarginUnits);
-          hitWall = true;
-        }
-        if (allowed > 0.05f) {
-          const float nextX   = curPos.x + dirX * allowed;
-          const float nextY   = curPos.y + dirY * allowed;
-          float       groundZ = curPos.z;
-          if (world && HavokRayQueries::SampleGroundZ(world, nextX, nextY, curPos.z, 55.0f, 80.0f, 65.0f, groundZ)) {
-            player->SetPosition(RE::NiPoint3{nextX, nextY, groundZ}, true);
-          } else {
-            player->SetPosition(RE::NiPoint3{nextX, nextY, curPos.z}, true);
-          }
+        float snappedZ = desZ;
+        if (HavokRayQueries::SampleGroundZ(world, desX, desY, desZ, 70.0f, 90.0f, 75.0f, snappedZ)) {
+          desZ = snappedZ;
         }
       }
 
-      if (rawT >= 1.0f || hitWall) {
-        player->SetAngle(RE::NiPoint3{player->GetAngleX(), 0.0f, stepFaceYaw_});
+      const RE::NiPoint3 stepPos{desX, desY, desZ};
+      player->SetPosition(stepPos, true);
+      stepPrevPos_ = stepPos;
+
+      if (rawT >= 1.0f || hitObstacle) {
+        float faceYaw = stepFaceYaw_;
+        if (entryTarget && !entryTarget->IsDead() && entryTarget->Is3DLoaded()) {
+          const auto tPos = entryTarget->GetPosition();
+          faceYaw         = Domain::ComputeHeadingYaw(
+            Domain::Vec3{stepPos.x, stepPos.y, stepPos.z}, Domain::Vec3{tPos.x, tPos.y, tPos.z});
+        }
+        player->SetAngle(RE::NiPoint3{player->GetAngleX(), 0.0f, faceYaw});
         if (auto* cam = RE::PlayerCamera::GetSingleton(); cam && cam->IsInThirdPerson()) {
           if (auto* tps = static_cast<RE::ThirdPersonState*>(cam->currentState.get()); tps && !tps->freeRotationEnabled) {
             tps->freeRotation.x = 0.0f;
           }
           cam->UpdateYaw();
         }
+        RE::ShakeCamera(0.12f, stepPos, 0.10f);
+        const float movedDist = std::hypot(stepPos.x - stepStartPos_.x, stepPos.y - stepStartPos_.y);
+        logger::debug("NightBlade Shadow Step finished (movedDist={:.0f}u, hitWall={})", movedDist, hitObstacle);
         FinishStep(player);
       }
     }

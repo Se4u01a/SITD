@@ -166,21 +166,27 @@ namespace SITD::Engine
       return;
     }
 
-    const RE::FormID vid   = victim->GetFormID();
-    const float      dur   = Domain::ComputeScaledMarkDuration(playerSneak, config);
-    const float      shred = Domain::ComputeScaledMarkArmorShred(playerSneak, config);
+    const RE::FormID vid              = victim->GetFormID();
+    const bool       wasAlreadyMarked = tracker_.IsMarked(vid);
+    const float      dur              = Domain::ComputeScaledMarkDuration(playerSneak, config);
+    const float      shred            = Domain::ComputeScaledMarkArmorShred(playerSneak, config);
     if (tracker_.ApplyOrRefresh(
           vid, dur, config.markTurnSpeedMult, config.markMaxTurnDegPerSec, shred, config.markIncomingStaggerMult)) {
       SyncAtomicMarks();
-      logger::info(
-        "Applied Shadow Mark on '{}' (0x{:08X}): dur={:.1f}s, turn={:.2f}x, maxDeg={:.0f}/s, shred={:.0f}%, stagger={:.2f}x",
-        victim->GetName(),
-        vid,
-        dur,
-        config.markTurnSpeedMult,
-        config.markMaxTurnDegPerSec,
-        shred * 100.0f,
-        config.markIncomingStaggerMult);
+      if (!wasAlreadyMarked) {
+        logger::info(
+          "Applied Shadow Mark on '{}' (0x{:08X}): dur={:.1f}s, turn={:.2f}x, maxDeg={:.0f}/s, shred={:.0f}%, stagger={:.2f}x",
+          victim->GetName(),
+          vid,
+          dur,
+          config.markTurnSpeedMult,
+          config.markMaxTurnDegPerSec,
+          shred * 100.0f,
+          config.markIncomingStaggerMult);
+      } else {
+        logger::debug(
+          "Refreshed Shadow Mark on '{}' (0x{:08X}): dur={:.1f}s", victim->GetName(), vid, dur);
+      }
     }
   }
 

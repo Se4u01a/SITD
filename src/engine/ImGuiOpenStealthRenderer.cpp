@@ -1123,16 +1123,16 @@ namespace SITD::Engine
           continue;
         }
 
-        const float outerR    = slash.rangeUnits * (0.48f + 0.56f * std::sqrt(p));
-        const float bandW     = outerR * (0.34f - 0.16f * p);
+        const float outerR    = slash.rangeUnits * (0.38f + 0.66f * std::sqrt(p));
+        const float bandW     = outerR * (0.38f - 0.14f * p);
         const float innerR    = std::max(10.0f, outerR - bandW);
         const float halfAngle = std::clamp(slash.fullAngleDeg, 20.0f, 180.0f) * 0.5f * kDegToRad;
         const float tiltSign  = (slash.leftHand ? -1.0f : 1.0f) * (((slash.variant % 2u) == 0u) ? 1.0f : -1.0f);
-        const float baseZ     = slash.origin.z + 72.0f;
+        const float baseZ     = slash.origin.z;
 
-        const SMF::ImU32 bodyCol = SMF::PackRGBA(0.18f, 0.08f, 0.34f, 0.48f * fade);
-        const SMF::ImU32 glowCol = SMF::PackRGBA(0.62f, 0.36f, 0.98f, 0.72f * fade);
-        const SMF::ImU32 edgeCol = SMF::PackRGBA(0.92f, 0.86f, 1.00f, 0.94f * fade);
+        const SMF::ImU32 bodyCol = SMF::PackRGBA(0.22f, 0.08f, 0.44f, 0.58f * fade);
+        const SMF::ImU32 glowCol = SMF::PackRGBA(0.66f, 0.36f, 1.00f, 0.85f * fade);
+        const SMF::ImU32 edgeCol = SMF::PackRGBA(0.96f, 0.90f, 1.00f, 0.98f * fade);
 
         Domain::Vec3 prevInner{};
         Domain::Vec3 prevOuter{};
@@ -1150,8 +1150,8 @@ namespace SITD::Engine
           if (hasPrev) {
             DrawClippedTriangle3D(api, fg, m, port, minW, vpPos, vpSize, prevInner, prevOuter, curOuter, bodyCol);
             DrawClippedTriangle3D(api, fg, m, port, minW, vpPos, vpSize, prevInner, curOuter, curInner, bodyCol);
-            DrawClippedSegment3D(api, fg, m, port, minW, vpPos, vpSize, prevOuter, curOuter, glowCol, 5.2f * taper + 1.5f);
-            DrawClippedSegment3D(api, fg, m, port, minW, vpPos, vpSize, prevOuter, curOuter, edgeCol, 2.2f * taper + 0.8f);
+            DrawClippedSegment3D(api, fg, m, port, minW, vpPos, vpSize, prevOuter, curOuter, glowCol, 7.0f * taper + 2.0f);
+            DrawClippedSegment3D(api, fg, m, port, minW, vpPos, vpSize, prevOuter, curOuter, edgeCol, 2.8f * taper + 1.0f);
           }
           prevInner = curInner;
           prevOuter = curOuter;

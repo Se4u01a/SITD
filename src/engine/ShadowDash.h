@@ -29,6 +29,7 @@ namespace SITD::Engine
 
     static void CleanupLeakedWeaponSpeed(RE::PlayerCharacter* player, float leakedDelta) noexcept;
     static void CleanupLeakedFovOffset(float leakedFov) noexcept;
+    static void SetPlayerAttackSpeedMult(float mult) noexcept;
 
     bool Start(
       RE::PlayerCharacter*             player,

@@ -61,6 +61,7 @@ namespace SITD::Engine
     void FillSlashVisuals(std::vector<Domain::NightBladeSlashVisual>& outSlashes) const;
 
     [[nodiscard]] bool  IsActive() const noexcept { return active_; }
+    [[nodiscard]] bool  IsStepping() const noexcept { return stepActive_; }
     [[nodiscard]] bool  IsInCleaveHit() const noexcept { return inCleaveHit_; }
     [[nodiscard]] float AppliedWeaponSpeedDelta() const noexcept { return weaponSpeedDelta_; }
     [[nodiscard]] float AppliedFovOffset() const noexcept { return fovApplied_; }
@@ -104,11 +105,10 @@ namespace SITD::Engine
 
     static constexpr float kFovPeakDeg       = 6.0f;
     static constexpr float kFovDecaySec      = 0.22f;
-    static constexpr float kWallMarginUnits  = 24.0f;
     static constexpr float kSwingDebounceSec = 0.12f;
-    static constexpr float kWaveDelaySec     = 0.06f;
-    static constexpr float kSlashDurationSec = 0.28f;
-    static constexpr float kPhysHitTtlSec    = 0.22f;
+    static constexpr float kWaveDelaySec     = 0.14f;
+    static constexpr float kSlashDurationSec = 0.36f;
+    static constexpr float kPhysHitTtlSec    = 0.28f;
 
     bool          active_{false};
     bool          inCleaveHit_{false};
@@ -116,14 +116,16 @@ namespace SITD::Engine
     float         swingDebounce_{0.0f};
     std::uint32_t slashCounter_{0u};
 
-    // Attack speed buff (delta-tracked for 'WSPD' cosave).
+    // Attack speed buff (applied via ShadowDash::SetPlayerAttackSpeedMult slot 0x79; delta stays 0.0f).
     float weaponSpeedDelta_{0.0f};
-    float weaponSpeedGraphVal_{1.0f};
 
     // Front-facing Shadow Step lunge state.
     bool         stepActive_{false};
+    bool         stepVanished_{false};
     RE::NiPoint3 stepStartPos_{};
+    RE::NiPoint3 stepPrevPos_{};
     RE::NiPoint3 stepEndPos_{};
+    RE::NiPoint3 stepOffsetFromTarget_{};
     float        stepElapsed_{0.0f};
     float        stepDuration_{0.16f};
     float        stepFaceYaw_{0.0f};

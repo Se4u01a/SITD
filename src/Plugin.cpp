@@ -1078,7 +1078,7 @@ SKSEPluginLoad(const SKSE::LoadInterface* skse)
     Engine::GameEventCallbacks{
       .onToggleHotkey = []() {
         if (!g_runtime || !g_runtime->dataLoaded || !g_runtime->hooksInstalled) return;
-        if (g_runtime->dash.IsBusyWithAmbush()) {
+        if (g_runtime->dash.IsBusyWithAmbush() || g_runtime->nightBlade.IsStepping()) {
           return;
         }
         auto* player = RE::PlayerCharacter::GetSingleton();

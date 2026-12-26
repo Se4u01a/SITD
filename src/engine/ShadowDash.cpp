@@ -47,6 +47,7 @@ namespace SITD::Engine
     bool                                g_animSpeedHooksInstalled{false};
     std::atomic<RE::FormID>             g_speedBoostVictimFormId{0u};
     std::atomic<float>                  g_speedBoostMult{1.0f};
+    std::atomic<float>                  g_playerAttackSpeedMult{1.0f};
     std::atomic<bool>                   g_localHitstopActive{false};
     std::atomic<RE::FormID>             g_localHitstopTargetId{0u};
 
@@ -61,6 +62,13 @@ namespace SITD::Engine
         const float mult = g_speedBoostMult.load(std::memory_order_relaxed);
         if (std::isfinite(mult) && std::fabs(mult - 1.0f) > 1e-2f) {
           data.deltaTime *= mult;
+        }
+        return;
+      }
+      const float atkMult = g_playerAttackSpeedMult.load(std::memory_order_relaxed);
+      if (std::isfinite(atkMult) && atkMult > 1.001f && self) {
+        if (const auto* st = self->AsActorState(); st && st->GetAttackState() != RE::ATTACK_STATE_ENUM::kNone) {
+          data.deltaTime *= atkMult;
         }
       }
     }
@@ -279,6 +287,12 @@ namespace SITD::Engine
     }
 
     return true;
+  }
+
+  void ShadowDash::SetPlayerAttackSpeedMult(float mult) noexcept
+  {
+    const float safe = std::isfinite(mult) ? std::clamp(mult, 0.5f, 2.5f) : 1.0f;
+    g_playerAttackSpeedMult.store(safe, std::memory_order_release);
   }
 
   void ShadowDash::CleanupLeakedWeaponSpeed(RE::PlayerCharacter* player, float leakedDelta) noexcept

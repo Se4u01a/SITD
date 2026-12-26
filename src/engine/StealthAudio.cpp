@@ -239,7 +239,7 @@ namespace SITD::Engine
       return;
     }
     const auto pos = player->GetPosition();
-    PlaySoundDescriptorAtPos(StealthForms::Get().blinkFallbackSound, &pos);
+    PlayDirectionalDashSound(pos, config);
   }
 
   void StealthAudio::PlayNightBladeSwingSound(const RE::NiPoint3& pos, const Domain::OpenStealthConfig& config) noexcept
