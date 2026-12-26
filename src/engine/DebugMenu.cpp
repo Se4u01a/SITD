@@ -22,9 +22,10 @@ namespace SITD::Engine
       if (g_getStatus) {
         const auto st = g_getStatus();
         api.text(
-          "Status: %s%s | Shadow: %.0f/%.0f (%u shards) | Light: %.0f (%.2fx) | Rem: %.1fs | CD: %.1fs | Threat: %.0f%% | NPCs: %u",
+          "Status: %s%s%s | Shadow: %.0f/%.0f (%u) | Light: %.0f (%.2fx) | Rem: %.1fs | CD: %.1fs | ReflexCD: %.1fs | Mist: %u | Threat: %.0f%% | NPCs: %u",
           st.isActive ? "ACTIVE" : "Inactive",
-          st.freeShroudReady ? " [FREE SHROUD]" : "",
+          st.freeShroudReady ? " [FREE]" : "",
+          st.reflexActive ? " [REFLEX]" : "",
           st.shadowPoints,
           st.maxShadowPoints,
           st.shadowShardCount,
@@ -32,6 +33,8 @@ namespace SITD::Engine
           st.lightRadiusMult,
           st.remainingDuration,
           st.remainingCooldown,
+          st.reflexCooldown,
+          st.activeMistCount,
           st.maxThreatProgress * 100.0f,
           st.trackedEnemyCount);
       }
@@ -169,6 +172,29 @@ namespace SITD::Engine
           changed |= api.sliderFloat("Dash Cooldown (s)", &g_uiConfig.dashCooldownSec, 0.0f, 10.0f, "%.2f", 0);
           changed |= api.checkbox("Pass Through Actors", &g_uiConfig.dashPassThroughActors);
           changed |= api.sliderFloat("Dash Dissolve Opacity", &g_uiConfig.dashDissolveAlpha, 0.02f, 1.0f, "%.2f", 0);
+        }
+      }
+
+      if (api.collapsingHeader("Reflex Window", 0)) {
+        changed |= api.checkbox("Enable Reflex Window", &g_uiConfig.enableReflexWindow);
+        if (g_uiConfig.enableReflexWindow) {
+          changed |= api.sliderFloat("Reflex Duration (s, Real-Time)", &g_uiConfig.reflexDurationSec, 0.20f, 5.0f, "%.2f", 0);
+          changed |= api.sliderFloat("Reflex Time Scale", &g_uiConfig.reflexTimeMult, 0.10f, 0.90f, "%.2fx", 0);
+          changed |= api.sliderFloat("Reflex Cooldown (s)", &g_uiConfig.reflexCooldownSec, 0.0f, 180.0f, "%.1f", 0);
+        }
+      }
+
+      if (api.collapsingHeader("Dark Mist", 0)) {
+        changed |= api.checkbox("Enable Dark Mist On Kill", &g_uiConfig.enableDarkMist);
+        if (g_uiConfig.enableDarkMist) {
+          changed |= api.sliderFloat("Mist Radius (u)", &g_uiConfig.darkMistRadius, 80.0f, 800.0f, "%.0f", 0);
+          changed |= api.sliderFloat("Mist Duration (s)", &g_uiConfig.darkMistDurationSec, 0.5f, 30.0f, "%.1f", 0);
+          int maxClouds = static_cast<int>(g_uiConfig.darkMistMaxClouds);
+          if (api.sliderInt("Max Active Clouds", &maxClouds, 1, 4, "%d", 0)) {
+            g_uiConfig.darkMistMaxClouds = static_cast<std::uint32_t>(maxClouds);
+            changed                      = true;
+          }
+          changed |= api.sliderFloat("Enemy Inside Mist Radius Mult", &g_uiConfig.darkMistInsideRadiusMult, 0.15f, 1.0f, "%.2fx", 0);
         }
       }
 

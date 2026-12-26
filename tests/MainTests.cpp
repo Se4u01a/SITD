@@ -765,6 +765,7 @@ LogLevel=nonsense
     cfg.decaySpeed           = 2.0f;
     cfg.highAlertDuration    = 7.0f;
     cfg.closeActivationRatio = 0.0f;  // test normal cone growth first
+    cfg.enableReflexWindow   = false; // direct cone detection test (Reflex tested separately)
 
     OpenStealthController ctrl(cfg);
     std::vector<Command>  cmds;
@@ -3029,6 +3030,254 @@ DashDissolveAlpha=0.0
     }
     EXPECT(firedVarBBlink);
   }
+
+  void TestReflexWindowAndCancellation()
+  {
+    using namespace SITD::Domain;
+
+    // 1. INI parsing & sanitization for [ReflexWindow].
+    const auto parsed = ParseIniConfig(R"(
+[ReflexWindow]
+EnableReflexWindow=0
+ReflexDurationSec=1.80
+ReflexTimeMult=0.25
+ReflexCooldownSec=40.0
+)");
+    EXPECT(!parsed.enableReflexWindow);
+    EXPECT(NearlyEqual(parsed.reflexDurationSec, 1.80f));
+    EXPECT(NearlyEqual(parsed.reflexTimeMult, 0.25f));
+    EXPECT(NearlyEqual(parsed.reflexCooldownSec, 40.0f));
+
+    const auto clamped = ParseIniConfig(R"(
+[ReflexWindow]
+ReflexDurationSec=99.0
+ReflexTimeMult=0.01
+ReflexCooldownSec=-5.0
+)");
+    EXPECT(NearlyEqual(clamped.reflexDurationSec, 5.0f));
+    EXPECT(NearlyEqual(clamped.reflexTimeMult, 0.10f));
+    EXPECT(NearlyEqual(clamped.reflexCooldownSec, 0.0f));
+
+    // 2. Full cone opens Reflex Window (keeps Shroud active, NO RevealToEnemy, ticks on realDeltaSeconds).
+    OpenStealthConfig cfg{};
+    cfg.cooldown             = 0.0f;
+    cfg.combatCooldown       = 0.0f;
+    cfg.baseFillSpeed        = 2.0f;
+    cfg.closeActivationRatio = 0.0f;
+    cfg.highAlertDuration    = 7.0f;
+    cfg.enableReflexWindow   = true;
+    cfg.reflexDurationSec    = 1.20f;
+    cfg.reflexTimeMult       = 0.35f;
+    cfg.reflexCooldownSec    = 25.0f;
+
+    OpenStealthController ctrl(cfg);
+    std::vector<Command>  cmds;
+    std::vector<EnemySample> enemies{
+      EnemySample{401u, 77u, {0.0f, 200.0f, 0.0f}, std::numbers::pi_v<float>, 10.0f, true, true, false},
+      EnemySample{402u, 77u, {800.0f, 0.0f, 0.0f}, 0.0f, 10.0f, false, true, false},
+    };
+    EXPECT(ctrl.ToggleHotkey(cmds, false) == StartResult::Accepted);
+
+    FrameInput in{};
+    in.deltaSeconds     = 0.80f;
+    in.realDeltaSeconds = 0.80f;
+    in.playerPosition   = {0.0f, 0.0f, 0.0f};
+    in.playerSneak      = 15.0f;
+    in.enemies          = enemies;
+    cmds.clear();
+    ctrl.Tick(in, cmds);
+
+    EXPECT(ctrl.IsActive());
+    EXPECT(ctrl.IsReflexActive());
+    EXPECT(ctrl.GetReflexSpotterFormId() == 401u);
+    EXPECT(NearlyEqual(ctrl.GetReflexRemaining(), 1.20f));
+    EXPECT(NearlyEqual(ctrl.GetReflexCooldownRemaining(), 25.0f));
+    EXPECT(ctrl.GetRenderFrame().enemies[0].isReflexSpotter);
+    bool sawEnter = false, sawReveal = false;
+    for (const auto& c : cmds) {
+      if (c.type == CommandType::EnterReflexWindow && c.reflexSpotterFormId == 401u) sawEnter = true;
+      if (c.type == CommandType::RevealToEnemy) sawReveal = true;
+    }
+    EXPECT(sawEnter && !sawReveal);
+
+    // Slowed game deltaSeconds (0.10s) does NOT slow Reflex countdown (realDeltaSeconds = 0.60s).
+    in.deltaSeconds     = 0.10f;
+    in.realDeltaSeconds = 0.60f;
+    cmds.clear();
+    ctrl.Tick(in, cmds);
+    EXPECT(ctrl.IsReflexActive());
+    EXPECT(NearlyEqual(ctrl.GetReflexRemaining(), 0.60f));
+
+    // Timeout emits ExitReflexWindow(canceled=false) + RevealToEnemy + HighAlert on CombatGroup + DetectedByCone.
+    in.deltaSeconds     = 0.25f;
+    in.realDeltaSeconds = 0.70f;
+    cmds.clear();
+    ctrl.Tick(in, cmds);
+    EXPECT(!ctrl.IsReflexActive());
+    EXPECT(!ctrl.IsActive());
+    EXPECT(ctrl.GetLastBreakReason() == BreakReason::DetectedByCone);
+    EXPECT(ctrl.IsEnemyHighAlert(401u));
+    EXPECT(ctrl.IsEnemyHighAlert(402u));
+    bool sawExitTimeout = false, sawRevealTimeout = false;
+    for (const auto& c : cmds) {
+      if (c.type == CommandType::ExitReflexWindow && !c.reflexCanceled) sawExitTimeout = true;
+      if (c.type == CommandType::RevealToEnemy && c.detectorFormId == 401u) sawRevealTimeout = true;
+    }
+    EXPECT(sawExitTimeout && sawRevealTimeout);
+
+    // While ReflexCooldown > 0, next full cone reveals immediately without Reflex pause.
+    cmds.clear();
+    EXPECT(ctrl.ToggleHotkey(cmds, false) == StartResult::Accepted);
+    in.deltaSeconds     = 0.80f;
+    in.realDeltaSeconds = 0.80f;
+    cmds.clear();
+    ctrl.Tick(in, cmds);
+    EXPECT(!ctrl.IsReflexActive());
+    EXPECT(!ctrl.IsActive());
+
+    // 3. Cancellation by stagger resets spotter cone to 0 with NO HighAlert.
+    OpenStealthController stagCtrl(cfg);
+    cmds.clear();
+    EXPECT(stagCtrl.ToggleHotkey(cmds, false) == StartResult::Accepted);
+    stagCtrl.Tick(in, cmds);
+    EXPECT(stagCtrl.IsReflexActive());
+    in.isReflexSpotterStaggered = true;
+    in.deltaSeconds             = 0.05f;
+    in.realDeltaSeconds         = 0.05f;
+    cmds.clear();
+    stagCtrl.Tick(in, cmds);
+    EXPECT(!stagCtrl.IsReflexActive());
+    EXPECT(stagCtrl.IsActive());
+    EXPECT(NearlyEqual(stagCtrl.GetEnemyConeProgress(401u), 0.0f));
+    EXPECT(!stagCtrl.IsEnemyHighAlert(401u));
+    bool sawCancel = false;
+    for (const auto& c : cmds) {
+      if (c.type == CommandType::ExitReflexWindow && c.reflexCanceled) sawCancel = true;
+    }
+    EXPECT(sawCancel);
+
+    // 4. Reflex survives DaggerAttack so player can swing/blink to kill the spotter and cancel alert!
+    OpenStealthController killCtrl(cfg);
+    in.isReflexSpotterStaggered = false;
+    in.deltaSeconds             = 0.80f;
+    in.realDeltaSeconds         = 0.80f;
+    cmds.clear();
+    EXPECT(killCtrl.ToggleHotkey(cmds, false) == StartResult::Accepted);
+    killCtrl.Tick(in, cmds);
+    EXPECT(killCtrl.IsReflexActive());
+    AttackIntent atk{};
+    atk.weapon = WeaponKind::Dagger;
+    cmds.clear();
+    EXPECT(killCtrl.OnPlayerAttack(atk, cmds));
+    EXPECT(!killCtrl.IsActive());
+    EXPECT(killCtrl.IsReflexActive());  // still active during swing!
+    cmds.clear();
+    (void)killCtrl.OnPlayerKill(401u, false, {0.0f, 200.0f, 0.0f}, true, &cmds);
+    EXPECT(!killCtrl.IsReflexActive());
+    EXPECT(!killCtrl.IsEnemyHighAlert(401u));
+    EXPECT(!killCtrl.IsEnemyHighAlert(402u));
+  }
+
+  void TestDarkMistGeometryAndDetection()
+  {
+    using namespace SITD::Domain;
+
+    // 1. INI parsing & sanitization for [DarkMist].
+    const auto parsed = ParseIniConfig(R"(
+[DarkMist]
+EnableDarkMist=0
+DarkMistRadius=320.0
+DarkMistDurationSec=6.0
+DarkMistMaxClouds=3
+DarkMistInsideRadiusMult=0.40
+)");
+    EXPECT(!parsed.enableDarkMist);
+    EXPECT(NearlyEqual(parsed.darkMistRadius, 320.0f));
+    EXPECT(NearlyEqual(parsed.darkMistDurationSec, 6.0f));
+    EXPECT(parsed.darkMistMaxClouds == 3u);
+    EXPECT(NearlyEqual(parsed.darkMistInsideRadiusMult, 0.40f));
+
+    const auto clamped = ParseIniConfig(R"(
+[DarkMist]
+DarkMistRadius=10.0
+DarkMistDurationSec=99.0
+DarkMistMaxClouds=9
+DarkMistInsideRadiusMult=0.01
+)");
+    EXPECT(NearlyEqual(clamped.darkMistRadius, 80.0f));
+    EXPECT(NearlyEqual(clamped.darkMistDurationSec, 30.0f));
+    EXPECT(clamped.darkMistMaxClouds == 4u);
+    EXPECT(NearlyEqual(clamped.darkMistInsideRadiusMult, 0.15f));
+
+    // 2. Exact 3D segment-sphere intersection tests.
+    EXPECT(DoesSegmentIntersectSphere({0, 0, 0}, {500, 0, 0}, {250, 0, 0}, 50.0f));    // straight through
+    EXPECT(DoesSegmentIntersectSphere({0, 0, 0}, {500, 0, 0}, {250, 50, 0}, 50.0f));   // grazing tangent
+    EXPECT(!DoesSegmentIntersectSphere({0, 0, 0}, {500, 0, 0}, {250, 80, 0}, 50.0f));  // miss
+    EXPECT(DoesSegmentIntersectSphere({0, 0, 0}, {10, 0, 0}, {0, 0, 0}, 50.0f));       // endpoint inside
+    EXPECT(DoesSegmentIntersectSphere({5, 5, 5}, {5, 5, 5}, {0, 0, 0}, 20.0f));        // zero-length inside
+    EXPECT(!DoesSegmentIntersectSphere({50, 50, 50}, {50, 50, 50}, {0, 0, 0}, 20.0f)); // zero-length outside
+
+    // 3. Tracker cap (max 2, oldest replaced) & 4.0s expiry.
+    OpenStealthConfig cfg{};
+    cfg.enableDarkMist           = true;
+    cfg.darkMistRadius           = 280.0f;
+    cfg.darkMistDurationSec      = 4.0f;
+    cfg.darkMistMaxClouds        = 2u;
+    cfg.darkMistInsideRadiusMult = 0.50f;
+    cfg.enableReflexWindow       = true;
+    cfg.baseFillSpeed            = 2.0f;
+    cfg.closeActivationRatio     = 0.0f;
+
+    DarkMistTracker tracker;
+    tracker.Spawn({0, 0, 0}, cfg);
+    tracker.Tick(1.0f);
+    tracker.Spawn({500, 0, 0}, cfg);
+    EXPECT(tracker.Size() == 2u);
+    tracker.Tick(1.0f);                  // (0,0,0) = 2.0s left, (500,0,0) = 3.0s left
+    tracker.Spawn({1000, 0, 0}, cfg);    // replaces oldest at (0,0,0) -> (1000,0,0) = 4.0s left
+    EXPECT(tracker.Size() == 2u);
+    EXPECT(!tracker.IsPointInside({0, 0, 0}));
+    EXPECT(tracker.IsPointInside({500, 0, 0}));
+    EXPECT(tracker.IsPointInside({1000, 0, 0}));
+    tracker.Tick(3.5f);                  // (500,0,0) expired, (1000,0,0) has 0.5s left
+    EXPECT(tracker.Size() == 1u);
+    tracker.Tick(1.0f);
+    EXPECT(tracker.Size() == 0u);
+
+    // 4. Kill from Shroud spawns mist; mist cuts LOS, resets cone to 0, shrinks enemy radius inside by 50%, and cancels Reflex.
+    OpenStealthController ctrl(cfg);
+    std::vector<Command>  cmds;
+    // Unmarked non-Shroud kill does NOT spawn mist.
+    (void)ctrl.OnPlayerKill(555u, false, {0.0f, 0.0f, 0.0f}, true, &cmds);
+    EXPECT(ctrl.GetActiveDarkMistCount() == 0u);
+
+    // Enemy 501 at (0, 400) looking South toward player at (0, 0) (within default 435u detection radius).
+    std::vector<EnemySample> enemies{
+      EnemySample{501u, 0u, {0.0f, 400.0f, 0.0f}, std::numbers::pi_v<float>, 10.0f, true, true, false},
+    };
+    FrameInput in{};
+    in.deltaSeconds   = 0.80f;
+    in.playerPosition = {0.0f, 0.0f, 0.0f};
+    in.enemies        = enemies;
+    cmds.clear();
+    EXPECT(ctrl.ToggleHotkey(cmds, false) == StartResult::Accepted);
+    ctrl.Tick(in, cmds);
+    EXPECT(ctrl.IsReflexActive());
+    const float normalRadius = ctrl.GetRenderFrame().enemies[0].visualRadius;
+
+    // Kill another enemy between player and spotter at (0, 200, 0) while Shroud is active -> spawns mist & cuts LOS!
+    cmds.clear();
+    (void)ctrl.OnPlayerKill(502u, false, {0.0f, 200.0f, 0.0f}, true, &cmds);
+    EXPECT(ctrl.GetActiveDarkMistCount() == 1u);
+    in.deltaSeconds = 0.05f;
+    cmds.clear();
+    ctrl.Tick(in, cmds);
+    EXPECT(!ctrl.IsReflexActive());  // canceled by Dark Mist LOS cut!
+    EXPECT(NearlyEqual(ctrl.GetEnemyConeProgress(501u), 0.0f));
+    EXPECT(!ctrl.GetRenderFrame().enemies[0].hasLOS);
+    // Spotter at (0,400) is 200u from mist center (0,200) < 280u radius -> radius shrunk by 50%!
+    EXPECT(NearlyEqual(ctrl.GetRenderFrame().enemies[0].visualRadius, normalRadius * 0.50f));
+  }
 }  // namespace
 
 int main()
@@ -3061,6 +3310,8 @@ int main()
   TestReworkedShadowMarkSneakScalingAndArmorShred();
   TestDynamicLightingScaling();
   TestAutoFocusOneButtonAndDirectionalDash();
+  TestReflexWindowAndCancellation();
+  TestDarkMistGeometryAndDetection();
 
   std::cout << "ShadowsInTheDarkness.Tests: " << g_passed << " assertions passed, " << g_failed << " failed\n";
   return g_failed == 0 ? 0 : 1;

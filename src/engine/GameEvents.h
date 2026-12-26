@@ -21,7 +21,7 @@ namespace SITD::Engine
     std::function<void()>                    onActivateObject;
     std::function<void()>                    onDamageTaken;
     std::function<void()>                    onEquipNonDagger;
-    std::function<void(std::uint32_t)>       onPlayerKill;
+    std::function<void(std::uint32_t, Domain::Vec3)> onPlayerKill;
     std::function<void()>                    onPlayerDodge;
     std::function<void(const char* reason)>  onLifecycleReset;
     std::function<bool()>                    isStealthActive;

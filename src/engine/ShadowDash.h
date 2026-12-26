@@ -63,6 +63,7 @@ namespace SITD::Engine
     [[nodiscard]] bool IsBusyWithAmbush() const noexcept { return IsInPreStrikeTransit() || pairedActive_; }
     [[nodiscard]] bool IsPairedOrPendingStrike() const noexcept { return pairedActive_ || pendingArrivalStrike_; }
     [[nodiscard]] bool IsHitstopActive() const noexcept { return hitstopActive_; }
+    [[nodiscard]] bool IsSlowMoActive() const noexcept { return slowActive_ || hitstopUsesVats_; }
     [[nodiscard]] bool IsBehindDashTarget(const RE::Actor* target) const noexcept
     {
       return target && target->GetFormID() == targetFormId_ &&

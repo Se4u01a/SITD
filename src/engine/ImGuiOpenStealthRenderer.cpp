@@ -377,22 +377,29 @@ namespace SITD::Engine
     next.shadowFade        = shadowFade_;
     next.shadowWidgetAlpha = shadowWidgetAlpha_;
     next.timeSeconds       = elapsedTime_;
-    next.ambushMarker      = frame.ambushMarker;
-    next.shadowPoints      = frame.shadowPoints;
-    next.markedEnemies     = frame.markedEnemies;
-    next.config            = config;
+    next.ambushMarker          = frame.ambushMarker;
+    next.shadowPoints          = frame.shadowPoints;
+    next.markedEnemies         = frame.markedEnemies;
+    next.darkMistClouds        = frame.darkMistClouds;
+    next.reflexActive          = frame.reflexActive;
+    next.reflexRemaining       = frame.reflexRemaining;
+    next.reflexMaxDuration     = frame.reflexMaxDuration;
+    next.reflexSpotterWorldPos = frame.reflexSpotterWorldPos;
+    next.config                = config;
 
-    const bool   hasVisibleMarks = config.enableMarkVisual && !frame.markedEnemies.empty();
-    const bool   needsTime       = config.enableRenderer &&
-                                   (frame.isActive || shadowFade_ > 0.002f || hasVisibleMarks || shadowWidgetAlpha_ > 0.005f) &&
-                                   player;
+    const bool hasVisibleMarks = config.enableMarkVisual && !frame.markedEnemies.empty();
+    const bool hasMistOrReflex = !frame.darkMistClouds.empty() || frame.reflexActive;
+    const bool needsTime       = config.enableRenderer &&
+                                 (frame.isActive || shadowFade_ > 0.002f || hasVisibleMarks || hasMistOrReflex ||
+                                  shadowWidgetAlpha_ > 0.005f) &&
+                                 player;
     if (needsTime) {
       elapsedTime_ += safeDt;
       next.timeSeconds = elapsedTime_;
     }
 
     Domain::Vec3 camPos{};
-    if (config.enableRenderer && (frame.isActive || shadowFade_ > 0.002f || hasVisibleMarks) && player) {
+    if (config.enableRenderer && (frame.isActive || shadowFade_ > 0.002f || hasVisibleMarks || hasMistOrReflex) && player) {
       if (auto* cam = RE::Main::WorldRootCamera()) {
         std::memcpy(next.camera.worldToCam, cam->GetRuntimeData().worldToCam, sizeof(next.camera.worldToCam));
         next.camera.port      = cam->GetRuntimeData2().port;
@@ -402,7 +409,7 @@ namespace SITD::Engine
       }
     }
 
-    if (config.enableRenderer && (frame.isActive || shadowFade_ > 0.002f) && player) {
+    if (config.enableRenderer && (frame.isActive || shadowFade_ > 0.002f || hasMistOrReflex) && player) {
       const bool wantD3D11 = (config.rendererMode != "imgui") && d3d11Pass_.IsReady() && next.camera.valid;
       if (wantD3D11) {
         if (D3D11DecalPass::BuildCameraRelativeInvViewProj(
@@ -460,6 +467,7 @@ namespace SITD::Engine
             if (enemy.hasLOS) bits |= 1u;
             if (enemy.isHighAlert) bits |= 2u;
             if (enemy.isHighLevel) bits |= 4u;
+            if (enemy.isReflexSpotter) bits |= 8u;
 
             next.d3d11Frame.enemyWorldPos[gpuIdx] = enemy.position;
             next.d3d11Frame.enemies[gpuIdx++]     = DecalEnemyGpuData{
@@ -476,6 +484,26 @@ namespace SITD::Engine
             };
           }
           next.d3d11Frame.enemyCount = gpuIdx;
+
+          std::uint32_t mistIdx = 0u;
+          for (const auto& cloud : frame.darkMistClouds) {
+            if (mistIdx >= D3D11DecalFrameData::kMaxMistClouds) break;
+            const float fadeIn  = std::clamp((cloud.maxDuration - cloud.remainingSeconds) / 0.25f, 0.0f, 1.0f);
+            const float fadeOut = std::clamp(cloud.remainingSeconds / 0.65f, 0.0f, 1.0f);
+            next.d3d11Frame.mistWorldPos[mistIdx] = cloud.center;
+            next.d3d11Frame.mistRelX[mistIdx]     = cloud.center.x - camPos.x;
+            next.d3d11Frame.mistRelY[mistIdx]     = cloud.center.y - camPos.y;
+            next.d3d11Frame.mistRelZ[mistIdx]     = cloud.center.z - camPos.z;
+            next.d3d11Frame.mistRadius[mistIdx]   = cloud.radius;
+            next.d3d11Frame.mistFade[mistIdx]     = std::min(fadeIn, fadeOut);
+            ++mistIdx;
+          }
+          next.d3d11Frame.mistCount    = mistIdx;
+          next.d3d11Frame.reflexActive = frame.reflexActive;
+          next.d3d11Frame.reflexFrac =
+            (frame.reflexActive && frame.reflexMaxDuration > 1e-3f)
+              ? std::clamp(frame.reflexRemaining / frame.reflexMaxDuration, 0.0f, 1.0f)
+              : 0.0f;
         }
       }
 
@@ -692,7 +720,7 @@ namespace SITD::Engine
     {
       std::scoped_lock lock(snapshotMutex_);
       if (!snapshot_.hasFrame || snapshot_.suppressHud || !snapshot_.config.enableRenderer || !snapshot_.useD3D11 ||
-          snapshot_.shadowFade <= 0.002f) {
+          (snapshot_.shadowFade <= 0.002f && snapshot_.darkMistClouds.empty() && !snapshot_.reflexActive)) {
         return;
       }
       frame = snapshot_.d3d11Frame;
@@ -713,6 +741,12 @@ namespace SITD::Engine
           frame.enemies[i].relPosX = frame.enemyWorldPos[i].x - liveCamPos.x;
           frame.enemies[i].relPosY = frame.enemyWorldPos[i].y - liveCamPos.y;
           frame.enemies[i].relPosZ = frame.enemyWorldPos[i].z - liveCamPos.z;
+        }
+        const auto mCount = std::min(frame.mistCount, D3D11DecalFrameData::kMaxMistClouds);
+        for (std::uint32_t m = 0u; m < mCount; ++m) {
+          frame.mistRelX[m] = frame.mistWorldPos[m].x - liveCamPos.x;
+          frame.mistRelY[m] = frame.mistWorldPos[m].y - liveCamPos.y;
+          frame.mistRelZ[m] = frame.mistWorldPos[m].z - liveCamPos.z;
         }
       }
     }
@@ -790,11 +824,13 @@ namespace SITD::Engine
         bg, {vpPos.x + vpSize.x - bandX, vpPos.y}, {vpPos.x + vpSize.x, vpPos.y + vpSize.y}, colClear, colEdge, colEdge, colClear);
     }
 
-    // 2. Stealth Vision (desaturation + radial vignette) & 3D ground detection lighting.
-    if ((snap.isActive || snap.shadowFade > 0.002f) && snap.camera.valid) {
+    // 2. Stealth Vision (desaturation + radial vignette), Dark Mist, Reflex pulse & 3D ground detection lighting.
+    if ((snap.isActive || snap.shadowFade > 0.002f || !snap.darkMistClouds.empty() || snap.reflexActive) &&
+        snap.camera.valid) {
       const bool d3d11HasWork =
         snap.d3d11Frame.shadowWorldDesaturation > 0.002f || snap.d3d11Frame.shadowWorldDarken > 0.002f ||
-        snap.d3d11Frame.vignetteStrength > 0.002f || snap.d3d11Frame.enemyCount > 0u;
+        snap.d3d11Frame.vignetteStrength > 0.002f || snap.d3d11Frame.enemyCount > 0u ||
+        snap.d3d11Frame.mistCount > 0u || snap.d3d11Frame.reflexActive;
       if (!preUiHookActive_ && snap.useD3D11 && api.addCallback && d3d11HasWork) {
         pendingD3D11Frame_   = snap.d3d11Frame;
         pendingViewportPos_  = vpPos;
@@ -994,6 +1030,62 @@ namespace SITD::Engine
     }
 
     // 2b. World-space Shadow Turn-Slow Mark sigils with radial countdown arcs (persists after Shroud ends).
+    if (!snap.useD3D11 && !snap.darkMistClouds.empty() && snap.camera.valid) {
+      const auto& m    = snap.camera.worldToCam;
+      const auto& port = snap.camera.port;
+      const float minW = snap.camera.nearPlane;
+      constexpr int kMistSegs = 24;
+      for (const auto& cloud : snap.darkMistClouds) {
+        const float fadeOut = std::clamp(cloud.remainingSeconds / 0.65f, 0.0f, 1.0f);
+        const auto  fillCol = SMF::PackRGBA(0.08f, 0.05f, 0.14f, 0.42f * fadeOut);
+        const auto  rimCol  = SMF::PackRGBA(0.32f, 0.22f, 0.56f, 0.65f * fadeOut);
+        const Domain::Vec3 center{cloud.center.x, cloud.center.y, cloud.center.z - 50.0f};
+        for (int s = 0; s < kMistSegs; ++s) {
+          const float a0 = kTwoPi * (static_cast<float>(s) / static_cast<float>(kMistSegs));
+          const float a1 = kTwoPi * (static_cast<float>(s + 1) / static_cast<float>(kMistSegs));
+          const Domain::Vec3 p0{center.x + std::sin(a0) * cloud.radius, center.y + std::cos(a0) * cloud.radius, center.z};
+          const Domain::Vec3 p1{center.x + std::sin(a1) * cloud.radius, center.y + std::cos(a1) * cloud.radius, center.z};
+          DrawClippedTriangle3D(api, bg, m, port, minW, vpPos, vpSize, center, p0, p1, fillCol);
+          DrawClippedSegment3D(api, bg, m, port, minW, vpPos, vpSize, p0, p1, rimCol, 1.8f);
+        }
+      }
+    }
+
+    if (snap.reflexActive && snap.reflexMaxDuration > 1e-3f && snap.camera.valid) {
+      const auto&        m    = snap.camera.worldToCam;
+      const auto&        port = snap.camera.port;
+      const float        minW = snap.camera.nearPlane;
+      const Domain::Vec3 spotPos{
+        snap.reflexSpotterWorldPos.x, snap.reflexSpotterWorldPos.y, snap.reflexSpotterWorldPos.z + 95.0f};
+      if (ComputeClipW(m, spotPos) > minW) {
+        SMF::ImVec2 pt{};
+        if (ProjectClippedPoint(m, port, vpPos, vpSize, spotPos, pt)) {
+          const float        frac      = std::clamp(snap.reflexRemaining / snap.reflexMaxDuration, 0.0f, 1.0f);
+          constexpr int      kSegs     = 28;
+          constexpr float    kRad      = 24.0f;
+          constexpr float    kStartAng = -std::numbers::pi_v<float> * 0.5f;
+          const int          actSegs   = std::max(1, static_cast<int>(std::ceil(frac * static_cast<float>(kSegs))));
+          std::array<SMF::ImVec2, kSegs + 1> fullPts{};
+          std::array<SMF::ImVec2, kSegs + 1> arcPts{};
+          for (int s = 0; s <= kSegs; ++s) {
+            const float a = kStartAng + kTwoPi * (static_cast<float>(s) / static_cast<float>(kSegs));
+            fullPts[static_cast<std::size_t>(s)] = SMF::ImVec2{pt.x + std::cos(a) * kRad, pt.y + std::sin(a) * kRad};
+          }
+          for (int s = 0; s <= actSegs; ++s) {
+            const float t = (static_cast<float>(s) / static_cast<float>(actSegs)) * frac;
+            const float a = kStartAng + kTwoPi * t;
+            arcPts[static_cast<std::size_t>(s)] = SMF::ImVec2{pt.x + std::cos(a) * kRad, pt.y + std::sin(a) * kRad};
+          }
+          api.addPolyline(fg, fullPts.data(), kSegs + 1, SMF::PackRGBA(0.08f, 0.02f, 0.02f, 0.72f), SMF::kDrawFlagsNone, 5.5f);
+          api.addPolyline(fg, arcPts.data(), actSegs + 1, SMF::PackRGBA(1.0f, 0.52f, 0.14f, 0.96f), SMF::kDrawFlagsNone, 3.2f);
+          const char*       label = "REFLEX";
+          const SMF::ImVec2 tPos{pt.x - 22.0f, pt.y - kRad - 16.0f};
+          api.addText(fg, {tPos.x + 1.0f, tPos.y + 1.0f}, SMF::PackRGBA(0.0f, 0.0f, 0.0f, 0.90f), label, nullptr);
+          api.addText(fg, tPos, SMF::PackRGBA(1.0f, 0.80f, 0.35f, 0.98f), label, nullptr);
+        }
+      }
+    }
+
     if (snap.config.enableMarkVisual && !snap.markedEnemies.empty() && snap.camera.valid) {
       const auto& m    = snap.camera.worldToCam;
       const auto& port = snap.camera.port;

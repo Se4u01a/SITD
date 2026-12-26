@@ -29,6 +29,9 @@ namespace SITD::Engine
       float             playerRelPos[4];   // xyz = playerPos - camPos, w=unused
       float             sceneUvXform[4];   // xy = scale, zw = offset for viewport -> RTV texture UV
       float             params[4];         // x=dynResX, y=dynResY, z=time, w=enemyCount
+      float             mistSpheres[D3D11DecalFrameData::kMaxMistClouds][4];
+      float             mistFades[D3D11DecalFrameData::kMaxMistClouds];
+      float             reflexParams[4];   // x=reflexActive, y=reflexFrac, z=mistCount, w=unused
       DecalEnemyGpuData enemies[D3D11DecalFrameData::kMaxEnemies];
     };
     static_assert(sizeof(DecalConstantsGpu) % 16 == 0);
@@ -71,6 +74,9 @@ cbuffer DecalCB : register(b0)
     float4             g_PlayerRelPos;   // xyz = playerPos - camPos
     float4             g_SceneUvXform;   // xy = scale, zw = offset
     float4             g_Params;         // x = dynResX, y = dynResY, z = time, w = enemyCount
+    float4             g_MistSpheres[4]; // xyz = center - camPos, w = radius
+    float4             g_MistFades;      // x..w fade per cloud [0..1]
+    float4             g_ReflexParams;   // x = reflexActive, y = reflexFrac, z = mistCount, w = unused
     EnemyData          g_Enemies[32];
 };
 
@@ -95,8 +101,10 @@ float4 PSMain(VSOut input) : SV_Target
     float4 src     = g_SceneTex.SampleLevel(g_PointClamp, sceneUV, 0);
     float3 sceneRGB = src.rgb;
 
-    float fade = saturate(g_ShadowParams.z);
-    if (fade <= 0.001) {
+    float fade       = saturate(g_ShadowParams.z);
+    uint  mistCount  = min((uint)round(g_ReflexParams.z), 4u);
+    bool  reflexOn   = (g_ReflexParams.x > 0.5);
+    if (fade <= 0.001 && mistCount == 0u && !reflexOn) {
         return src;
     }
 
@@ -114,7 +122,7 @@ float4 PSMain(VSOut input) : SV_Target
     float  depth   = g_DepthTex.SampleLevel(g_PointClamp, depthUV, 0).r;
     uint   count   = min((uint)g_Params.w, 32u);
 
-    if (count > 0u && depth > 0.00001 && depth < 0.99995) {
+    if (fade > 0.001 && count > 0u && depth > 0.00001 && depth < 0.99995) {
         float4 ndc  = float4(input.uv.x * 2.0 - 1.0, (1.0 - input.uv.y) * 2.0 - 1.0, depth, 1.0);
         float4 relH = mul(g_InvViewProj, ndc);
         if (abs(relH.w) > 1e-6) {
@@ -151,6 +159,21 @@ float4 PSMain(VSOut input) : SV_Target
                 float vUpRatio      = max(0.05, g_VerticalParams.x);
                 float vDownRatio    = max(0.05, g_VerticalParams.y);
 
+                float mistGroundSuppress = 0.0;
+                [unroll]
+                for (uint m = 0; m < 4u; ++m)
+                {
+                    if (m < mistCount) {
+                        float3 mCenter = g_MistSpheres[m].xyz;
+                        float  mRad    = max(g_MistSpheres[m].w, 1.0);
+                        float  mFade   = saturate(g_MistFades[m]);
+                        float  dMist   = length(relPos - mCenter);
+                        float  inside  = (1.0 - smoothstep(mRad * 0.72, mRad * 1.05, dMist)) * mFade;
+                        mistGroundSuppress = max(mistGroundSuppress, inside);
+                    }
+                }
+                float mistVisKeep = saturate(1.0 - mistGroundSuppress * 0.92);
+
                 [loop]
                 for (uint i = 0; i < count; ++i)
                 {
@@ -178,6 +201,7 @@ float4 PSMain(VSOut input) : SV_Target
                     bool  hasLOS      = (bits & 1u) != 0u;
                     bool  isHighAlert = (bits & 2u) != 0u;
                     bool  isHighLevel = (bits & 4u) != 0u;
+                    bool  isSpotter   = (bits & 8u) != 0u;
                     float losAlpha    = hasLOS ? 1.0 : 0.35;
                     float npcAlpha    = saturate(g_Enemies[i].facingAndPad.y);
                     if (npcAlpha <= 0.002) {
@@ -233,10 +257,10 @@ float4 PSMain(VSOut input) : SV_Target
                                        : lerp(0.55, 1.00, 0.5 + 0.5 * cos(lookDiff));
                     float normR      = saturate(r / max(radius, 1.0));
                     float radFade    = lerp(1.00, 0.74, normR * normR);
-                    float enemyLit   = shapeMask * angFade * radFade * groundMask * losAlpha * npcAlpha;
+                    float enemyLit   = shapeMask * angFade * radFade * groundMask * losAlpha * npcAlpha * mistVisKeep;
 
-                    float4 baseCol   = isHighAlert ? g_HighAlertColor : g_CircleColor;
-                    float  threatMul = isHighAlert ? 1.35 : (isHighLevel ? 1.18 : 1.0);
+                    float4 baseCol   = isSpotter ? float4(1.0, 0.42, 0.14, 0.95) : (isHighAlert ? g_HighAlertColor : g_CircleColor);
+                    float  threatMul = isSpotter ? 1.55 : (isHighAlert ? 1.35 : (isHighLevel ? 1.18 : 1.0));
                     float  boost     = g_ShadowParams.w * baseCol.a * threatMul;
 
                     // Smooth-max lit combination prevents double-brightening and sharp seams where cones overlap.
@@ -278,9 +302,11 @@ float4 PSMain(VSOut input) : SV_Target
                             float coneOrigin = smoothstep(4.0, 26.0, r);
                             float coneMask   = coneShape * coneOrigin * groundMask * (hasLOS ? 1.0 : 0.40);
                             float radialGrad = lerp(0.96, 0.70, saturate(r / max(coneLen, 1.0)));
-                            float pulse      = 1.0 + 0.10 * smoothstep(0.65, 1.0, coneProg) * sin(g_Params.z * 8.0);
+                            float pulse      = isSpotter
+                                               ? (1.25 + 0.25 * sin(g_Params.z * 14.0))
+                                               : (1.0 + 0.10 * smoothstep(0.65, 1.0, coneProg) * sin(g_Params.z * 8.0));
 
-                            maxConeAlpha = max(maxConeAlpha, saturate(coneMask * radialGrad * g_ConeColor.a * pulse));
+                            maxConeAlpha = max(maxConeAlpha, saturate(coneMask * radialGrad * g_ConeColor.a * pulse * mistVisKeep));
                         }
                     }
                 }
@@ -328,7 +354,48 @@ float4 PSMain(VSOut input) : SV_Target
         }
     }
 
-    // 3. The Last of Us / Assassin's Creed smooth photographic radial vignette around screen edges.
+    // 2b. Analytic volumetric 3D Dark Mist spheres (visible both inside and after Shroud ends).
+    if (mistCount > 0u) {
+        float  rayDepth = (depth > 0.00001 && depth < 0.99995) ? depth : 0.9999;
+        float4 ndcRay   = float4(input.uv.x * 2.0 - 1.0, (1.0 - input.uv.y) * 2.0 - 1.0, rayDepth, 1.0);
+        float4 relRayH  = mul(g_InvViewProj, ndcRay);
+        if (abs(relRayH.w) > 1e-6) {
+            float3 relRay    = relRayH.xyz / relRayH.w;
+            float  sceneDist = (depth > 0.00001 && depth < 0.99995) ? length(relRay) : 100000.0;
+            float  rayLen    = length(relRay);
+            if (rayLen > 1e-4) {
+                float3 rayDir = relRay / rayLen;
+                [unroll]
+                for (uint m = 0; m < 4u; ++m)
+                {
+                    if (m < mistCount) {
+                        float3 mCenter = g_MistSpheres[m].xyz;
+                        float  mRad    = max(g_MistSpheres[m].w, 1.0);
+                        float  mFade   = saturate(g_MistFades[m]);
+                        float  b       = dot(rayDir, mCenter);
+                        float  c       = dot(mCenter, mCenter) - mRad * mRad;
+                        float  disc    = b * b - c;
+                        if (disc > 0.0 && mFade > 0.005) {
+                            float sDisc = sqrt(disc);
+                            float t0    = max(0.0, b - sDisc);
+                            float t1    = min(sceneDist, b + sDisc);
+                            float seg   = max(0.0, t1 - t0);
+                            if (seg > 0.5) {
+                                float3 midP    = rayDir * (0.5 * (t0 + t1)) - mCenter;
+                                float  wisp    = 0.85 + 0.15 * sin(midP.x * 0.032 + g_Params.z * 1.4) * cos(midP.y * 0.028 - g_Params.z * 1.1);
+                                float  optical = saturate(1.0 - exp(-seg / max(mRad * 0.62, 1.0) * 1.45 * wisp));
+                                float  edge    = 1.0 - saturate(length(midP) / mRad);
+                                float3 mistCol = lerp(float3(0.035, 0.030, 0.065), float3(0.16, 0.11, 0.28), pow(edge, 0.75) * 0.35 + 0.15);
+                                col            = lerp(col, mistCol, saturate(optical * 0.78 * mFade));
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // 3. The Last of Us / Assassin's Creed smooth photographic radial vignette + Reflex Window crimson-gold pulse.
     float vigStrength = saturate(g_VignetteParams.x) * fade;
     if (vigStrength > 0.002) {
         float2 centered = (input.uv - 0.5) * 2.0;  // [-1, +1]: 0 at center, 1.0 at edges, 1.414 at corners
@@ -338,6 +405,14 @@ float4 PSMain(VSOut input) : SV_Target
         float  threat   = saturate(g_VignetteParams.y);
         float3 vigCol   = lerp(float3(0.004, 0.006, 0.014), float3(0.28, 0.012, 0.012), threat);
         col             = lerp(col, vigCol, saturate(vigMask * vigStrength));
+    }
+    if (reflexOn) {
+        float2 centered  = (input.uv - 0.5) * 2.0;
+        float  radDist   = length(centered);
+        float  pulse     = 0.75 + 0.25 * sin(g_Params.z * 12.0);
+        float  rMask     = pow(smoothstep(0.36, 1.12, radDist), 1.25);
+        float3 rCol      = lerp(float3(0.55, 0.06, 0.04), float3(0.95, 0.58, 0.12), saturate(g_ReflexParams.y));
+        col              = lerp(col, rCol, saturate(rMask * 0.58 * pulse));
     }
 
     return float4(max(col, 0.0), 1.0);
@@ -643,8 +718,9 @@ float4 PSMain(VSOut input) : SV_Target
   {
     const bool anyEffect =
       (frame.shadowWorldDesaturation > 0.002f || frame.shadowWorldDarken > 0.002f || frame.vignetteStrength > 0.002f ||
-       frame.enemyCount > 0u);
-    if (!ready_ || !impl_ || !frame.valid || frame.shadowFade <= 0.002f || !anyEffect) {
+       frame.enemyCount > 0u || frame.mistCount > 0u || frame.reflexActive);
+    const bool anyActive = (frame.shadowFade > 0.002f || frame.mistCount > 0u || frame.reflexActive);
+    if (!ready_ || !impl_ || !frame.valid || !anyActive || !anyEffect) {
       return;
     }
 
@@ -790,6 +866,28 @@ float4 PSMain(VSOut input) : SV_Target
     gpu->params[1] = dynResY;
     gpu->params[2] = frame.timeSeconds;
     gpu->params[3] = static_cast<float>(std::min(frame.enemyCount, D3D11DecalFrameData::kMaxEnemies));
+
+    const auto mistCount = std::min(frame.mistCount, D3D11DecalFrameData::kMaxMistClouds);
+    for (std::uint32_t m = 0u; m < D3D11DecalFrameData::kMaxMistClouds; ++m) {
+      if (m < mistCount) {
+        gpu->mistSpheres[m][0] = frame.mistRelX[m];
+        gpu->mistSpheres[m][1] = frame.mistRelY[m];
+        gpu->mistSpheres[m][2] = frame.mistRelZ[m];
+        gpu->mistSpheres[m][3] = frame.mistRadius[m];
+        gpu->mistFades[m]      = frame.mistFade[m];
+      } else {
+        gpu->mistSpheres[m][0] = 0.0f;
+        gpu->mistSpheres[m][1] = 0.0f;
+        gpu->mistSpheres[m][2] = 0.0f;
+        gpu->mistSpheres[m][3] = 0.0f;
+        gpu->mistFades[m]      = 0.0f;
+      }
+    }
+    gpu->reflexParams[0] = frame.reflexActive ? 1.0f : 0.0f;
+    gpu->reflexParams[1] = std::clamp(frame.reflexFrac, 0.0f, 1.0f);
+    gpu->reflexParams[2] = static_cast<float>(mistCount);
+    gpu->reflexParams[3] = 0.0f;
+
     std::memcpy(gpu->enemies, frame.enemies.data(), sizeof(gpu->enemies));
     ctx->Unmap(impl_->cb.Get(), 0);
 

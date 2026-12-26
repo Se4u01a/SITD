@@ -27,6 +27,7 @@ namespace SITD::Engine
     void PlaySlowMoSound(RE::TESObjectREFR* at) noexcept;
     void PlayFocusReadySound(const Domain::OpenStealthConfig& config) noexcept;
     void PlayDirectionalDashSound(const RE::NiPoint3& pos, const Domain::OpenStealthConfig& config) noexcept;
+    void PlayDarkMistSound(const RE::NiPoint3& pos, const Domain::OpenStealthConfig& config) noexcept;
 
     void ArmAmbushDuckTail(float seconds = 0.65f) noexcept;
     void UpdateDucking(

@@ -19,7 +19,7 @@ namespace SITD::Engine
     float coneProgress{0.0f};
     float coneYawRad{0.0f};
     float coneHalfAngleRad{0.384f};
-    float flags{0.0f};  // bit0=hasLOS, bit1=isHighAlert, bit2=isHighLevel
+    float flags{0.0f};  // bit0=hasLOS, bit1=isHighAlert, bit2=isHighLevel, bit3=isReflexSpotter
 
     float facingYawRad{0.0f};
     float visualAlphaScale{1.0f};
@@ -30,7 +30,8 @@ namespace SITD::Engine
 
   struct D3D11DecalFrameData
   {
-    static constexpr std::uint32_t kMaxEnemies = 32u;
+    static constexpr std::uint32_t kMaxEnemies    = 32u;
+    static constexpr std::uint32_t kMaxMistClouds = 4u;
 
     bool                                       valid{false};
     float                                      invViewProjCamRel[4][4]{};
@@ -60,6 +61,15 @@ namespace SITD::Engine
     std::array<float, 4>                       coneColorRGBA{0.58f, 0.05f, 0.05f, 0.62f};
     std::array<DecalEnemyGpuData, kMaxEnemies> enemies{};
     std::array<Domain::Vec3, kMaxEnemies>      enemyWorldPos{};
+    std::uint32_t                              mistCount{0u};
+    std::array<Domain::Vec3, kMaxMistClouds>   mistWorldPos{};
+    std::array<float, kMaxMistClouds>          mistRelX{};
+    std::array<float, kMaxMistClouds>          mistRelY{};
+    std::array<float, kMaxMistClouds>          mistRelZ{};
+    std::array<float, kMaxMistClouds>          mistRadius{};
+    std::array<float, kMaxMistClouds>          mistFade{};
+    bool                                       reflexActive{false};
+    float                                      reflexFrac{0.0f};
   };
 
   // Native Direct3D 11 single-pass post-process & ground lighting renderer:

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "domain/DarkMist.h"
 #include "domain/DetectionFormula.h"
 #include "domain/OpenStealthConfig.h"
 #include "domain/OpenStealthRenderData.h"
@@ -53,7 +54,10 @@ namespace SITD::Domain
     DisableStealth         = 1,
     RevealToEnemy          = 2,
     ExecuteShadowDash      = 3,
-    ExecuteDirectionalDash = 4
+    ExecuteDirectionalDash = 4,
+    EnterReflexWindow      = 5,
+    ExitReflexWindow       = 6,
+    SpawnDarkMist          = 7
   };
 
   struct Command
@@ -96,6 +100,15 @@ namespace SITD::Domain
     float directionalDashDuration{0.22f};
     bool  directionalDashPassThroughActors{true};
     float directionalDashDissolveAlpha{0.05f};
+
+    // EnterReflexWindow / ExitReflexWindow payload
+    float         reflexTimeMult{0.35f};
+    std::uint32_t reflexSpotterFormId{0u};
+    bool          reflexCanceled{false};
+
+    // SpawnDarkMist payload
+    Vec3  mistPosition{};
+    float mistRadius{280.0f};
   };
 
   struct StartRequest
@@ -142,6 +155,10 @@ namespace SITD::Domain
     bool                         isPlayerInCombat{false};
     bool                         isHotkeyHeldForDash{false};
     bool                         hasValidAmbushWeapon{true};
+    bool                         isReflexSpotterAlive{true};
+    bool                         isReflexSpotterStaggered{false};
+    bool                         hasReflexSpotterPosition{false};
+    Vec3                         reflexSpotterPosition{};
     bool                         hasCrosshairTarget{false};
     CrosshairTargetSample        crosshairTarget{};
     std::span<const EnemySample> enemies{};
@@ -196,9 +213,15 @@ namespace SITD::Domain
     // Records an Ambush hit target for bonus Shadow Points and optional Shadow Mark one-shot credit if killed shortly afterward.
     void OnAmbushHit(std::uint32_t targetFormId, bool appliedShadowMark = false) noexcept;
     // Grants Shadow Points (with Ambush bonus), resets remaining cooldown when ResetCooldownOnKill is enabled,
+    // cancels an active Reflex Window if the spotter is killed, spawns Dark Mist when eligible,
     // and grants a free combat Shroud charge when killing a Shadow Marked / one-shot backstab target.
     // Returns true if a non-zero cooldown was cleared.
-    bool OnPlayerKill(std::uint32_t victimFormId = 0u, bool targetWasMarked = false) noexcept;
+    bool OnPlayerKill(
+      std::uint32_t         victimFormId    = 0u,
+      bool                  targetWasMarked = false,
+      Vec3                  victimPos       = {},
+      bool                  hasVictimPos    = false,
+      std::vector<Command>* outCommands     = nullptr) noexcept;
     // Immediately activates a free Shroud of Shadow when AutoEnterShroudOnMarkedKill is enabled
     // and a free Shroud charge is ready (consumes the charge both in combat and out of combat).
     bool TryAutoEnterFreeShroud(bool isInCombat, std::vector<Command>& outCommands);
@@ -215,6 +238,11 @@ namespace SITD::Domain
     [[nodiscard]] float       GetDirectionalDashCooldownRemaining() const noexcept { return directionalDashCooldownRemaining_; }
     [[nodiscard]] bool        IsDirectionalDashPaused() const noexcept { return directionalDashPauseRemaining_ > 0.0f; }
     [[nodiscard]] bool        IsFocusReady() const noexcept { return focusReady_; }
+    [[nodiscard]] bool        IsReflexActive() const noexcept { return reflexActive_; }
+    [[nodiscard]] float       GetReflexRemaining() const noexcept { return reflexRemaining_; }
+    [[nodiscard]] float       GetReflexCooldownRemaining() const noexcept { return reflexCooldownRemaining_; }
+    [[nodiscard]] std::uint32_t GetReflexSpotterFormId() const noexcept { return reflexSpotterFormId_; }
+    [[nodiscard]] std::size_t GetActiveDarkMistCount() const noexcept { return darkMist_.Size(); }
     [[nodiscard]] float       GetAutoShroudGraceRemaining() const noexcept { return autoShroudGraceRemaining_; }
     [[nodiscard]] float       GetAutoShroudAttackGraceRemaining() const noexcept { return autoShroudAttackGraceRemaining_; }
     [[nodiscard]] float       GetMaxThreatProgress() const noexcept { return maxThreatProgress_; }
@@ -255,6 +283,12 @@ namespace SITD::Domain
       std::vector<Command>& outCommands) const;
     StartResult TryEmitDirectionalDash(const HotkeyPressContext& ctx, std::vector<Command>& outCommands);
     void        ClearAutoFocusState() noexcept;
+    void        CancelReflexWindow(std::vector<Command>* outCommands) noexcept;
+    void        ApplyGroupHighAlert(
+      std::uint32_t                detectorFormId,
+      std::uint32_t                combatGroupId,
+      bool                         isHostileOrInCombat,
+      std::span<const EnemySample> enemies);
     float       EffectiveDuration(bool isInCombat) const noexcept;
     float EffectiveCooldown(bool isInCombat) const noexcept;
     void  StopInternal(
@@ -299,7 +333,15 @@ namespace SITD::Domain
     bool           pendingFocusHasValidWeapon_{false};
     float          directionalDashCooldownRemaining_{0.0f};
     float          directionalDashPauseRemaining_{0.0f};
-    bool           ambushAvailable_{false};
+    // Reflex Window & Dark Mist state.
+    bool          reflexActive_{false};
+    float         reflexRemaining_{0.0f};
+    float         reflexMaxDuration_{0.0f};
+    float         reflexCooldownRemaining_{0.0f};
+    std::uint32_t reflexSpotterFormId_{0u};
+    Vec3          reflexSpotterPos_{};
+    Command       reflexRevealCmd_{};
+    bool          ambushAvailable_{false};
     float         ambushWindowRemaining_{0.0f};
     std::uint32_t lastAmbushTargetFormId_{0u};
     float         lastAmbushKillWindowRemaining_{0.0f};
@@ -312,6 +354,7 @@ namespace SITD::Domain
     BreakReason   lastBreakReason_{BreakReason::None};
 
     ShadowPointsTracker                                shadowPoints_{};
+    DarkMistTracker                                    darkMist_{};
     std::unordered_map<std::uint32_t, EnemyTrackState> tracks_{};
     OpenStealthRenderFrame                             renderFrame_{};
   };

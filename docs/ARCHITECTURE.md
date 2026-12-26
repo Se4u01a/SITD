@@ -1,6 +1,6 @@
 # Архитектура системы — ShadowsInTheDarkness (`SITD`)
 
-> **Статус документа:** `Этап 5.5` — мягкие «теневые» размытые конусы в `D3D11DecalPass`, флаг `[Shroud] CountAsSneaking = 1` (`SneakStateEmulation`), Pre-UI 3D-хук для совместимости с `MD's Graphics Lite` (`Community Shaders v2.0.6`), деплой на `[STB] Mod Organizer` (`STB`), `CombatRadiusMult = 1.5`, вертикаль `±35%` и non-cancel `X` (`0.50 с`).
+> **Статус документа:** `Этап 11` (`v0.3` ядро) — добавлены `DarkMist` (чистая 3D-геометрия ray-sphere), `DirectionalDash` (`X + X` рывок с пошаговым Havok raycast), пассивный авто-фокус + однокнопочный `X`, `Reflex Window` (реальное время `steady_clock` + координация VATS) и объёмные сферы тумана / подсветка заметившего в `D3D11DecalPass`.
 
 ---
 
@@ -33,9 +33,10 @@
 |    hold-X Blink,              |             | - DetectionReveal              [OK] |
 |    AmbushWindow, ShadowDash)  |             | - FrameHook + GameEvents       [OK] |
 | - BackstabDebuff         [OK] |             | - StealthForms + HavokRay      [OK] |
-|                               |             | - StealthAudio + BlinkVfx      [OK] |
-|                               |             | - BackstabDebuffController     [OK] |
+| - DarkMist               [OK] |             | - StealthAudio + BlinkVfx      [OK] |
+| - ShadowPoints           [OK] |             | - BackstabDebuffController     [OK] |
 |                               |             | - SneakStateEmulation          [OK] |
+|                               |             | - DirectionalDash (X+X)        [OK] |
 |                               |             | - AmbushSystem + ShadowDash    [OK] |
 | - OpenStealthRenderData  [OK] |---frame---->| - IOpenStealthRenderer         [OK] |
 |                               |             |   -> D3D11DecalPass (Z-buf)    [OK] |
@@ -76,8 +77,11 @@
 7. **`BackstabDebuffController` (`Skyrim SE 1.5.97`, `[OK]`):**
    - **Надёжный отложенный стаггер:** опрашивает `bIsSynced`, `bInKillMove`, `bSynchronizedState` и `victim->IsInKillMove()` после выхода из парного бэкстаба (`StopCurrentIdle(..., true)` + `IdleStopInstant`) или завершения `hitstop`, затем вызывает нативный `Actor::Stagger` (`REL::ID(36700)`); при `AmbushStaggerBypassImmunity=1` делает fallback через `staggerDirection=0.5`, `staggerMagnitude`, `NotifyAnimationGraph("staggerStart")` (уважает иммунитет боссов `UltimateCombat.dll`), выставляет `actorState2.staggered = 1` и `middleHigh->unk2DC = 3.0f`.
    - **Замедление разворота NPC (`Shadow Mark`):** lock-free vtable-хук `VTABLE_Character[0]` (`REL::ID(261397)`) слот `0x11A` (`Character::ModifyMovementData`, `REL::ID(36965)`, не затрагивает `PlayerCharacter` и не конфликтует с `TrueDirectionalMovement`), перехватывает и AI `MovementControllerNPC`, и `AMR` root-motion поворот, масштабируя `a_deltaAngle.z` (`MarkTurnSpeedMult`, дефолт `0.70` = −30% от базовой) и опционально клампя по `MarkMaxTurnDegPerSec` (дефолт `0.0`). `middleHigh->rotationSpeed.z` намеренно **не** перезаписывается, т.к. `MovementHandlerAgentAngleController` (`ID 90085`) читает его как `v_prev` интегратора скорости. До `8` целей в фиксированных атомиках (`g_atomicMarks`), переживает выход из `Shroud`.
-8. **Трекинг удержания `X` (`Skyrim SE 1.5.97`, `[OK]`):**
-   - `GameEvents` отслеживает состояние клавиши `X` (`g_hotkeyHeld` + `g_hotkeyBlockHoldUntilRelease`, очистка `IsUp()` выполняется до проверки открытых меню), предотвращая выход из `Shroud` при `HotkeyCanCancelShroud = 0` и ложный заряд на первом нажатии входа.
+8. **Однокнопочный `X`, `DirectionalDash` и координация `Reflex Window` (`Skyrim SE 1.5.97`, `[OK]`):**
+   - `GameEvents` на каждом `btn->IsDown()` клавиши `X` вызывает `onToggleHotkey` → `OpenStealthController::OnHotkeyPress` (авто-фокус `Shadow Blink` без задержки в Варианте А, микро-буфер `0.17 с` в Варианте Б, направленный `Shadow Dash` на `X + X` в/вне `Shroud`), сохраняя `g_hotkeyHeld` для legacy `EnableAutoFocus=0` и будущего фантома (`Этап 10`).
+   - `DirectionalDash` (`src/engine/DirectionalDash.h/.cpp`): ease-out перемещение по `WASD` (`PlayerControls::data.moveInputVec`) / камере (`worldToCam[3]`), step-wise `CastClearRay` + `SampleGroundZ`, временные `kNoCharacterCollisions | kNotPushable`, сохранённая альфа `savedAlpha_` и дельта-трекаемый FOV (включён в cosave `'FOVD'`).
+   - `Reflex Window` тикает по реальному `steady_clock` (`realDeltaSeconds`), координирует `VATS::SetMagicTimeSlowdown` через `ShadowDash::IsSlowMoActive()`, опрашивает `spotter->IsDead()` / `IsStaggering()` и выживает при `BreakReason::DaggerAttack`.
+   - `D3D11DecalPass` расширен `g_MistSpheres[4]`, `g_MistFades`, `g_ReflexParams` и битом `8u` (`isReflexSpotter`): подавляет `sdPie`-конусы внутри тумана, рисует аналитические объёмные сферы тумана (включая период после выхода из `Shroud`) и багрово-золотую пульсацию виньетки во время `Reflex Window`.
 9. **Эмуляция скрытности стоя (`SneakStateEmulation`, `Skyrim SE 1.5.97`, `[OK]`):**
    - Управляется флагом `[Shroud] CountAsSneaking = 1` (активна во время `Shroud of Shadow` и `AmbushWindow` при `ApplySneakAttack = 1`).
    - 6 точечных `write_call<5>` хуков (с RAII `thread_local int g_bypassDepth`):

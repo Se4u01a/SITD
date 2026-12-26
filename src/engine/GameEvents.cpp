@@ -422,12 +422,14 @@ namespace SITD::Engine
           return RE::BSEventNotifyControl::kContinue;
         }
 
-        // Non-player killed by player -> trigger Shadow Points kill gain & ResetCooldownOnKill once on initial dying edge (!dead).
+        // Non-player killed by player -> trigger Shadow Points kill gain, Reflex cancel, Dark Mist & ResetCooldownOnKill once on initial dying edge (!dead).
         if (!a_event->dead && a_event->actorKiller && a_event->actorKiller->IsPlayerRef()) {
-          const std::uint32_t victimId = a_event->actorDying->GetFormID();
-          QueueOnMainThread([victimId]() {
+          const std::uint32_t victimId  = a_event->actorDying->GetFormID();
+          const auto          vPos      = a_event->actorDying->GetPosition();
+          const Domain::Vec3  victimPos{vPos.x, vPos.y, vPos.z};
+          QueueOnMainThread([victimId, victimPos]() {
             if (g_callbacks.onPlayerKill) {
-              g_callbacks.onPlayerKill(victimId);
+              g_callbacks.onPlayerKill(victimId, victimPos);
             }
           });
         }

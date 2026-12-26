@@ -58,6 +58,8 @@ namespace
     Engine::DirectionalDash                       directionalDash{};
     std::chrono::steady_clock::time_point         lastRealTick_{};
     bool                                          hasLastRealTick_{false};
+    bool                                          reflexSlowMoActive_{false};
+    float                                         reflexTimeMult_{0.35f};
     std::unique_ptr<Engine::IOpenStealthRenderer> renderer{};
     std::vector<Domain::EnemySample>              scratchSamples{};
     std::vector<Domain::Command>                  scratchCommands{};
@@ -78,6 +80,9 @@ namespace
     std::atomic<std::uint32_t> shadowShardCount{3u};
     std::atomic<float>         lightLevel{55.0f};
     std::atomic<float>         lightRadiusMult{1.0f};
+    std::atomic<bool>          reflexActive{false};
+    std::atomic<float>         reflexCooldown{0.0f};
+    std::atomic<std::uint32_t> activeMistCount{0u};
     std::atomic<bool>          freeShroudReady{false};
     std::atomic<bool>          ambushWindowOpen{false};
     std::atomic<std::uint32_t> trackedEnemyCount{0};
@@ -167,6 +172,10 @@ namespace
     g_runtime->shadowShardCount.store(g_runtime->controller.GetShadowShardCount(), std::memory_order_release);
     g_runtime->lightLevel.store(g_runtime->controller.GetSmoothedLightLevel(), std::memory_order_release);
     g_runtime->lightRadiusMult.store(g_runtime->controller.GetLightRadiusMult(), std::memory_order_release);
+    g_runtime->reflexActive.store(g_runtime->controller.IsReflexActive(), std::memory_order_release);
+    g_runtime->reflexCooldown.store(g_runtime->controller.GetReflexCooldownRemaining(), std::memory_order_release);
+    g_runtime->activeMistCount.store(
+      static_cast<std::uint32_t>(g_runtime->controller.GetActiveDarkMistCount()), std::memory_order_release);
     g_runtime->freeShroudReady.store(g_runtime->controller.HasFreeShroud(), std::memory_order_release);
     g_runtime->ambushWindowOpen.store(g_runtime->controller.IsAmbushWindowOpen(), std::memory_order_release);
     g_runtime->trackedEnemyCount.store(
@@ -251,6 +260,49 @@ namespace
           (void)g_runtime->directionalDash.Start(player, cmd, g_runtime->config, &g_runtime->audio);
           break;
         }
+        case Domain::CommandType::EnterReflexWindow: {
+          g_runtime->reflexSlowMoActive_ = true;
+          g_runtime->reflexTimeMult_     = std::clamp(cmd.reflexTimeMult, 0.10f, 0.90f);
+          if (!g_runtime->dash.IsSlowMoActive()) {
+            if (auto* vats = RE::VATS::GetSingleton(); vats && vats->mode == RE::VATS::VATS_MODE::kNone) {
+              vats->SetMagicTimeSlowdown(g_runtime->reflexTimeMult_, g_runtime->reflexTimeMult_);
+            }
+          }
+          g_runtime->audio.PlaySlowMoSound(player);
+          logger::info(
+            "Reflex Window started (spotter=0x{:08X}, timeMult={:.2f})",
+            cmd.reflexSpotterFormId,
+            g_runtime->reflexTimeMult_);
+          break;
+        }
+        case Domain::CommandType::ExitReflexWindow: {
+          if (g_runtime->reflexSlowMoActive_) {
+            g_runtime->reflexSlowMoActive_ = false;
+            if (!g_runtime->dash.IsSlowMoActive()) {
+              if (auto* vats = RE::VATS::GetSingleton(); vats && vats->mode == RE::VATS::VATS_MODE::kNone) {
+                if (std::fabs(vats->magicTimeSlowdown - g_runtime->reflexTimeMult_) < 0.05f) {
+                  vats->SetMagicTimeSlowdown(0.0f, 1.0f);
+                }
+              }
+            }
+          }
+          logger::info(
+            "Reflex Window ended (spotter=0x{:08X}, canceled={})",
+            cmd.reflexSpotterFormId,
+            cmd.reflexCanceled);
+          break;
+        }
+        case Domain::CommandType::SpawnDarkMist: {
+          g_runtime->audio.PlayDarkMistSound(
+            RE::NiPoint3{cmd.mistPosition.x, cmd.mistPosition.y, cmd.mistPosition.z}, g_runtime->config);
+          logger::debug(
+            "Dark Mist spawned at ({:.0f},{:.0f},{:.0f}), radius={:.0f}",
+            cmd.mistPosition.x,
+            cmd.mistPosition.y,
+            cmd.mistPosition.z,
+            cmd.mistRadius);
+          break;
+        }
       }
     }
 
@@ -272,6 +324,14 @@ namespace
     g_runtime->debuffs.Reset();
     g_runtime->dash.Reset(player, &g_runtime->audio);
     g_runtime->directionalDash.Reset(player);
+    if (g_runtime->reflexSlowMoActive_) {
+      g_runtime->reflexSlowMoActive_ = false;
+      if (auto* vats = RE::VATS::GetSingleton(); vats && vats->mode == RE::VATS::VATS_MODE::kNone) {
+        if (std::fabs(vats->magicTimeSlowdown - g_runtime->reflexTimeMult_) < 0.05f) {
+          vats->SetMagicTimeSlowdown(0.0f, 1.0f);
+        }
+      }
+    }
     g_runtime->hasLastRealTick_ = false;
     g_runtime->lastRealTick_    = {};
     if (g_runtime->renderer) {
@@ -314,6 +374,11 @@ namespace
       &g_runtime->debuffs,
       g_runtime->controller.IsAmbushWindowOpen());
     g_runtime->directionalDash.Tick(player, dt, g_runtime->config, g_runtime->controller.IsActive());
+    if (g_runtime->reflexSlowMoActive_ && !g_runtime->dash.IsSlowMoActive()) {
+      if (auto* vats = RE::VATS::GetSingleton(); vats && vats->mode == RE::VATS::VATS_MODE::kNone) {
+        vats->SetMagicTimeSlowdown(g_runtime->reflexTimeMult_, g_runtime->reflexTimeMult_);
+      }
+    }
     g_runtime->debuffs.Tick(player, dt, g_runtime->dash.IsHitstopActive(), g_runtime->config);
     if (g_runtime->pendingSnapshotClear && !g_runtime->dash.IsInPreStrikeTransit()) {
       g_runtime->pendingSnapshotClear = false;
@@ -364,6 +429,16 @@ namespace
     input.isPlayerInCombat     = player->IsInCombat();
     input.isHotkeyHeldForDash  = Engine::GameEvents::IsHotkeyHeldForDash();
     input.hasValidAmbushWeapon = g_runtime->config.requireDagger ? Engine::GameEvents::HasValidDaggerLoadout(player) : true;
+    if (g_runtime->controller.IsReflexActive()) {
+      auto* spotter = RE::TESForm::LookupByID<RE::Actor>(g_runtime->controller.GetReflexSpotterFormId());
+      input.isReflexSpotterAlive     = (spotter != nullptr && !spotter->IsDead());
+      input.isReflexSpotterStaggered = (spotter != nullptr && spotter->IsStaggering());
+      if (spotter) {
+        const auto sPos                = spotter->GetPosition();
+        input.hasReflexSpotterPosition = true;
+        input.reflexSpotterPosition    = Domain::Vec3{sPos.x, sPos.y, sPos.z};
+      }
+    }
     input.hasCrosshairTarget   = liveCrosshair.isValidTarget;
     input.crosshairTarget      = liveCrosshair;
     input.enemies              = g_runtime->scratchSamples;
@@ -797,6 +872,9 @@ namespace
               .freeShroudReady   = g_runtime->freeShroudReady.load(std::memory_order_acquire),
               .lightLevel        = g_runtime->lightLevel.load(std::memory_order_acquire),
               .lightRadiusMult   = g_runtime->lightRadiusMult.load(std::memory_order_acquire),
+              .reflexActive      = g_runtime->reflexActive.load(std::memory_order_acquire),
+              .reflexCooldown    = g_runtime->reflexCooldown.load(std::memory_order_acquire),
+              .activeMistCount   = g_runtime->activeMistCount.load(std::memory_order_acquire),
               .trackedEnemyCount = g_runtime->trackedEnemyCount.load(std::memory_order_acquire),
             };
           });
@@ -982,17 +1060,22 @@ SKSEPluginLoad(const SKSE::LoadInterface* skse)
           ExecuteCommands(cmds, RE::PlayerCharacter::GetSingleton());
         }
       },
-      .onPlayerKill = [](std::uint32_t victimFormId) {
+      .onPlayerKill = [](std::uint32_t victimFormId, Domain::Vec3 victimPos) {
         if (!g_runtime) return;
+        auto*      player     = RE::PlayerCharacter::GetSingleton();
         const bool wasMarked  = g_runtime->debuffs.ConsumeMarkedForKill(victimFormId);
         const bool hadFree    = g_runtime->controller.HasFreeShroud();
-        const bool clearedCd  = g_runtime->controller.OnPlayerKill(victimFormId, wasMarked);
+        std::vector<Domain::Command> killCmds;
+        const bool clearedCd  = g_runtime->controller.OnPlayerKill(victimFormId, wasMarked, victimPos, true, &killCmds);
+        if (!killCmds.empty()) {
+          ExecuteCommands(killCmds, player);
+        }
         const bool gainedFree = !hadFree && g_runtime->controller.HasFreeShroud();
 
         bool autoEntered = false;
         if (g_runtime->controller.HasFreeShroud() && g_runtime->config.autoEnterShroudOnMarkedKill &&
             !g_runtime->controller.IsActive()) {
-          if (auto* player = RE::PlayerCharacter::GetSingleton(); player && !player->IsDead()) {
+          if (player && !player->IsDead()) {
             const bool loadoutOk =
               !g_runtime->config.requireDaggerToEnter || Engine::GameEvents::HasValidDaggerLoadout(player);
             if (loadoutOk) {

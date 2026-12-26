@@ -91,8 +91,13 @@ namespace SITD::Engine
       CameraSnapshot                          camera{};
       D3D11DecalFrameData                     d3d11Frame{};
       bool                                    useD3D11{false};
-      std::vector<PreparedEnemyVisual>        enemies{};
-      std::vector<Domain::TurnSlowMarkVisual> markedEnemies{};
+      std::vector<PreparedEnemyVisual>         enemies{};
+      std::vector<Domain::TurnSlowMarkVisual>  markedEnemies{};
+      std::vector<Domain::DarkMistCloudVisual> darkMistClouds{};
+      bool                                     reflexActive{false};
+      float                                    reflexRemaining{0.0f};
+      float                                    reflexMaxDuration{0.0f};
+      Domain::Vec3                             reflexSpotterWorldPos{};
     };
 
     static void OnHudRenderThunk();

@@ -19,6 +19,9 @@ namespace SITD::Engine
     bool          freeShroudReady{false};
     float         lightLevel{55.0f};
     float         lightRadiusMult{1.0f};
+    bool          reflexActive{false};
+    float         reflexCooldown{0.0f};
+    std::uint32_t activeMistCount{0u};
     std::uint32_t trackedEnemyCount{0};
   };
 

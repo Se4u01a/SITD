@@ -153,6 +153,19 @@ namespace SITD::Domain
     bool          dashPassThroughActors{true};
     float         dashDissolveAlpha{0.05f};
 
+    // [ReflexWindow]
+    bool  enableReflexWindow{true};
+    float reflexDurationSec{1.20f};
+    float reflexTimeMult{0.35f};
+    float reflexCooldownSec{25.0f};
+
+    // [DarkMist]
+    bool          enableDarkMist{true};
+    float         darkMistRadius{280.0f};
+    float         darkMistDurationSec{4.0f};
+    std::uint32_t darkMistMaxClouds{2u};
+    float         darkMistInsideRadiusMult{0.50f};
+
     // [ShadowMark]
     bool  enableTurnSlowMark{true};
     bool  markOnlyFromBehind{true};

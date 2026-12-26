@@ -30,6 +30,7 @@ namespace SITD::Domain
     bool  isHostileOrInCombat{false};
     bool  isInCombat{false};
     bool  isBehindEnemy{false};
+    bool  isReflexSpotter{false};
   };
 
   struct AmbushTargetMarker
@@ -68,6 +69,14 @@ namespace SITD::Domain
     float         maxDuration{0.0f};
   };
 
+  struct DarkMistCloudVisual
+  {
+    Vec3  center{};
+    float radius{280.0f};
+    float remainingSeconds{0.0f};
+    float maxDuration{4.0f};
+  };
+
   struct OpenStealthRenderFrame
   {
     bool                            isActive{false};
@@ -79,11 +88,18 @@ namespace SITD::Domain
     float                           maxThreatProgress{0.0f};  // [0.0..1.0]
     float                           directionalDashCooldownRemaining{0.0f};
     bool                            isDirectionalDashing{false};
+    bool                            reflexActive{false};
+    float                           reflexRemaining{0.0f};
+    float                           reflexMaxDuration{0.0f};
+    float                           reflexCooldownRemaining{0.0f};
+    std::uint32_t                   reflexSpotterFormId{0u};
+    Vec3                            reflexSpotterWorldPos{};
     Vec3                            playerPosition{};
     float                           playerYawRad{0.0f};
     AmbushTargetMarker              ambushMarker{};
     ShadowPointsState               shadowPoints{};
     std::vector<EnemyRenderTrack>   enemies{};
     std::vector<TurnSlowMarkVisual> markedEnemies{};
+    std::vector<DarkMistCloudVisual> darkMistClouds{};
   };
 }  // namespace SITD::Domain

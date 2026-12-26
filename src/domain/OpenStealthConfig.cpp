@@ -197,6 +197,15 @@ namespace SITD::Domain
     config.dashCooldownSec        = ClampFinite(config.dashCooldownSec, 0.0f, 10.0f, 1.40f);
     config.dashDissolveAlpha      = ClampFinite(config.dashDissolveAlpha, 0.02f, 1.0f, 0.05f);
 
+    config.reflexDurationSec = ClampFinite(config.reflexDurationSec, 0.20f, 5.0f, 1.20f);
+    config.reflexTimeMult    = ClampFinite(config.reflexTimeMult, 0.10f, 0.90f, 0.35f);
+    config.reflexCooldownSec = ClampFinite(config.reflexCooldownSec, 0.0f, 180.0f, 25.0f);
+
+    config.darkMistRadius           = ClampFinite(config.darkMistRadius, 80.0f, 800.0f, 280.0f);
+    config.darkMistDurationSec      = ClampFinite(config.darkMistDurationSec, 0.5f, 30.0f, 4.0f);
+    config.darkMistMaxClouds        = std::clamp(config.darkMistMaxClouds, 1u, 4u);
+    config.darkMistInsideRadiusMult = ClampFinite(config.darkMistInsideRadiusMult, 0.15f, 1.0f, 0.50f);
+
     config.markDuration            = ClampFinite(config.markDuration, 0.5f, 30.0f, 5.0f);
     config.markDurationMin         = ClampFinite(config.markDurationMin, 0.5f, 30.0f, 4.0f);
     config.markDurationMax         = ClampFinite(config.markDurationMax, config.markDurationMin, 30.0f, 7.0f);
@@ -430,6 +439,17 @@ namespace SITD::Domain
         else if (key == "dashcooldownsec") cfg.dashCooldownSec = ParseFloat(val, cfg.dashCooldownSec);
         else if (key == "dashpassthroughactors") cfg.dashPassThroughActors = ParseBool(val, cfg.dashPassThroughActors);
         else if (key == "dashdissolvealpha") cfg.dashDissolveAlpha = ParseFloat(val, cfg.dashDissolveAlpha);
+      } else if (section == "reflexwindow") {
+        if (key == "enablereflexwindow") cfg.enableReflexWindow = ParseBool(val, cfg.enableReflexWindow);
+        else if (key == "reflexdurationsec") cfg.reflexDurationSec = ParseFloat(val, cfg.reflexDurationSec);
+        else if (key == "reflextimemult") cfg.reflexTimeMult = ParseFloat(val, cfg.reflexTimeMult);
+        else if (key == "reflexcooldownsec") cfg.reflexCooldownSec = ParseFloat(val, cfg.reflexCooldownSec);
+      } else if (section == "darkmist") {
+        if (key == "enabledarkmist") cfg.enableDarkMist = ParseBool(val, cfg.enableDarkMist);
+        else if (key == "darkmistradius") cfg.darkMistRadius = ParseFloat(val, cfg.darkMistRadius);
+        else if (key == "darkmistdurationsec") cfg.darkMistDurationSec = ParseFloat(val, cfg.darkMistDurationSec);
+        else if (key == "darkmistmaxclouds") cfg.darkMistMaxClouds = ParseUInt(val, cfg.darkMistMaxClouds);
+        else if (key == "darkmistinsideradiusmult") cfg.darkMistInsideRadiusMult = ParseFloat(val, cfg.darkMistInsideRadiusMult);
       } else if (section == "shadowmark") {
         if (key == "enableturnslowmark") cfg.enableTurnSlowMark = ParseBool(val, cfg.enableTurnSlowMark);
         else if (key == "markonlyfrombehind") cfg.markOnlyFromBehind = ParseBool(val, cfg.markOnlyFromBehind);

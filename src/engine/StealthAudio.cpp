@@ -213,6 +213,24 @@ namespace SITD::Engine
     PlayEmbeddedBlinkWav(blinkOutWavId_, kBlinkOutWavPath, blinkOutHandle_, kBlinkOutMaxDurSec, pos, true);
   }
 
+  void StealthAudio::PlayDarkMistSound(const RE::NiPoint3& pos, const Domain::OpenStealthConfig& config) noexcept
+  {
+    if (!config.shadowDashSound) {
+      return;
+    }
+    auto* audio = RE::BSAudioManager::GetSingleton();
+    if (!audio || !blinkWavsInitialized_) {
+      return;
+    }
+    RE::BSSoundHandle handle{};
+    audio->GetSoundHandleByFile(handle, blinkInWavId_, 0x1Au, 90u);
+    if (handle.IsValid()) {
+      handle.SetVolume(0.45f);
+      handle.SetPosition(pos);
+      (void)handle.Play();
+    }
+  }
+
   void StealthAudio::ArmAmbushDuckTail(float seconds) noexcept
   {
     ambushAudioDuckTimer_ = std::max(ambushAudioDuckTimer_, seconds);
