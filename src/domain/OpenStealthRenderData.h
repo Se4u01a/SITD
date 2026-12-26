@@ -77,6 +77,23 @@ namespace SITD::Domain
     float maxDuration{4.0f};
   };
 
+  enum class DetectionEyeState : std::uint8_t
+  {
+    Hidden    = 0,
+    LostSight = 1,
+    Detected  = 2
+  };
+
+  struct DetectionEyeSnapshot
+  {
+    DetectionEyeState state{DetectionEyeState::Hidden};
+    float             openness{0.0f};      // [0.0..1.0] 0=closed, 0.5=half-open, 1.0=wide open
+    float             blockedFlash{0.0f};  // [0.0..1.0] red flash on rejected Shroud entry
+    bool              canEnterShroud{true};
+    std::uint32_t     seeingEnemyCount{0u};
+    std::uint32_t     searchingEnemyCount{0u};
+  };
+
   struct OpenStealthRenderFrame
   {
     bool                            isActive{false};
@@ -96,9 +113,10 @@ namespace SITD::Domain
     Vec3                            reflexSpotterWorldPos{};
     Vec3                            playerPosition{};
     float                           playerYawRad{0.0f};
-    AmbushTargetMarker              ambushMarker{};
-    ShadowPointsState               shadowPoints{};
-    std::vector<EnemyRenderTrack>   enemies{};
+    AmbushTargetMarker               ambushMarker{};
+    ShadowPointsState                shadowPoints{};
+    DetectionEyeSnapshot             detectionEye{};
+    std::vector<EnemyRenderTrack>    enemies{};
     std::vector<TurnSlowMarkVisual> markedEnemies{};
     std::vector<DarkMistCloudVisual> darkMistClouds{};
   };

@@ -23,6 +23,7 @@ namespace SITD::Engine
     float         reflexCooldown{0.0f};
     std::uint32_t activeMistCount{0u};
     std::uint32_t trackedEnemyCount{0};
+    std::uint8_t  detectionEyeState{0u};  // 0=Hidden, 1=LostSight, 2=Detected
   };
 
   class DebugMenu

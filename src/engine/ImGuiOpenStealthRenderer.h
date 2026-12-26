@@ -84,9 +84,11 @@ namespace SITD::Engine
       float                            maxThreatProgress{0.0f};
       float                            shadowFade{0.0f};
       float                            shadowWidgetAlpha{0.0f};
+      float                            detectionEyeAlpha{0.0f};
       float                            timeSeconds{0.0f};
       Domain::AmbushTargetMarker              ambushMarker{};
       Domain::ShadowPointsState               shadowPoints{};
+      Domain::DetectionEyeSnapshot            detectionEye{};
       Domain::OpenStealthConfig               config{};
       CameraSnapshot                          camera{};
       D3D11DecalFrameData                     d3d11Frame{};
@@ -123,6 +125,7 @@ namespace SITD::Engine
     float                                               elapsedTime_{0.0f};
     float                                               shadowFade_{0.0f};
     float                                               shadowWidgetAlpha_{0.0f};
+    float                                               detectionEyeAlpha_{0.0f};
     D3D11DecalPass                                      d3d11Pass_{};
     std::unordered_map<std::uint32_t, GroundCacheEntry> groundCache_{};
 

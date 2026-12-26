@@ -18,7 +18,9 @@ namespace SITD::Domain
     Accepted                 = 0,
     AlreadyActive            = 1,
     OnCooldown               = 2,
-    InsufficientShadowPoints = 3
+    InsufficientShadowPoints = 3,
+    DetectedByEnemy          = 4,
+    InsufficientStamina      = 5
   };
 
   enum class BreakReason : std::uint8_t
@@ -94,12 +96,13 @@ namespace SITD::Domain
     Vec3           dashTargetPosition{};
     ShadowDashPlan dashPlan{};
 
-    // ExecuteDirectionalDash payload (X + X)
+    // ExecuteDirectionalDash payload (X + X, Shroud-only)
     Vec3  directionalDashDir{};
     float directionalDashDistance{350.0f};
     float directionalDashDuration{0.22f};
     bool  directionalDashPassThroughActors{true};
     float directionalDashDissolveAlpha{0.05f};
+    float directionalDashStaminaCost{20.0f};
 
     // EnterReflexWindow / ExitReflexWindow payload
     float         reflexTimeMult{0.35f};
@@ -117,6 +120,17 @@ namespace SITD::Domain
     float durationSeconds{0.0f};
     bool  ignoreCooldown{false};
     bool  isInCombat{false};
+    bool  ignoreDetectionCheck{false};
+  };
+
+  struct WorldDetectionSample
+  {
+    bool          valid{false};
+    bool          anyEnemySeesPlayer{false};
+    bool          anyEnemySearching{false};
+    std::int32_t  highestDetectLevel{-1000};
+    std::uint32_t seeingEnemyCount{0u};
+    std::uint32_t searchingEnemyCount{0u};
   };
 
   struct EnemySample
@@ -161,6 +175,7 @@ namespace SITD::Domain
     Vec3                         reflexSpotterPosition{};
     bool                         hasCrosshairTarget{false};
     CrosshairTargetSample        crosshairTarget{};
+    WorldDetectionSample         worldDetection{};
     std::span<const EnemySample> enemies{};
   };
 
@@ -180,6 +195,7 @@ namespace SITD::Domain
     float moveRight{0.0f};
     float moveForward{0.0f};
     float cameraYawRad{0.0f};
+    float currentStamina{100.0f};
   };
 
   // Computes unit XY dash direction in world space (Skyrim yaw: 0 = +Y North, +pi/2 = +X East).
@@ -237,7 +253,10 @@ namespace SITD::Domain
     [[nodiscard]] float       GetRemainingCooldown() const noexcept { return remainingCooldown_; }
     [[nodiscard]] float       GetDirectionalDashCooldownRemaining() const noexcept { return directionalDashCooldownRemaining_; }
     [[nodiscard]] bool        IsDirectionalDashPaused() const noexcept { return directionalDashPauseRemaining_ > 0.0f; }
-    [[nodiscard]] bool        IsFocusReady() const noexcept { return focusReady_; }
+    [[nodiscard]] bool                        IsFocusReady() const noexcept { return focusReady_; }
+    [[nodiscard]] bool                        CanAffordShadowBlink() const noexcept { return shadowPoints_.CanAfford(config_.shadowBlinkCost, config_); }
+    [[nodiscard]] DetectionEyeState           GetDetectionEyeState() const noexcept { return detectionEye_.state; }
+    [[nodiscard]] const DetectionEyeSnapshot& GetDetectionEyeSnapshot() const noexcept { return detectionEye_; }
     [[nodiscard]] bool        IsReflexActive() const noexcept { return reflexActive_; }
     [[nodiscard]] float       GetReflexRemaining() const noexcept { return reflexRemaining_; }
     [[nodiscard]] float       GetReflexCooldownRemaining() const noexcept { return reflexCooldownRemaining_; }
@@ -282,6 +301,16 @@ namespace SITD::Domain
       const ShadowDashPlan& plan,
       std::vector<Command>& outCommands) const;
     StartResult TryEmitDirectionalDash(const HotkeyPressContext& ctx, std::vector<Command>& outCommands);
+    void        UpdateCrosshairFocusAndBlink(
+      const FrameInput&     input,
+      float                 dt,
+      bool                  effectiveInCombat,
+      std::vector<Command>& outCommands);
+    void        UpdateDetectionEye(
+      const FrameInput& input,
+      float             dt,
+      bool              effectiveInCombat,
+      bool              playerInMist) noexcept;
     void        ClearAutoFocusState() noexcept;
     void        CancelReflexWindow(std::vector<Command>* outCommands) noexcept;
     void        ApplyGroupHighAlert(
@@ -351,7 +380,10 @@ namespace SITD::Domain
     float         smoothedLightLevel_{55.0f};
     float         lightRadiusMult_{1.0f};
     float         lightFillMult_{1.0f};
-    BreakReason   lastBreakReason_{BreakReason::None};
+    float                lostSightElapsed_{0.0f};
+    float                eyeBlockedFlash_{0.0f};
+    DetectionEyeSnapshot detectionEye_{};
+    BreakReason          lastBreakReason_{BreakReason::None};
 
     ShadowPointsTracker                                shadowPoints_{};
     DarkMistTracker                                    darkMist_{};

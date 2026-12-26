@@ -3,6 +3,7 @@
 #include "domain/OpenStealthController.h"
 
 #include <cstdint>
+#include <span>
 #include <unordered_map>
 #include <vector>
 
@@ -28,6 +29,13 @@ namespace SITD::Engine
       float                            dt,
       float                            scanRadius,
       std::vector<Domain::EnemySample>& outSamples);
+
+    // Samples native Skyrim awareness (ActorKnowledge + CombatGroup) while outside Shroud for Detection Eye & entry gate.
+    [[nodiscard]] Domain::WorldDetectionSample SampleWorldDetection(
+      RE::PlayerCharacter*                         player,
+      float                                        dt,
+      float                                        scanRadius,
+      std::span<const Domain::DarkMistCloudVisual> mistClouds);
 
     // Finds a valid target in the player's crosshair (CrosshairPickData first, then tight camera-ray fallback up to maxDistance).
     [[nodiscard]] static Domain::CrosshairTargetSample QueryCrosshairTarget(

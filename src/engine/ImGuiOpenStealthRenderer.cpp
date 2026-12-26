@@ -290,6 +290,7 @@ namespace SITD::Engine
     groundCache_.clear();
     shadowFade_        = 0.0f;
     shadowWidgetAlpha_ = 0.0f;
+    detectionEyeAlpha_ = 0.0f;
     std::scoped_lock lock(snapshotMutex_);
     snapshot_ = {};
   }
@@ -364,6 +365,17 @@ namespace SITD::Engine
       shadowWidgetAlpha_ = std::max(0.0f, shadowWidgetAlpha_ - safeDt / 0.45f);
     }
 
+    const bool eyeEnabled = config.enableRenderer && config.enableDetectionEyeWidget;
+    const bool wantEye    = eyeEnabled &&
+                         (!config.detectionEyeAutoHide || frame.isActive ||
+                          frame.detectionEye.state != Domain::DetectionEyeState::Hidden ||
+                          frame.detectionEye.blockedFlash > 0.01f);
+    if (wantEye) {
+      detectionEyeAlpha_ = std::min(1.0f, detectionEyeAlpha_ + safeDt / 0.14f);
+    } else {
+      detectionEyeAlpha_ = std::max(0.0f, detectionEyeAlpha_ - safeDt / 0.35f);
+    }
+
     RenderSnapshot next{};
     next.hasFrame          = true;
     next.suppressHud       = ShouldSuppressHud();
@@ -376,9 +388,11 @@ namespace SITD::Engine
     next.maxThreatProgress = frame.maxThreatProgress;
     next.shadowFade        = shadowFade_;
     next.shadowWidgetAlpha = shadowWidgetAlpha_;
+    next.detectionEyeAlpha = detectionEyeAlpha_;
     next.timeSeconds       = elapsedTime_;
     next.ambushMarker          = frame.ambushMarker;
     next.shadowPoints          = frame.shadowPoints;
+    next.detectionEye          = frame.detectionEye;
     next.markedEnemies         = frame.markedEnemies;
     next.darkMistClouds        = frame.darkMistClouds;
     next.reflexActive          = frame.reflexActive;
@@ -389,9 +403,10 @@ namespace SITD::Engine
 
     const bool hasVisibleMarks = config.enableMarkVisual && !frame.markedEnemies.empty();
     const bool hasMistOrReflex = !frame.darkMistClouds.empty() || frame.reflexActive;
+    const bool hasAmbushMark   = config.enableAmbushMark && frame.ambushMarker.valid;
     const bool needsTime       = config.enableRenderer &&
                                  (frame.isActive || shadowFade_ > 0.002f || hasVisibleMarks || hasMistOrReflex ||
-                                  shadowWidgetAlpha_ > 0.005f) &&
+                                  hasAmbushMark || shadowWidgetAlpha_ > 0.005f || detectionEyeAlpha_ > 0.005f) &&
                                  player;
     if (needsTime) {
       elapsedTime_ += safeDt;
@@ -399,7 +414,8 @@ namespace SITD::Engine
     }
 
     Domain::Vec3 camPos{};
-    if (config.enableRenderer && (frame.isActive || shadowFade_ > 0.002f || hasVisibleMarks || hasMistOrReflex) && player) {
+    if (config.enableRenderer &&
+        (frame.isActive || shadowFade_ > 0.002f || hasVisibleMarks || hasMistOrReflex || hasAmbushMark) && player) {
       if (auto* cam = RE::Main::WorldRootCamera()) {
         std::memcpy(next.camera.worldToCam, cam->GetRuntimeData().worldToCam, sizeof(next.camera.worldToCam));
         next.camera.port      = cam->GetRuntimeData2().port;
@@ -928,9 +944,14 @@ namespace SITD::Engine
           }
         }
       }
-      // Sekiro / Shadow-of-Mordor minimalist assassin diamond mark on the crosshair target when Shadow Dash is ready.
-      if (snap.isActive && snap.config.enableAmbushMark && snap.ambushMarker.valid &&
-          ComputeClipW(m, snap.ambushMarker.worldPos) > minW) {
+    }
+
+    // 2a. Sekiro / Shadow-of-Mordor minimalist assassin diamond mark (works both in and outside Shroud when point-gated).
+    if (snap.config.enableAmbushMark && snap.ambushMarker.valid && snap.camera.valid) {
+      const auto& m    = snap.camera.worldToCam;
+      const auto& port = snap.camera.port;
+      const float minW = snap.camera.nearPlane;
+      if (ComputeClipW(m, snap.ambushMarker.worldPos) > minW) {
         SMF::ImVec2 pt{};
         if (ProjectClippedPoint(m, port, vpPos, vpSize, snap.ambushMarker.worldPos, pt)) {
           const float pulse = 1.0f + 0.12f * std::sin(snap.timeSeconds * 6.5f);
@@ -1154,6 +1175,99 @@ namespace SITD::Engine
         api.addTriangleFilled(fg, innerDia[0], innerDia[1], innerDia[2], coreCol);
         api.addTriangleFilled(fg, innerDia[0], innerDia[2], innerDia[3], coreCol);
       }
+    }
+
+    // 2c. Skyrim-style Detection Eye widget (Hidden / Lost Sight / Detected / Shroud / Reflex).
+    if (snap.config.enableDetectionEyeWidget && snap.detectionEyeAlpha > 0.01f) {
+      const auto& eye   = snap.detectionEye;
+      const float alpha = std::clamp(snap.detectionEyeAlpha, 0.0f, 1.0f);
+      const float blk   = std::clamp(eye.blockedFlash, 0.0f, 1.0f);
+      const float scale = std::clamp(snap.config.detectionEyeScale, 0.5f, 2.0f) * (1.0f + 0.12f * blk);
+      const float cx    = vpPos.x + vpSize.x * std::clamp(snap.config.detectionEyePosX, 0.05f, 0.95f);
+      const float cy    = vpPos.y + vpSize.y * std::clamp(snap.config.detectionEyePosY, 0.05f, 0.95f);
+      const float open  = std::clamp(eye.openness, 0.0f, 1.0f);
+      const float halfW = 24.0f * scale;
+      const float halfH = (1.6f + 10.2f * open) * scale;
+
+      float baseR = 0.72f, baseG = 0.76f, baseB = 0.84f;
+      const char* label     = "HIDDEN";
+      float       labelHalf = 21.0f;
+      if (snap.reflexActive) {
+        baseR     = 1.00f;
+        baseG     = 0.52f;
+        baseB     = 0.14f;
+        label     = "REFLEX";
+        labelHalf = 21.0f;
+      } else if (eye.state == Domain::DetectionEyeState::Detected) {
+        baseR     = 0.98f;
+        baseG     = 0.24f;
+        baseB     = 0.20f;
+        label     = "DETECTED";
+        labelHalf = 28.0f;
+      } else if (eye.state == Domain::DetectionEyeState::LostSight) {
+        baseR     = 1.00f;
+        baseG     = 0.78f;
+        baseB     = 0.28f;
+        label     = "LOST SIGHT";
+        labelHalf = 33.0f;
+      } else if (snap.isActive) {
+        baseR     = 0.54f;
+        baseG     = 0.74f;
+        baseB     = 1.00f;
+        label     = "SHROUD";
+        labelHalf = 21.0f;
+      }
+
+      const float rimR = std::clamp(baseR * (1.0f - blk) + 1.00f * blk, 0.0f, 1.0f);
+      const float rimG = std::clamp(baseG * (1.0f - blk) + 0.14f * blk, 0.0f, 1.0f);
+      const float rimB = std::clamp(baseB * (1.0f - blk) + 0.14f * blk, 0.0f, 1.0f);
+
+      constexpr int                         kLidSegs = 16;
+      std::array<SMF::ImVec2, kLidSegs + 1> upper{};
+      std::array<SMF::ImVec2, kLidSegs + 1> lower{};
+      for (int s = 0; s <= kLidSegs; ++s) {
+        const float u  = -1.0f + 2.0f * (static_cast<float>(s) / static_cast<float>(kLidSegs));
+        const float px = cx + u * halfW;
+        const float dy = halfH * std::cos(u * std::numbers::pi_v<float> * 0.5f);
+        upper[static_cast<std::size_t>(s)] = SMF::ImVec2{px, cy - dy};
+        lower[static_cast<std::size_t>(s)] = SMF::ImVec2{px, cy + dy};
+      }
+
+      const SMF::ImU32 fillCol = SMF::PackRGBA(0.03f, 0.03f, 0.06f, (0.48f + 0.30f * open) * alpha);
+      if (open > 0.04f) {
+        for (int s = 0; s < kLidSegs; ++s) {
+          const auto i0 = static_cast<std::size_t>(s);
+          const auto i1 = static_cast<std::size_t>(s + 1);
+          api.addTriangleFilled(fg, upper[i0], upper[i1], lower[i1], fillCol);
+          api.addTriangleFilled(fg, upper[i0], lower[i1], lower[i0], fillCol);
+        }
+      }
+
+      const SMF::ImU32 shadowCol = SMF::PackRGBA(0.01f, 0.01f, 0.02f, 0.72f * alpha);
+      const SMF::ImU32 rimCol    = SMF::PackRGBA(rimR, rimG, rimB, (0.72f + 0.26f * std::max(open, blk)) * alpha);
+      api.addPolyline(fg, upper.data(), kLidSegs + 1, shadowCol, SMF::kDrawFlagsNone, 4.0f * scale);
+      api.addPolyline(fg, lower.data(), kLidSegs + 1, shadowCol, SMF::kDrawFlagsNone, 4.0f * scale);
+      if (blk > 0.05f) {
+        const SMF::ImU32 glowCol = SMF::PackRGBA(1.00f, 0.16f, 0.16f, 0.48f * blk * alpha);
+        api.addPolyline(fg, upper.data(), kLidSegs + 1, glowCol, SMF::kDrawFlagsNone, 6.2f * scale);
+        api.addPolyline(fg, lower.data(), kLidSegs + 1, glowCol, SMF::kDrawFlagsNone, 6.2f * scale);
+      }
+      api.addPolyline(fg, upper.data(), kLidSegs + 1, rimCol, SMF::kDrawFlagsNone, 1.8f * scale);
+      api.addPolyline(fg, lower.data(), kLidSegs + 1, rimCol, SMF::kDrawFlagsNone, 1.8f * scale);
+
+      // Vertical slit pupil/iris opens smoothly from LostSight through Detected.
+      if (open > 0.15f) {
+        const float pupilFrac = std::clamp((open - 0.15f) / 0.85f, 0.0f, 1.0f);
+        const float pupilW    = (1.4f + 2.8f * pupilFrac) * scale;
+        const float pupilH    = (halfH * 0.74f) * pupilFrac;
+        const SMF::ImU32 irisCol = SMF::PackRGBA(rimR, rimG, rimB, (0.85f * pupilFrac) * alpha);
+        api.addTriangleFilled(fg, {cx, cy - pupilH}, {cx + pupilW, cy}, {cx, cy + pupilH}, irisCol);
+        api.addTriangleFilled(fg, {cx, cy - pupilH}, {cx, cy + pupilH}, {cx - pupilW, cy}, irisCol);
+      }
+
+      const SMF::ImVec2 textPos{cx - labelHalf, cy + halfH + 3.0f * scale};
+      api.addText(fg, {textPos.x + 1.0f, textPos.y + 1.0f}, SMF::PackRGBA(0.0f, 0.0f, 0.0f, 0.82f * alpha), label, nullptr);
+      api.addText(fg, textPos, SMF::PackRGBA(rimR, rimG, rimB, 0.92f * alpha), label, nullptr);
     }
 
     // 3. Dynamic "Shadow Shards" vector HUD widget (3..8 shards scaled with Sneak by default).

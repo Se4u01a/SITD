@@ -62,6 +62,8 @@ namespace
     EXPECT(defaults.shroudEnterSound);
     EXPECT(NearlyEqual(defaults.shroudAmbientVolume, 1.0f));
     EXPECT(defaults.countAsSneaking);
+    EXPECT(defaults.requireLostSightToEnter);
+    EXPECT(NearlyEqual(defaults.lostSightDelaySec, 0.75f));
     EXPECT(!defaults.breakOnSprint);
     EXPECT(defaults.breakOnSpellCast);
     EXPECT(defaults.breakOnNonDaggerAttack);
@@ -90,6 +92,7 @@ namespace
     EXPECT(defaults.applySneakAttack);
     EXPECT(defaults.requireDagger);
     EXPECT(defaults.enableShadowDash);
+    EXPECT(defaults.shadowBlinkAllowOutOfShroud);
     EXPECT(defaults.shadowDashOnHoldHotkey);
     EXPECT(NearlyEqual(defaults.shadowDashHoldDuration, 0.50f));
     EXPECT(!defaults.shadowDashOnAttack);
@@ -145,7 +148,9 @@ namespace
     EXPECT(defaults.shadowMaxShards == 8u);
     EXPECT(NearlyEqual(defaults.shadowSneakPerShard, 20.0f));
     EXPECT(NearlyEqual(defaults.shadowRegenOutOfCombat, 2.0f));
-    EXPECT(NearlyEqual(defaults.shadowRegenInCombat, 0.0f));
+    EXPECT(NearlyEqual(defaults.shadowRegenInCombat, 3.0f));
+    EXPECT(NearlyEqual(defaults.dashStaminaCost, 20.0f));
+    EXPECT(NearlyEqual(defaults.dashPointCost, 0.0f));
     EXPECT(NearlyEqual(defaults.shroudEnterCostInCombat, 20.0f));
     EXPECT(NearlyEqual(defaults.shroudMinPointsInCombat, 20.0f));
     EXPECT(NearlyEqual(defaults.shroudDrainPerSecInCombat, 0.0f));
@@ -189,6 +194,11 @@ namespace
     EXPECT(defaults.hotkeyScanCode == 45u);  // 'X'
     EXPECT(!defaults.hotkeyCanCancelShroud);
     EXPECT(defaults.enableHudTimer);
+    EXPECT(defaults.enableDetectionEyeWidget);
+    EXPECT(!defaults.detectionEyeAutoHide);
+    EXPECT(NearlyEqual(defaults.detectionEyePosX, 0.50f));
+    EXPECT(NearlyEqual(defaults.detectionEyePosY, 0.555f));
+    EXPECT(NearlyEqual(defaults.detectionEyeScale, 1.0f));
 
     const std::string_view ini = R"(
 [Timings]
@@ -2582,7 +2592,7 @@ ShadowGainOnHit=999.0
     EXPECT(ctrl.GetShadowShardCount() == 6u);
     EXPECT(ctrl.GetRenderFrame().shadowPoints.shardCount == 6u);
 
-    // 4. Aggressive combat economy: Shroud (-20) -> 100, Shadow Blink (-80) -> 20, combat regen = 0/s!
+    // 4. Combat economy: Shroud (-20) -> 100, Shadow Blink (-80) -> 20; default combat regen = +3.0/s outside Shroud.
     EXPECT(ctrl.ToggleHotkey(cmds, true) == StartResult::Accepted);
     EXPECT(NearlyEqual(ctrl.GetShadowPoints(), 100.0f));
     in.deltaSeconds         = 0.55f;
@@ -2594,34 +2604,54 @@ ShadowGainOnHit=999.0
     EXPECT(!ctrl.IsActive());
     EXPECT(NearlyEqual(ctrl.GetShadowPoints(), 20.0f));
 
-    // Zero passive regen in combat (even outside Shroud).
+    // Restored default passive regen in combat (+3.0/s outside Shroud -> 20 + 18 = 38 after 6s).
     in.isHotkeyHeldForDash = false;
     in.hasCrosshairTarget  = false;
     in.deltaSeconds        = 1.0f;
     for (int i = 0; i < 6; ++i) {
       ctrl.Tick(in, cmds);
     }
-    EXPECT(NearlyEqual(ctrl.GetShadowPoints(), 20.0f));
+    EXPECT(NearlyEqual(ctrl.GetShadowPoints(), 38.0f));
 
-    // Kill grants +20 (net -60 on Shadow Blink!).
+    // Entering Shroud pauses passive combat regen.
+    in.deltaSeconds = 1.0f;
+    EXPECT(ctrl.ToggleHotkey(cmds, true) == StartResult::Accepted);  // 38 - 20 = 18
+    for (int i = 0; i < 3; ++i) {
+      ctrl.Tick(in, cmds);
+    }
+    EXPECT(NearlyEqual(ctrl.GetShadowPoints(), 18.0f));
+    ctrl.Stop(BreakReason::ManualToggle, cmds);
+
+    // Explicit ShadowRegenInCombat=0.0 disables passive combat regen.
+    OpenStealthConfig zeroRegenCfg = cfg;
+    zeroRegenCfg.shadowRegenInCombat = 0.0f;
+    ctrl.SetConfig(zeroRegenCfg);
+    for (int i = 0; i < 3; ++i) {
+      ctrl.Tick(in, cmds);
+    }
+    EXPECT(NearlyEqual(ctrl.GetShadowPoints(), 18.0f));
+    ctrl.SetConfig(cfg);
+
+    // Kill grants +20 (18 -> 38).
     (void)ctrl.OnPlayerKill(501u, false);
-    EXPECT(NearlyEqual(ctrl.GetShadowPoints(), 40.0f));
+    EXPECT(NearlyEqual(ctrl.GetShadowPoints(), 38.0f));
 
     // Any combat hit grants +3 with 0.35s ICD (front/unmarked included).
     EXPECT(NearlyEqual(ctrl.OnCombatHit(false, false), 3.0f));
-    EXPECT(NearlyEqual(ctrl.GetShadowPoints(), 43.0f));
+    EXPECT(NearlyEqual(ctrl.GetShadowPoints(), 41.0f));
     EXPECT(NearlyEqual(ctrl.OnCombatHit(false, false), 0.0f));
     in.deltaSeconds = 0.40f;
-    ctrl.Tick(in, cmds);
+    ctrl.Tick(in, cmds);  // +1.2 passive regen during 0.40s
     EXPECT(NearlyEqual(ctrl.OnCombatHit(false, false), 3.0f));
-    EXPECT(NearlyEqual(ctrl.GetShadowPoints(), 46.0f));
+    EXPECT(NearlyEqual(ctrl.GetShadowPoints(), 45.2f));
 
     // Sneak leveling up expands max pool without snapping current up.
     in.playerSneak = 100.0f;
+    in.deltaSeconds = 0.0f;
     ctrl.Tick(in, cmds);
     EXPECT(NearlyEqual(ctrl.GetMaxShadowPoints(), 160.0f));
     EXPECT(ctrl.GetShadowShardCount() == 8u);
-    EXPECT(NearlyEqual(ctrl.GetShadowPoints(), 46.0f));
+    EXPECT(NearlyEqual(ctrl.GetShadowPoints(), 45.2f));
   }
 
   void TestReworkedShadowMarkSneakScalingAndArmorShred()
@@ -2769,6 +2799,7 @@ EnableShadowDash=1
 DashInputMode=1
 DashDoubleTapWindowSec=0.30
 DashBufferWindowSec=0.19
+DashStaminaCost=35.0
 DashPointCost=25.0
 DashDistance=420.0
 DashDurationSec=0.26
@@ -2784,6 +2815,7 @@ DashDissolveAlpha=0.12
     EXPECT(parsed.dashInputMode == 1u);
     EXPECT(NearlyEqual(parsed.dashDoubleTapWindowSec, 0.30f));
     EXPECT(NearlyEqual(parsed.dashBufferWindowSec, 0.19f));
+    EXPECT(NearlyEqual(parsed.dashStaminaCost, 35.0f));
     EXPECT(NearlyEqual(parsed.dashPointCost, 25.0f));
     EXPECT(NearlyEqual(parsed.dashDistance, 420.0f));
     EXPECT(NearlyEqual(parsed.dashDurationSec, 0.26f));
@@ -2833,7 +2865,8 @@ DashDissolveAlpha=0.0
     cfg.enableDirectionalDash  = true;
     cfg.dashInputMode          = 0u;
     cfg.dashDoubleTapWindowSec = 0.25f;
-    cfg.dashPointCost          = 20.0f;
+    cfg.dashStaminaCost        = 20.0f;
+    cfg.dashPointCost          = 0.0f;
     cfg.dashDistance           = 350.0f;
     cfg.dashDurationSec        = 0.22f;
     cfg.dashCooldownSec        = 1.40f;
@@ -2920,7 +2953,7 @@ DashDissolveAlpha=0.0
     ctrl.Tick(in, cmds);
     EXPECT(!ctrl.GetRenderFrame().ambushMarker.valid);
 
-    // 4. Out-of-Shroud X + X enters Shroud + immediately executes directional Shadow Dash (-20 pts, pauses AlertCone 0.22s).
+    // 4. Shroud-only Stamina X + X directional Shadow Dash (1st X enters Shroud, does NOT arm dash double-tap; 2nd+3rd X dashes).
     OpenStealthController dashCtrl(cfg);
     cmds.clear();
     FrameInput sneakIn{};
@@ -2931,20 +2964,26 @@ DashDissolveAlpha=0.0
       EnemySample{802u, 0u, {0.0f, 200.0f, 0.0f}, std::numbers::pi_v<float>, 10.0f, true, true, false},
     };
     HotkeyPressContext dashHk{};
-    dashHk.isInCombat  = false;
-    dashHk.moveRight   = 1.0f;
-    dashHk.moveForward = 0.0f;
+    dashHk.isInCombat     = false;
+    dashHk.moveRight      = 1.0f;
+    dashHk.moveForward    = 0.0f;
+    dashHk.currentStamina = 100.0f;
     cmds.clear();
     EXPECT(dashCtrl.OnHotkeyPress(dashHk, cmds) == StartResult::Accepted);  // enters Shroud
     EXPECT(dashCtrl.IsActive());
+    // 2nd X arms double-tap window inside Shroud (does NOT dash immediately from entry press!).
     cmds.clear();
-    EXPECT(dashCtrl.OnHotkeyPress(dashHk, cmds) == StartResult::Accepted);  // X + X dash right!
+    EXPECT(dashCtrl.OnHotkeyPress(dashHk, cmds) == StartResult::AlreadyActive);
+    // 3rd X fires directional Shadow Dash costing 20 Stamina (0 Shadow Points!).
+    cmds.clear();
+    EXPECT(dashCtrl.OnHotkeyPress(dashHk, cmds) == StartResult::Accepted);
     EXPECT(dashCtrl.IsActive());
-    EXPECT(NearlyEqual(dashCtrl.GetShadowPoints(), 100.0f));  // 120 - 20
+    EXPECT(NearlyEqual(dashCtrl.GetShadowPoints(), 120.0f));  // 0 Shadow Points spent
     EXPECT(NearlyEqual(dashCtrl.GetDirectionalDashCooldownRemaining(), 1.40f));
     bool sawDash = false;
     for (const auto& c : cmds) {
-      if (c.type == CommandType::ExecuteDirectionalDash && NearlyEqual(c.directionalDashDir.x, 1.0f)) {
+      if (c.type == CommandType::ExecuteDirectionalDash && NearlyEqual(c.directionalDashDir.x, 1.0f) &&
+          NearlyEqual(c.directionalDashStaminaCost, 20.0f)) {
         sawDash = true;
       }
     }
@@ -2966,8 +3005,36 @@ DashDissolveAlpha=0.0
     cmds.clear();
     EXPECT(dashCtrl.OnHotkeyPress(dashHk, cmds) == StartResult::OnCooldown);
 
-    // Insufficient points for Blink (only 40 left, Blink=80) still allows X + X emergency Dash (-20)!
-    OpenStealthConfig lowCfg = cfg;
+    // Wait out CD (SanitizeDelta clamps each tick to 1.0s) and test InsufficientStamina (< 20).
+    coneIn.enemies      = {};
+    coneIn.deltaSeconds = 0.80f;
+    dashCtrl.Tick(coneIn, cmds);
+    dashCtrl.Tick(coneIn, cmds);
+    dashHk.currentStamina = 10.0f;
+    cmds.clear();
+    EXPECT(dashCtrl.OnHotkeyPress(dashHk, cmds) == StartResult::AlreadyActive);
+    cmds.clear();
+    EXPECT(dashCtrl.OnHotkeyPress(dashHk, cmds) == StartResult::InsufficientStamina);
+    dashHk.currentStamina = 100.0f;
+
+    // Out-of-Shroud X + X when Shroud entry is blocked (Detected) does NOT dash!
+    OpenStealthController outCtrl(cfg);
+    FrameInput seenIn{};
+    seenIn.deltaSeconds                        = 0.05f;
+    seenIn.worldDetection.valid                = true;
+    seenIn.worldDetection.anyEnemySeesPlayer   = true;
+    seenIn.worldDetection.highestDetectLevel   = 100;
+    seenIn.worldDetection.seeingEnemyCount     = 1u;
+    outCtrl.Tick(seenIn, cmds);
+    cmds.clear();
+    EXPECT(outCtrl.OnHotkeyPress(dashHk, cmds) == StartResult::DetectedByEnemy);
+    cmds.clear();
+    EXPECT(outCtrl.OnHotkeyPress(dashHk, cmds) == StartResult::DetectedByEnemy);
+    EXPECT(cmds.empty());
+
+    // Point-gated Auto-Focus: with only 40 Shadow Points (< 80 Blink cost), diamond & ring NEVER appear,
+    // yet in-Shroud X + X Stamina Dash still works!
+    OpenStealthConfig lowCfg       = cfg;
     lowCfg.shadowScaleMaxWithSneak = false;
     lowCfg.maxShadowPoints         = 40.0f;
     OpenStealthController lowCtrl(lowCfg);
@@ -2979,13 +3046,51 @@ DashDissolveAlpha=0.0
     lIn.hasCrosshairTarget   = true;
     lIn.crosshairTarget      = in.crosshairTarget;
     lowCtrl.Tick(lIn, cmds);
-    EXPECT(lowCtrl.IsFocusReady());
+    EXPECT(!lowCtrl.GetRenderFrame().ambushMarker.valid);
+    EXPECT(!lowCtrl.IsFocusReady());
+    // Double X still dashes using Stamina.
     cmds.clear();
-    EXPECT(lowCtrl.OnHotkeyPress(dashHk, cmds) == StartResult::InsufficientShadowPoints);
+    EXPECT(lowCtrl.OnHotkeyPress(dashHk, cmds) == StartResult::AlreadyActive);
     cmds.clear();
     EXPECT(lowCtrl.OnHotkeyPress(dashHk, cmds) == StartResult::Accepted);
     EXPECT(lowCtrl.IsActive());
-    EXPECT(NearlyEqual(lowCtrl.GetShadowPoints(), 20.0f));
+    EXPECT(NearlyEqual(lowCtrl.GetShadowPoints(), 40.0f));
+
+    // Optional DashPointCost > 0 still enforces Shadow Points.
+    OpenStealthConfig costCfg = lowCfg;
+    costCfg.dashPointCost     = 50.0f;
+    lowCtrl.SetConfig(costCfg);
+    lIn.deltaSeconds = 0.80f;
+    lowCtrl.Tick(lIn, cmds);
+    lowCtrl.Tick(lIn, cmds);
+    cmds.clear();
+    EXPECT(lowCtrl.OnHotkeyPress(dashHk, cmds) == StartResult::AlreadyActive);
+    cmds.clear();
+    EXPECT(lowCtrl.OnHotkeyPress(dashHk, cmds) == StartResult::InsufficientShadowPoints);
+
+    // Out-of-Shroud Auto-Focus + short X fires Shadow Blink WITHOUT entering Shroud!
+    OpenStealthController oocBlinkCtrl(cfg);
+    FrameInput oocIn{};
+    oocIn.playerSneak          = 60.0f;  // 120 pts
+    oocIn.deltaSeconds         = 0.55f;
+    oocIn.hasValidAmbushWeapon = true;
+    oocIn.hasCrosshairTarget   = true;
+    oocIn.crosshairTarget      = in.crosshairTarget;
+    oocBlinkCtrl.Tick(oocIn, cmds);
+    EXPECT(!oocBlinkCtrl.IsActive());
+    EXPECT(oocBlinkCtrl.GetRenderFrame().ambushMarker.valid);
+    EXPECT(oocBlinkCtrl.IsFocusReady());
+    cmds.clear();
+    EXPECT(oocBlinkCtrl.OnHotkeyPress(dashHk, cmds) == StartResult::Accepted);
+    EXPECT(!oocBlinkCtrl.IsActive());
+    EXPECT(oocBlinkCtrl.IsAmbushWindowOpen());
+    EXPECT(NearlyEqual(oocBlinkCtrl.GetShadowPoints(), 40.0f));  // 120 - 80
+    EXPECT(!oocBlinkCtrl.GetRenderFrame().ambushMarker.valid);   // now 40 < 80
+    bool sawOocBlink = false;
+    for (const auto& c : cmds) {
+      if (c.type == CommandType::ExecuteShadowDash && c.dashTargetFormId == 801u) sawOocBlink = true;
+    }
+    EXPECT(sawOocBlink);
 
     // 5. Variant B (DashInputMode=1): 2nd X within 0.17s buffer cancels Blink & executes directional Dash; timeout fires Blink.
     OpenStealthConfig varB = cfg;
@@ -3278,6 +3383,150 @@ DarkMistInsideRadiusMult=0.01
     // Spotter at (0,400) is 200u from mist center (0,200) < 280u radius -> radius shrunk by 50%!
     EXPECT(NearlyEqual(ctrl.GetRenderFrame().enemies[0].visualRadius, normalRadius * 0.50f));
   }
+
+  void TestDetectionEyeAndShroudEntryGate()
+  {
+    using namespace SITD::Domain;
+
+    const auto parsed = ParseIniConfig(R"(
+[Shroud]
+RequireLostSightToEnter=0
+LostSightDelaySec=1.25
+[Ambush]
+ShadowBlinkAllowOutOfShroud=0
+[ShadowDash]
+DashStaminaCost=32.5
+[Visual]
+EnableDetectionEyeWidget=0
+DetectionEyeAutoHide=1
+DetectionEyePosX=0.45
+DetectionEyePosY=0.60
+DetectionEyeScale=1.35
+)");
+    EXPECT(!parsed.requireLostSightToEnter);
+    EXPECT(NearlyEqual(parsed.lostSightDelaySec, 1.25f));
+    EXPECT(!parsed.shadowBlinkAllowOutOfShroud);
+    EXPECT(NearlyEqual(parsed.dashStaminaCost, 32.5f));
+    EXPECT(!parsed.enableDetectionEyeWidget);
+    EXPECT(parsed.detectionEyeAutoHide);
+    EXPECT(NearlyEqual(parsed.detectionEyePosX, 0.45f));
+    EXPECT(NearlyEqual(parsed.detectionEyePosY, 0.60f));
+    EXPECT(NearlyEqual(parsed.detectionEyeScale, 1.35f));
+
+    const auto clamped = ParseIniConfig(R"(
+[Shroud]
+LostSightDelaySec=99.0
+[ShadowDash]
+DashStaminaCost=-5.0
+[Visual]
+DetectionEyePosX=2.0
+DetectionEyePosY=0.0
+DetectionEyeScale=5.0
+)");
+    EXPECT(NearlyEqual(clamped.lostSightDelaySec, 5.0f));
+    EXPECT(NearlyEqual(clamped.dashStaminaCost, 0.0f));
+    EXPECT(NearlyEqual(clamped.detectionEyePosX, 0.95f));
+    EXPECT(NearlyEqual(clamped.detectionEyePosY, 0.05f));
+    EXPECT(NearlyEqual(clamped.detectionEyeScale, 2.0f));
+
+    OpenStealthConfig cfg{};
+    cfg.requireLostSightToEnter    = true;
+    cfg.lostSightDelaySec          = 0.75f;
+    cfg.combatCooldown             = 0.0f;
+    cfg.freeShroudOnMarkedKill     = true;
+    cfg.autoEnterShroudOnMarkedKill = true;
+
+    OpenStealthController ctrl(cfg);
+    std::vector<Command>  cmds;
+    FrameInput            in{};
+    in.deltaSeconds         = 0.10f;
+    in.playerPosition       = {0.0f, 0.0f, 0.0f};
+    in.worldDetection.valid = true;
+
+    // Hidden -> allowed.
+    ctrl.Tick(in, cmds);
+    EXPECT(ctrl.GetDetectionEyeState() == DetectionEyeState::Hidden);
+    EXPECT(ctrl.GetDetectionEyeSnapshot().canEnterShroud);
+
+    // Detected -> manual Shroud entry rejected + red blockedFlash triggered.
+    in.isPlayerInCombat                  = true;
+    in.worldDetection.anyEnemySeesPlayer = true;
+    in.worldDetection.highestDetectLevel = 100;
+    in.worldDetection.seeingEnemyCount   = 2u;
+    ctrl.Tick(in, cmds);
+    EXPECT(ctrl.GetDetectionEyeState() == DetectionEyeState::Detected);
+    EXPECT(!ctrl.GetDetectionEyeSnapshot().canEnterShroud);
+    EXPECT(ctrl.GetDetectionEyeSnapshot().seeingEnemyCount == 2u);
+    cmds.clear();
+    EXPECT(ctrl.ToggleHotkey(cmds, true) == StartResult::DetectedByEnemy);
+    EXPECT(!ctrl.IsActive());
+    EXPECT(NearlyEqual(ctrl.GetDetectionEyeSnapshot().blockedFlash, 1.0f));
+
+    // Kill-chain TryAutoEnterFreeShroud bypasses the lost-sight gate!
+    cmds.clear();
+    (void)ctrl.OnPlayerKill(901u, true, {0.0f, 150.0f, 0.0f}, true, &cmds);
+    EXPECT(ctrl.HasFreeShroud());
+    EXPECT(ctrl.TryAutoEnterFreeShroud(true, cmds));
+    EXPECT(ctrl.IsActive());
+    ctrl.Stop(BreakReason::ManualToggle, cmds);
+    EXPECT(!ctrl.IsActive());
+
+    // Re-enter Detected (no mist effect inside this test by disabling mist for delay test).
+    OpenStealthConfig delayCfg = cfg;
+    delayCfg.enableDarkMist    = false;
+    OpenStealthController dCtrl(delayCfg);
+    dCtrl.Tick(in, cmds);
+    EXPECT(dCtrl.GetDetectionEyeState() == DetectionEyeState::Detected);
+
+    // Enemy loses sight with detectLevel > 0 -> stays Detected for 0.75s delay!
+    in.worldDetection.anyEnemySeesPlayer  = false;
+    in.worldDetection.anyEnemySearching   = true;
+    in.worldDetection.highestDetectLevel  = 40;
+    in.worldDetection.seeingEnemyCount    = 0u;
+    in.worldDetection.searchingEnemyCount = 1u;
+    in.deltaSeconds                       = 0.40f;
+    dCtrl.Tick(in, cmds);
+    EXPECT(dCtrl.GetDetectionEyeState() == DetectionEyeState::Detected);
+    in.deltaSeconds = 0.40f;
+    dCtrl.Tick(in, cmds);
+    EXPECT(dCtrl.GetDetectionEyeState() == DetectionEyeState::LostSight);
+    EXPECT(dCtrl.GetDetectionEyeSnapshot().canEnterShroud);
+    cmds.clear();
+    EXPECT(dCtrl.ToggleHotkey(cmds, true) == StartResult::Accepted);
+    dCtrl.Stop(BreakReason::ManualToggle, cmds);
+
+    // Instant unlock when highestDetectLevel <= 0.
+    in.worldDetection.anyEnemySeesPlayer = true;
+    in.worldDetection.highestDetectLevel = 100;
+    in.deltaSeconds                      = 0.05f;
+    dCtrl.Tick(in, cmds);
+    EXPECT(dCtrl.GetDetectionEyeState() == DetectionEyeState::Detected);
+    in.worldDetection.anyEnemySeesPlayer = false;
+    in.worldDetection.highestDetectLevel = 0;
+    dCtrl.Tick(in, cmds);
+    EXPECT(dCtrl.GetDetectionEyeState() == DetectionEyeState::LostSight);
+
+    // Instant unlock inside Dark Mist even while highestDetectLevel > 0 and enemy sees flag is stale.
+    OpenStealthController mCtrl(cfg);
+    in.worldDetection.anyEnemySeesPlayer = true;
+    in.worldDetection.highestDetectLevel = 100;
+    mCtrl.Tick(in, cmds);
+    EXPECT(mCtrl.GetDetectionEyeState() == DetectionEyeState::Detected);
+    (void)mCtrl.OnPlayerKill(902u, true, {0.0f, 0.0f, 0.0f}, true, &cmds);
+    mCtrl.Tick(in, cmds);
+    EXPECT(mCtrl.GetDetectionEyeState() == DetectionEyeState::LostSight);
+    EXPECT(mCtrl.GetDetectionEyeSnapshot().canEnterShroud);
+
+    // RequireLostSightToEnter = 0 allows manual entry even while Detected.
+    OpenStealthConfig offCfg       = cfg;
+    offCfg.requireLostSightToEnter = false;
+    OpenStealthController oCtrl(offCfg);
+    oCtrl.Tick(in, cmds);
+    EXPECT(oCtrl.GetDetectionEyeState() == DetectionEyeState::Detected);
+    EXPECT(oCtrl.GetDetectionEyeSnapshot().canEnterShroud);
+    cmds.clear();
+    EXPECT(oCtrl.ToggleHotkey(cmds, true) == StartResult::Accepted);
+  }
 }  // namespace
 
 int main()
@@ -3312,6 +3561,7 @@ int main()
   TestAutoFocusOneButtonAndDirectionalDash();
   TestReflexWindowAndCancellation();
   TestDarkMistGeometryAndDetection();
+  TestDetectionEyeAndShroudEntryGate();
 
   std::cout << "ShadowsInTheDarkness.Tests: " << g_passed << " assertions passed, " << g_failed << " failed\n";
   return g_failed == 0 ? 0 : 1;

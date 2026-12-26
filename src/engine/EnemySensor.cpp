@@ -2,6 +2,7 @@
 #include "engine/EnemySensor.h"
 
 #include "engine/HavokRayQueries.h"
+#include "domain/DarkMist.h"
 
 #include <algorithm>
 #include <cmath>
@@ -165,6 +166,148 @@ namespace SITD::Engine
     }
 
     std::erase_if(losCache_, [](const auto& pair) { return !pair.second.seen; });
+  }
+
+  Domain::WorldDetectionSample EnemySensor::SampleWorldDetection(
+    RE::PlayerCharacter*                         player,
+    float                                        dt,
+    float                                        scanRadius,
+    std::span<const Domain::DarkMistCloudVisual> mistClouds)
+  {
+    Domain::WorldDetectionSample out{};
+    if (!player) {
+      return out;
+    }
+
+    auto* processLists = RE::ProcessLists::GetSingleton();
+    if (!processLists) {
+      return out;
+    }
+
+    out.valid = true;
+
+    const float safeDt = (std::isfinite(dt) && dt > 0.0f) ? dt : 0.0f;
+    for (auto& [id, entry] : losCache_) {
+      entry.age += safeDt;
+      entry.seen = false;
+    }
+
+    const RE::NiPoint3 playerPos  = player->GetPosition();
+    const Domain::Vec3 playerFoot = ToVec3(playerPos);
+    const Domain::Vec3 playerHead{playerPos.x, playerPos.y, playerPos.z + 110.0f};
+    const float        radiusSq   = scanRadius * scanRadius;
+    const auto         playerId   = player->GetFormID();
+    auto*              parentCell = player->GetParentCell();
+    RE::bhkWorld*      world      = parentCell ? parentCell->GetbhkWorld() : nullptr;
+
+    bool playerInMist = false;
+    for (const auto& cloud : mistClouds) {
+      if (Domain::IsPointInSphere(playerFoot, cloud.center, cloud.radius) ||
+          Domain::IsPointInSphere(playerHead, cloud.center, cloud.radius)) {
+        playerInMist = true;
+        break;
+      }
+    }
+
+    std::uint32_t raycastsUsed = 0u;
+
+    for (const auto& actorHandle : processLists->highActorHandles) {
+      auto  actorPtr = actorHandle.get();
+      auto* actor    = actorPtr.get();
+      if (IsExcludedActor(actor, player)) {
+        continue;
+      }
+
+      const RE::NiPoint3 actorPos = actor->GetPosition();
+      if (actorPos.GetSquaredDistance(playerPos) > radiusSq) {
+        continue;
+      }
+
+      const bool isInCombat = actor->IsInCombat();
+      const bool isHostile  = isInCombat || actor->IsHostileToActor(player);
+      auto*      group      = actor->GetCombatGroup();
+      if (!isInCombat && !isHostile && !group) {
+        continue;
+      }
+
+      bool         hasKnowledgeEntry = false;
+      std::int32_t knowledgeLevel    = -1000;
+      bool         knowledgeLOS      = false;
+      if (const auto* high = actor->GetHighProcess()) {
+        RE::BSReadLockGuard knowledgeGuard(high->knowledgeLock);
+        for (const auto& entry : high->knowledgeArray) {
+          if (entry.first == playerId && entry.second && entry.second->detectionState) {
+            hasKnowledgeEntry = true;
+            knowledgeLevel    = entry.second->detectionState->level;
+            knowledgeLOS      = (entry.second->detectionState->hasLOS != 0u);
+            break;
+          }
+        }
+      }
+
+      bool         groupSearching   = false;
+      bool         groupTargetKnown = false;
+      bool         groupTargetLost  = false;
+      std::int32_t groupDetectLevel = -1000;
+      if (group) {
+        groupSearching = group->IsSearching();
+        RE::BSReadLockGuard groupGuard(group->lock);
+        for (const auto& tgt : group->targets) {
+          if (auto tgtPtr = tgt.targetHandle.get(); tgtPtr && tgtPtr->IsPlayerRef()) {
+            groupDetectLevel = std::max(groupDetectLevel, tgt.detectLevel);
+            groupTargetKnown = tgt.flags.all(RE::CombatTarget::Flags::kTargetKnown);
+            groupTargetLost  = tgt.flags.all(RE::CombatTarget::Flags::kTargetLost);
+            break;
+          }
+        }
+      }
+
+      const std::int32_t bestLevel = std::max(knowledgeLevel, groupDetectLevel);
+      if (hasKnowledgeEntry || groupDetectLevel > -1000) {
+        out.highestDetectLevel = std::max(out.highestDetectLevel, bestLevel);
+      }
+
+      const std::uint32_t formId  = actor->GetFormID();
+      bool                geomLOS = false;
+      if (formId != 0u) {
+        auto [cacheIt, isNew] = losCache_.try_emplace(formId, LosCacheEntry{});
+        cacheIt->second.seen  = true;
+        if ((isNew || cacheIt->second.age >= kLosRefreshIntervalSec) && world && raycastsUsed < kMaxRaycastsPerFrame) {
+          cacheIt->second.hasLOS = HasGeometricLOS(world, actor, player);
+          cacheIt->second.age    = 0.0f;
+          ++raycastsUsed;
+        }
+        geomLOS = cacheIt->second.hasLOS;
+      }
+
+      const Domain::Vec3 actorEye    = ToVec3(ComputeEyePoint(actor, 0.80f));
+      bool               mistBlocked = playerInMist;
+      if (!mistBlocked) {
+        for (const auto& cloud : mistClouds) {
+          if (Domain::DoesSegmentIntersectSphere(actorEye, playerHead, cloud.center, cloud.radius)) {
+            mistBlocked = true;
+            break;
+          }
+        }
+      }
+
+      const bool effectiveLOS = !mistBlocked && (world ? geomLOS : knowledgeLOS);
+      const bool seesPlayer =
+        effectiveLOS && ((knowledgeLevel > 0) || (groupDetectLevel > 0 && groupTargetKnown && !groupTargetLost));
+      const bool searching =
+        groupSearching || groupTargetLost || (isInCombat && !seesPlayer) || (hasKnowledgeEntry && !seesPlayer && bestLevel > -100);
+
+      if (seesPlayer) {
+        out.anyEnemySeesPlayer = true;
+        ++out.seeingEnemyCount;
+      } else if (searching) {
+        out.anyEnemySearching = true;
+        ++out.searchingEnemyCount;
+      }
+    }
+
+    std::erase_if(losCache_, [](const auto& pair) { return !pair.second.seen; });
+    return out;
   }
 
   Domain::CrosshairTargetSample EnemySensor::QueryCrosshairTarget(

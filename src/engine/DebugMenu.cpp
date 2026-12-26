@@ -20,12 +20,14 @@ namespace SITD::Engine
 
       api.text("Shadows in the Darkness - Shroud of Shadow (v0.1.0)");
       if (g_getStatus) {
-        const auto st = g_getStatus();
+        const auto  st       = g_getStatus();
+        const char* eyeLabel = (st.detectionEyeState == 2u) ? "DETECTED" : ((st.detectionEyeState == 1u) ? "LOST" : "HIDDEN");
         api.text(
-          "Status: %s%s%s | Shadow: %.0f/%.0f (%u) | Light: %.0f (%.2fx) | Rem: %.1fs | CD: %.1fs | ReflexCD: %.1fs | Mist: %u | Threat: %.0f%% | NPCs: %u",
+          "Status: %s%s%s | Eye: %s | Shadow: %.0f/%.0f (%u) | Light: %.0f (%.2fx) | Rem: %.1fs | CD: %.1fs | ReflexCD: %.1fs | Mist: %u | Threat: %.0f%% | NPCs: %u",
           st.isActive ? "ACTIVE" : "Inactive",
           st.freeShroudReady ? " [FREE]" : "",
           st.reflexActive ? " [REFLEX]" : "",
+          eyeLabel,
           st.shadowPoints,
           st.maxShadowPoints,
           st.shadowShardCount,
@@ -55,6 +57,10 @@ namespace SITD::Engine
         changed |= api.sliderFloat("Player Opacity", &g_uiConfig.playerStealthAlpha, 0.05f, 1.0f, "%.2f", 0);
         changed |= api.checkbox("Shadow Body Shader (DA02ArmorShadow)", &g_uiConfig.shadowEffectShader);
         changed |= api.checkbox("Count As Sneaking (Perks/Effects/Scripts)", &g_uiConfig.countAsSneaking);
+        changed |= api.checkbox("Require Lost Sight To Enter", &g_uiConfig.requireLostSightToEnter);
+        if (g_uiConfig.requireLostSightToEnter) {
+          changed |= api.sliderFloat("Lost Sight Delay (s)", &g_uiConfig.lostSightDelaySec, 0.0f, 5.0f, "%.2f", 0);
+        }
         changed |= api.sliderFloat("High Alert Duration (s)", &g_uiConfig.highAlertDuration, 0.0f, 30.0f, "%.1f", 0);
 
         api.separator();
@@ -98,6 +104,7 @@ namespace SITD::Engine
         api.separator();
         changed |= api.checkbox("Enable Shadow Blink / Rush", &g_uiConfig.enableShadowDash);
         if (g_uiConfig.enableShadowDash) {
+          changed |= api.checkbox("Allow Blink Outside Shroud", &g_uiConfig.shadowBlinkAllowOutOfShroud);
           changed |= api.checkbox("Auto-Focus (Passive Ring + Short X)", &g_uiConfig.enableAutoFocus);
           if (g_uiConfig.enableAutoFocus) {
             changed |= api.sliderFloat("Auto-Focus Duration (s)", &g_uiConfig.autoFocusDuration, 0.10f, 3.0f, "%.2f", 0);
@@ -166,6 +173,7 @@ namespace SITD::Engine
           if (modeB) {
             changed |= api.sliderFloat("Focus Micro-Buffer (s)", &g_uiConfig.dashBufferWindowSec, 0.05f, 0.35f, "%.2f", 0);
           }
+          changed |= api.sliderFloat("Dash Stamina Cost", &g_uiConfig.dashStaminaCost, 0.0f, 500.0f, "%.0f", 0);
           changed |= api.sliderFloat("Dash Cost (Shadow Points)", &g_uiConfig.dashPointCost, 0.0f, 100.0f, "%.0f", 0);
           changed |= api.sliderFloat("Dash Distance (u)", &g_uiConfig.dashDistance, 100.0f, 900.0f, "%.0f", 0);
           changed |= api.sliderFloat("Dash Duration / Pause (s)", &g_uiConfig.dashDurationSec, 0.08f, 0.60f, "%.2f", 0);
@@ -316,6 +324,13 @@ namespace SITD::Engine
           changed |= api.checkbox("Ambush Target Mark", &g_uiConfig.enableAmbushMark);
           changed |= api.checkbox("Off-screen Threat Arcs", &g_uiConfig.enableOffscreenIndicators);
           changed |= api.checkbox("HUD Timer", &g_uiConfig.enableHudTimer);
+          changed |= api.checkbox("Detection Eye Widget", &g_uiConfig.enableDetectionEyeWidget);
+          if (g_uiConfig.enableDetectionEyeWidget) {
+            changed |= api.checkbox("Eye Auto-Hide (Hidden OOC)", &g_uiConfig.detectionEyeAutoHide);
+            changed |= api.sliderFloat("Eye Pos X", &g_uiConfig.detectionEyePosX, 0.05f, 0.95f, "%.3f", 0);
+            changed |= api.sliderFloat("Eye Pos Y", &g_uiConfig.detectionEyePosY, 0.05f, 0.95f, "%.3f", 0);
+            changed |= api.sliderFloat("Eye Scale", &g_uiConfig.detectionEyeScale, 0.5f, 2.0f, "%.2f", 0);
+          }
           changed |= api.checkbox("Shadow Shards Widget", &g_uiConfig.enableShadowPointsWidget);
           if (g_uiConfig.enableShadowPointsWidget) {
             changed |= api.checkbox("Widget Auto-Hide (OOC 100%)", &g_uiConfig.shadowWidgetAutoHide);

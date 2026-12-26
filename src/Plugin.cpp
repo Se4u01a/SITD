@@ -83,6 +83,7 @@ namespace
     std::atomic<bool>          reflexActive{false};
     std::atomic<float>         reflexCooldown{0.0f};
     std::atomic<std::uint32_t> activeMistCount{0u};
+    std::atomic<std::uint8_t>  detectionEyeState{0u};
     std::atomic<bool>          freeShroudReady{false};
     std::atomic<bool>          ambushWindowOpen{false};
     std::atomic<std::uint32_t> trackedEnemyCount{0};
@@ -176,6 +177,8 @@ namespace
     g_runtime->reflexCooldown.store(g_runtime->controller.GetReflexCooldownRemaining(), std::memory_order_release);
     g_runtime->activeMistCount.store(
       static_cast<std::uint32_t>(g_runtime->controller.GetActiveDarkMistCount()), std::memory_order_release);
+    g_runtime->detectionEyeState.store(
+      static_cast<std::uint8_t>(g_runtime->controller.GetDetectionEyeState()), std::memory_order_release);
     g_runtime->freeShroudReady.store(g_runtime->controller.HasFreeShroud(), std::memory_order_release);
     g_runtime->ambushWindowOpen.store(g_runtime->controller.IsAmbushWindowOpen(), std::memory_order_release);
     g_runtime->trackedEnemyCount.store(
@@ -403,19 +406,29 @@ namespace
       }
     }
 
+    const bool hasValidAmbushWeapon =
+      g_runtime->config.requireDagger ? Engine::GameEvents::HasValidDaggerLoadout(player) : true;
     Domain::CrosshairTargetSample liveCrosshair{};
+    Domain::WorldDetectionSample  worldDetection{};
     if (g_runtime->controller.IsActive()) {
       Engine::DetectionOverrides::SuppressNearbyDetection(
         player, g_runtime->activeAnchor, g_runtime->config.scanRadius);
       g_runtime->sensor.Scan(player, dt, g_runtime->config.scanRadius, g_runtime->scratchSamples);
-      if (g_runtime->config.enableShadowDash &&
-          (g_runtime->config.enableAmbushMark || g_runtime->config.enableAutoFocus || g_runtime->config.shadowDashOnHoldHotkey)) {
-        const float queryMaxDist = Domain::ComputeMaxCrosshairQueryDistance(g_runtime->config, sneakVal);
-        liveCrosshair            = Engine::EnemySensor::QueryCrosshairTarget(
-          player, queryMaxDist, g_runtime->config.shadowBlinkAllowPartialCover);
-      }
     } else {
       g_runtime->scratchSamples.clear();
+      worldDetection = g_runtime->sensor.SampleWorldDetection(
+        player, dt, g_runtime->config.scanRadius, g_runtime->controller.GetRenderFrame().darkMistClouds);
+    }
+
+    const bool allowBlinkQuery =
+      g_runtime->controller.IsActive() || g_runtime->config.shadowBlinkAllowOutOfShroud;
+    const bool canQueryFocus =
+      !g_runtime->config.enableAutoFocus || g_runtime->controller.CanAffordShadowBlink();
+    if (allowBlinkQuery && hasValidAmbushWeapon && canQueryFocus && g_runtime->config.enableShadowDash &&
+        (g_runtime->config.enableAmbushMark || g_runtime->config.enableAutoFocus || g_runtime->config.shadowDashOnHoldHotkey)) {
+      const float queryMaxDist = Domain::ComputeMaxCrosshairQueryDistance(g_runtime->config, sneakVal);
+      liveCrosshair            = Engine::EnemySensor::QueryCrosshairTarget(
+        player, queryMaxDist, g_runtime->config.shadowBlinkAllowPartialCover);
     }
 
     Domain::FrameInput input{};
@@ -428,7 +441,7 @@ namespace
     input.isPlayerSprinting    = sprinting;
     input.isPlayerInCombat     = player->IsInCombat();
     input.isHotkeyHeldForDash  = Engine::GameEvents::IsHotkeyHeldForDash();
-    input.hasValidAmbushWeapon = g_runtime->config.requireDagger ? Engine::GameEvents::HasValidDaggerLoadout(player) : true;
+    input.hasValidAmbushWeapon = hasValidAmbushWeapon;
     if (g_runtime->controller.IsReflexActive()) {
       auto* spotter = RE::TESForm::LookupByID<RE::Actor>(g_runtime->controller.GetReflexSpotterFormId());
       input.isReflexSpotterAlive     = (spotter != nullptr && !spotter->IsDead());
@@ -441,6 +454,7 @@ namespace
     }
     input.hasCrosshairTarget   = liveCrosshair.isValidTarget;
     input.crosshairTarget      = liveCrosshair;
+    input.worldDetection       = worldDetection;
     input.enemies              = g_runtime->scratchSamples;
 
     g_runtime->scratchCommands.clear();
@@ -452,13 +466,14 @@ namespace
       SyncSneakEmulation(player);
     }
 
-    // One-shot soft ready click when passive Auto-Focus hits 100%.
-    if (g_runtime->controller.IsActive() && g_runtime->controller.GetRenderFrame().ambushMarker.focusJustReady) {
+    // One-shot soft ready click when passive Auto-Focus hits 100% (works both in and outside Shroud).
+    if (g_runtime->controller.GetRenderFrame().ambushMarker.focusJustReady) {
       g_runtime->audio.PlayFocusReadySound(g_runtime->config);
     }
 
     // Draw dagger smoothly while holding X in legacy mode (Auto-Focus draws only on X trigger inside ShadowDash::Start).
-    if (!g_runtime->config.enableAutoFocus && g_runtime->controller.IsActive() &&
+    if (!g_runtime->config.enableAutoFocus &&
+        (g_runtime->controller.IsActive() || g_runtime->config.shadowBlinkAllowOutOfShroud) &&
         g_runtime->controller.GetRenderFrame().ambushMarker.chargeProgress > 0.01f) {
       if (state && !state->IsWeaponDrawn()) {
         player->DrawWeaponMagicHands(true);
@@ -512,10 +527,11 @@ namespace
         if (!player || player->IsDead()) return;
 
         Domain::StartRequest req{};
-        req.useDefaultDuration = opts.useDefaultDuration;
-        req.durationSeconds    = opts.durationSeconds;
-        req.ignoreCooldown     = opts.ignoreCooldown;
-        req.isInCombat         = player->IsInCombat();
+        req.useDefaultDuration   = opts.useDefaultDuration;
+        req.durationSeconds      = opts.durationSeconds;
+        req.ignoreCooldown       = opts.ignoreCooldown;
+        req.isInCombat           = player->IsInCombat();
+        req.ignoreDetectionCheck = true;
 
         std::vector<Domain::Command> cmds;
         const auto                   res = g_runtime->controller.TryStart(req, cmds);
@@ -876,6 +892,7 @@ namespace
               .reflexCooldown    = g_runtime->reflexCooldown.load(std::memory_order_acquire),
               .activeMistCount   = g_runtime->activeMistCount.load(std::memory_order_acquire),
               .trackedEnemyCount = g_runtime->trackedEnemyCount.load(std::memory_order_acquire),
+              .detectionEyeState = g_runtime->detectionEyeState.load(std::memory_order_acquire),
             };
           });
 
@@ -968,8 +985,10 @@ SKSEPluginLoad(const SKSE::LoadInterface* skse)
         auto* player = RE::PlayerCharacter::GetSingleton();
         if (!player || player->IsDead()) return;
 
+        const bool outOfShroudBlinkPossible =
+          g_runtime->config.shadowBlinkAllowOutOfShroud && g_runtime->controller.IsFocusReady();
         if (!g_runtime->controller.IsActive() && g_runtime->config.requireDaggerToEnter &&
-            !Engine::GameEvents::HasValidDaggerLoadout(player)) {
+            !outOfShroudBlinkPossible && !Engine::GameEvents::HasValidDaggerLoadout(player)) {
           RE::SendHUDMessage::ShowHUDMessage("Shroud of Shadow requires a dagger");
           logger::debug("Shroud of Shadow entry rejected: non-dagger or no dagger equipped (RequireDaggerToEnter=1)");
           return;
@@ -979,6 +998,9 @@ SKSEPluginLoad(const SKSE::LoadInterface* skse)
         ctx.isInCombat           = player->IsInCombat();
         ctx.hasValidAmbushWeapon = g_runtime->config.requireDagger ? Engine::GameEvents::HasValidDaggerLoadout(player) : true;
         ctx.cameraYawRad         = ComputeLiveCameraYaw(player);
+        if (const auto* av = player->AsActorValueOwner()) {
+          ctx.currentStamina = av->GetActorValue(RE::ActorValue::kStamina);
+        }
         if (const auto* controls = RE::PlayerControls::GetSingleton()) {
           ctx.moveRight   = controls->data.moveInputVec.x;
           ctx.moveForward = controls->data.moveInputVec.y;
@@ -990,6 +1012,13 @@ SKSEPluginLoad(const SKSE::LoadInterface* skse)
           ExecuteCommands(cmds, player);
         } else if (res == Domain::StartResult::OnCooldown) {
           logger::debug("Shroud of Shadow / Shadow Dash on cooldown ({:.2f}s remaining)", g_runtime->controller.GetRemainingCooldown());
+        } else if (res == Domain::StartResult::DetectedByEnemy) {
+          SyncMirrors();
+          RE::SendHUDMessage::ShowHUDMessage("Enemies can see you");
+          logger::debug("Shroud of Shadow entry rejected: player is currently detected by an enemy");
+        } else if (res == Domain::StartResult::InsufficientStamina) {
+          RE::FlashHUDMeter(RE::ActorValue::kStamina);
+          logger::debug("Directional Shadow Dash rejected: insufficient Stamina");
         } else if (res == Domain::StartResult::InsufficientShadowPoints) {
           SyncMirrors();
           RE::SendHUDMessage::ShowHUDMessage("Not enough Shadow Points");

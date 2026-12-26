@@ -111,6 +111,7 @@ namespace SITD::Domain
     config.speedBonus          = ClampFinite(config.speedBonus, 0.0f, 200.0f, 25.0f);
     config.playerStealthAlpha  = ClampFinite(config.playerStealthAlpha, 0.05f, 1.0f, 0.55f);
     config.shroudAmbientVolume = ClampFinite(config.shroudAmbientVolume, 0.0f, 1.0f, 1.0f);
+    config.lostSightDelaySec   = ClampFinite(config.lostSightDelaySec, 0.0f, 5.0f, 0.75f);
 
     config.entryPhantomDuration = ClampFinite(config.entryPhantomDuration, 0.1f, 5.0f, 0.5f);
     for (auto& c : config.phantomColorRGBA) c = ClampFinite(c, 0.0f, 1.0f, 0.0f);
@@ -191,7 +192,8 @@ namespace SITD::Domain
     config.dashInputMode          = std::clamp(config.dashInputMode, 0u, 1u);
     config.dashDoubleTapWindowSec = ClampFinite(config.dashDoubleTapWindowSec, 0.10f, 0.60f, 0.25f);
     config.dashBufferWindowSec    = ClampFinite(config.dashBufferWindowSec, 0.05f, 0.35f, 0.17f);
-    config.dashPointCost          = ClampFinite(config.dashPointCost, 0.0f, 100.0f, 20.0f);
+    config.dashStaminaCost        = ClampFinite(config.dashStaminaCost, 0.0f, 500.0f, 20.0f);
+    config.dashPointCost          = ClampFinite(config.dashPointCost, 0.0f, 100.0f, 0.0f);
     config.dashDistance           = ClampFinite(config.dashDistance, 100.0f, 900.0f, 350.0f);
     config.dashDurationSec        = ClampFinite(config.dashDurationSec, 0.08f, 0.60f, 0.22f);
     config.dashCooldownSec        = ClampFinite(config.dashCooldownSec, 0.0f, 10.0f, 1.40f);
@@ -222,7 +224,7 @@ namespace SITD::Domain
     config.shadowMaxShards             = std::clamp(config.shadowMaxShards, config.shadowBaseShards, 12u);
     config.shadowSneakPerShard         = ClampFinite(config.shadowSneakPerShard, 5.0f, 100.0f, 20.0f);
     config.shadowRegenOutOfCombat      = ClampFinite(config.shadowRegenOutOfCombat, 0.0f, 100.0f, 2.0f);
-    config.shadowRegenInCombat         = ClampFinite(config.shadowRegenInCombat, 0.0f, 100.0f, 0.0f);
+    config.shadowRegenInCombat         = ClampFinite(config.shadowRegenInCombat, 0.0f, 100.0f, 3.0f);
     config.shroudEnterCostInCombat     = ClampFinite(config.shroudEnterCostInCombat, 0.0f, 100.0f, 20.0f);
     config.shroudMinPointsInCombat     = ClampFinite(config.shroudMinPointsInCombat, 0.0f, 100.0f, 20.0f);
     config.shroudDrainPerSecInCombat   = ClampFinite(config.shroudDrainPerSecInCombat, 0.0f, 50.0f, 0.0f);
@@ -256,6 +258,9 @@ namespace SITD::Domain
     config.circleLightIntensity    = ClampFinite(config.circleLightIntensity, 0.0f, 1.5f, 0.72f);
     config.neutralNpcConeAlpha     = ClampFinite(config.neutralNpcConeAlpha, 0.0f, 1.0f, 0.22f);
     config.vignetteStrength        = ClampFinite(config.vignetteStrength, 0.0f, 1.0f, 0.85f);
+    config.detectionEyePosX        = ClampFinite(config.detectionEyePosX, 0.05f, 0.95f, 0.50f);
+    config.detectionEyePosY        = ClampFinite(config.detectionEyePosY, 0.05f, 0.95f, 0.555f);
+    config.detectionEyeScale       = ClampFinite(config.detectionEyeScale, 0.5f, 2.0f, 1.0f);
     config.shadowWidgetPosX        = ClampFinite(config.shadowWidgetPosX, 0.05f, 0.95f, 0.50f);
     config.shadowWidgetPosY        = ClampFinite(config.shadowWidgetPosY, 0.05f, 0.95f, 0.885f);
     config.shadowWidgetScale       = ClampFinite(config.shadowWidgetScale, 0.5f, 2.0f, 1.0f);
@@ -321,6 +326,8 @@ namespace SITD::Domain
         else if (key == "shroudentersound") cfg.shroudEnterSound = ParseBool(val, cfg.shroudEnterSound);
         else if (key == "shroudambientvolume") cfg.shroudAmbientVolume = ParseFloat(val, cfg.shroudAmbientVolume);
         else if (key == "countassneaking") cfg.countAsSneaking = ParseBool(val, cfg.countAsSneaking);
+        else if (key == "requirelostsighttoenter") cfg.requireLostSightToEnter = ParseBool(val, cfg.requireLostSightToEnter);
+        else if (key == "lostsightdelaysec") cfg.lostSightDelaySec = ParseFloat(val, cfg.lostSightDelaySec);
         else if (key == "requiredaggertoenter") cfg.requireDaggerToEnter = ParseBool(val, cfg.requireDaggerToEnter);
         else if (key == "breakonequipnondagger") cfg.breakOnEquipNonDagger = ParseBool(val, cfg.breakOnEquipNonDagger);
         else if (key == "breakonsprint") cfg.breakOnSprint = ParseBool(val, cfg.breakOnSprint);
@@ -385,6 +392,7 @@ namespace SITD::Domain
         if (key == "applysneakattack") cfg.applySneakAttack = ParseBool(val, cfg.applySneakAttack);
         else if (key == "requiredagger") cfg.requireDagger = ParseBool(val, cfg.requireDagger);
         else if (key == "enableshadowdash") cfg.enableShadowDash = ParseBool(val, cfg.enableShadowDash);
+        else if (key == "shadowblinkallowoutofshroud") cfg.shadowBlinkAllowOutOfShroud = ParseBool(val, cfg.shadowBlinkAllowOutOfShroud);
         else if (key == "enableautofocus") cfg.enableAutoFocus = ParseBool(val, cfg.enableAutoFocus);
         else if (key == "autofocusduration") cfg.autoFocusDuration = ParseFloat(val, cfg.autoFocusDuration);
         else if (key == "autofocushysteresissec") cfg.autoFocusHysteresisSec = ParseFloat(val, cfg.autoFocusHysteresisSec);
@@ -433,6 +441,7 @@ namespace SITD::Domain
         else if (key == "dashinputmode") cfg.dashInputMode = ParseUInt(val, cfg.dashInputMode);
         else if (key == "dashdoubletapwindowsec") cfg.dashDoubleTapWindowSec = ParseFloat(val, cfg.dashDoubleTapWindowSec);
         else if (key == "dashbufferwindowsec") cfg.dashBufferWindowSec = ParseFloat(val, cfg.dashBufferWindowSec);
+        else if (key == "dashstaminacost") cfg.dashStaminaCost = ParseFloat(val, cfg.dashStaminaCost);
         else if (key == "dashpointcost") cfg.dashPointCost = ParseFloat(val, cfg.dashPointCost);
         else if (key == "dashdistance") cfg.dashDistance = ParseFloat(val, cfg.dashDistance);
         else if (key == "dashdurationsec") cfg.dashDurationSec = ParseFloat(val, cfg.dashDurationSec);
@@ -513,6 +522,11 @@ namespace SITD::Domain
         else if (key == "enableambushmark") cfg.enableAmbushMark = ParseBool(val, cfg.enableAmbushMark);
         else if (key == "enableoffscreenindicators") cfg.enableOffscreenIndicators = ParseBool(val, cfg.enableOffscreenIndicators);
         else if (key == "enablehudtimer") cfg.enableHudTimer = ParseBool(val, cfg.enableHudTimer);
+        else if (key == "enabledetectioneyewidget") cfg.enableDetectionEyeWidget = ParseBool(val, cfg.enableDetectionEyeWidget);
+        else if (key == "detectioneyeautohide") cfg.detectionEyeAutoHide = ParseBool(val, cfg.detectionEyeAutoHide);
+        else if (key == "detectioneyeposx") cfg.detectionEyePosX = ParseFloat(val, cfg.detectionEyePosX);
+        else if (key == "detectioneyeposy") cfg.detectionEyePosY = ParseFloat(val, cfg.detectionEyePosY);
+        else if (key == "detectioneyescale") cfg.detectionEyeScale = ParseFloat(val, cfg.detectionEyeScale);
         else if (key == "enableshadowpointswidget") cfg.enableShadowPointsWidget = ParseBool(val, cfg.enableShadowPointsWidget);
         else if (key == "shadowwidgetautohide") cfg.shadowWidgetAutoHide = ParseBool(val, cfg.shadowWidgetAutoHide);
         else if (key == "shadowwidgetposx") cfg.shadowWidgetPosX = ParseFloat(val, cfg.shadowWidgetPosX);

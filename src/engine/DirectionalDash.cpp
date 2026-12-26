@@ -118,6 +118,12 @@ namespace SITD::Engine
       SetCollisions(player, true);
     }
 
+    if (cmd.directionalDashStaminaCost > 0.0f) {
+      if (auto* av = player->AsActorValueOwner()) {
+        av->DamageActorValue(RE::ActorValue::kStamina, cmd.directionalDashStaminaCost);
+      }
+    }
+
     auto& visuals = GetPlayerVisualController();
     if (visuals.IsActive()) {
       savedAlpha_ = visuals.TargetAlpha();

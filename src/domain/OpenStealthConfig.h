@@ -28,6 +28,8 @@ namespace SITD::Domain
     bool  shroudEnterSound{true};
     float shroudAmbientVolume{1.0f};
     bool  countAsSneaking{true};
+    bool  requireLostSightToEnter{true};
+    float lostSightDelaySec{0.75f};
     bool  requireDaggerToEnter{true};
     bool  breakOnEquipNonDagger{true};
     bool  breakOnSprint{false};
@@ -97,6 +99,7 @@ namespace SITD::Domain
     bool        applySneakAttack{true};
     bool        requireDagger{true};
     bool        enableShadowDash{true};
+    bool        shadowBlinkAllowOutOfShroud{true};
     bool        enableAutoFocus{true};
     float       autoFocusDuration{0.50f};
     float       autoFocusHysteresisSec{0.18f};
@@ -146,7 +149,8 @@ namespace SITD::Domain
     std::uint32_t dashInputMode{0u};
     float         dashDoubleTapWindowSec{0.25f};
     float         dashBufferWindowSec{0.17f};
-    float         dashPointCost{20.0f};
+    float         dashStaminaCost{20.0f};
+    float         dashPointCost{0.0f};
     float         dashDistance{350.0f};
     float         dashDurationSec{0.22f};
     float         dashCooldownSec{1.40f};
@@ -190,7 +194,7 @@ namespace SITD::Domain
     std::uint32_t shadowMaxShards{8u};
     float         shadowSneakPerShard{20.0f};
     float         shadowRegenOutOfCombat{2.0f};
-    float         shadowRegenInCombat{0.0f};
+    float         shadowRegenInCombat{3.0f};
     float         shroudEnterCostInCombat{20.0f};
     float         shroudMinPointsInCombat{20.0f};
     float         shroudDrainPerSecInCombat{0.0f};
@@ -232,6 +236,11 @@ namespace SITD::Domain
     bool                 enableAmbushMark{true};
     bool                 enableOffscreenIndicators{true};
     bool                 enableHudTimer{true};
+    bool                 enableDetectionEyeWidget{true};
+    bool                 detectionEyeAutoHide{false};
+    float                detectionEyePosX{0.50f};
+    float                detectionEyePosY{0.555f};
+    float                detectionEyeScale{1.0f};
     bool                 enableShadowPointsWidget{true};
     bool                 shadowWidgetAutoHide{true};
     float                shadowWidgetPosX{0.50f};
