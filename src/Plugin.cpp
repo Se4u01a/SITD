@@ -10,6 +10,7 @@
 #include "engine/DebugMenu.h"
 #include "engine/DetectionOverrides.h"
 #include "engine/DetectionReveal.h"
+#include "engine/DirectionalDash.h"
 #include "engine/EnemySensor.h"
 #include "engine/FrameHook.h"
 #include "engine/GameEvents.h"
@@ -22,6 +23,7 @@
 #include "engine/StealthAudio.h"
 #include "engine/StealthForms.h"
 
+#include <chrono>
 #include <spdlog/sinks/basic_file_sink.h>
 
 namespace
@@ -53,6 +55,9 @@ namespace
     Engine::StealthAudio                          audio{};
     Engine::BackstabDebuffController              debuffs{};
     Engine::ShadowDash                            dash{};
+    Engine::DirectionalDash                       directionalDash{};
+    std::chrono::steady_clock::time_point         lastRealTick_{};
+    bool                                          hasLastRealTick_{false};
     std::unique_ptr<Engine::IOpenStealthRenderer> renderer{};
     std::vector<Domain::EnemySample>              scratchSamples{};
     std::vector<Domain::Command>                  scratchCommands{};
@@ -111,6 +116,19 @@ namespace
       case Domain::BreakReason::OutOfShadowPoints: return "OutOfShadowPoints";
     }
     return "Unknown";
+  }
+
+  float ComputeLiveCameraYaw(const RE::PlayerCharacter* player) noexcept
+  {
+    if (auto* cam = RE::Main::WorldRootCamera()) {
+      const auto& m    = cam->GetRuntimeData().worldToCam;
+      const float fwdX = m[3][0];
+      const float fwdY = m[3][1];
+      if (std::isfinite(fwdX) && std::isfinite(fwdY) && (fwdX * fwdX + fwdY * fwdY) > 1e-6f) {
+        return std::atan2(fwdX, fwdY);
+      }
+    }
+    return player ? player->GetAngleZ() : 0.0f;
   }
 
   bool SetupLog()
@@ -229,6 +247,10 @@ namespace
             player, cmd, g_runtime->config, &g_runtime->phantom, &g_runtime->audio, &g_runtime->debuffs);
           break;
         }
+        case Domain::CommandType::ExecuteDirectionalDash: {
+          (void)g_runtime->directionalDash.Start(player, cmd, g_runtime->config, &g_runtime->audio);
+          break;
+        }
       }
     }
 
@@ -249,6 +271,9 @@ namespace
     g_runtime->phantom.Reset();
     g_runtime->debuffs.Reset();
     g_runtime->dash.Reset(player, &g_runtime->audio);
+    g_runtime->directionalDash.Reset(player);
+    g_runtime->hasLastRealTick_ = false;
+    g_runtime->lastRealTick_    = {};
     if (g_runtime->renderer) {
       g_runtime->renderer->Reset();
     }
@@ -266,8 +291,17 @@ namespace
     Engine::GameEvents::EnsurePlayerAnimSinkAttached(player);
 
     if (dt <= 0.0f) {
+      g_runtime->hasLastRealTick_ = false;
       return;
     }
+
+    const auto nowReal = std::chrono::steady_clock::now();
+    float      realDt  = dt;
+    if (g_runtime->hasLastRealTick_) {
+      realDt = std::clamp(std::chrono::duration<float>(nowReal - g_runtime->lastRealTick_).count(), 0.0f, 0.25f);
+    }
+    g_runtime->lastRealTick_    = nowReal;
+    g_runtime->hasLastRealTick_ = true;
 
     const bool allowGhostWarmup = g_runtime->config.enableEntryPhantom || g_runtime->config.enableDashGhosts;
     g_runtime->phantom.Tick(dt, player, allowGhostWarmup);
@@ -279,6 +313,7 @@ namespace
       &g_runtime->audio,
       &g_runtime->debuffs,
       g_runtime->controller.IsAmbushWindowOpen());
+    g_runtime->directionalDash.Tick(player, dt, g_runtime->config, g_runtime->controller.IsActive());
     g_runtime->debuffs.Tick(player, dt, g_runtime->dash.IsHitstopActive(), g_runtime->config);
     if (g_runtime->pendingSnapshotClear && !g_runtime->dash.IsInPreStrikeTransit()) {
       g_runtime->pendingSnapshotClear = false;
@@ -309,7 +344,7 @@ namespace
         player, g_runtime->activeAnchor, g_runtime->config.scanRadius);
       g_runtime->sensor.Scan(player, dt, g_runtime->config.scanRadius, g_runtime->scratchSamples);
       if (g_runtime->config.enableShadowDash &&
-          (g_runtime->config.enableAmbushMark || g_runtime->config.shadowDashOnHoldHotkey)) {
+          (g_runtime->config.enableAmbushMark || g_runtime->config.enableAutoFocus || g_runtime->config.shadowDashOnHoldHotkey)) {
         const float queryMaxDist = Domain::ComputeMaxCrosshairQueryDistance(g_runtime->config, sneakVal);
         liveCrosshair            = Engine::EnemySensor::QueryCrosshairTarget(
           player, queryMaxDist, g_runtime->config.shadowBlinkAllowPartialCover);
@@ -320,6 +355,7 @@ namespace
 
     Domain::FrameInput input{};
     input.deltaSeconds         = dt;
+    input.realDeltaSeconds     = realDt;
     input.playerPosition       = Domain::Vec3{pos.x, pos.y, pos.z};
     input.playerYawRad         = player->GetAngleZ();
     input.playerSneak          = sneakVal;
@@ -341,8 +377,14 @@ namespace
       SyncSneakEmulation(player);
     }
 
-    // Draw dagger smoothly while holding X to charge Shadow Blink so TryStartPairedBackstab sees IsWeaponDrawn().
-    if (g_runtime->controller.IsActive() && g_runtime->controller.GetRenderFrame().ambushMarker.chargeProgress > 0.01f) {
+    // One-shot soft ready click when passive Auto-Focus hits 100%.
+    if (g_runtime->controller.IsActive() && g_runtime->controller.GetRenderFrame().ambushMarker.focusJustReady) {
+      g_runtime->audio.PlayFocusReadySound(g_runtime->config);
+    }
+
+    // Draw dagger smoothly while holding X in legacy mode (Auto-Focus draws only on X trigger inside ShadowDash::Start).
+    if (!g_runtime->config.enableAutoFocus && g_runtime->controller.IsActive() &&
+        g_runtime->controller.GetRenderFrame().ambushMarker.chargeProgress > 0.01f) {
       if (state && !state->IsWeaponDrawn()) {
         player->DrawWeaponMagicHands(true);
       }
@@ -553,7 +595,7 @@ namespace
       if (std::fabs(weapSpdDelta) > 1e-4f && a_intfc->OpenRecord(kSerWeaponSpdRec, kSerRecordVersion)) {
         a_intfc->WriteRecordData(weapSpdDelta);
       }
-      const float fovDelta = g_runtime->dash.AppliedFovOffset();
+      const float fovDelta = g_runtime->dash.AppliedFovOffset() + g_runtime->directionalDash.AppliedFovOffset();
       if (std::fabs(fovDelta) > 1e-4f && a_intfc->OpenRecord(kSerFovDeltaRecord, kSerRecordVersion)) {
         a_intfc->WriteRecordData(fovDelta);
       }
@@ -855,17 +897,26 @@ SKSEPluginLoad(const SKSE::LoadInterface* skse)
           return;
         }
 
+        Domain::HotkeyPressContext ctx{};
+        ctx.isInCombat           = player->IsInCombat();
+        ctx.hasValidAmbushWeapon = g_runtime->config.requireDagger ? Engine::GameEvents::HasValidDaggerLoadout(player) : true;
+        ctx.cameraYawRad         = ComputeLiveCameraYaw(player);
+        if (const auto* controls = RE::PlayerControls::GetSingleton()) {
+          ctx.moveRight   = controls->data.moveInputVec.x;
+          ctx.moveForward = controls->data.moveInputVec.y;
+        }
+
         std::vector<Domain::Command> cmds;
-        const auto                   res = g_runtime->controller.ToggleHotkey(cmds, player->IsInCombat());
+        const auto                   res = g_runtime->controller.OnHotkeyPress(ctx, cmds);
         if (res == Domain::StartResult::Accepted && !cmds.empty()) {
           ExecuteCommands(cmds, player);
         } else if (res == Domain::StartResult::OnCooldown) {
-          logger::debug("Shroud of Shadow on cooldown ({:.2f}s remaining)", g_runtime->controller.GetRemainingCooldown());
+          logger::debug("Shroud of Shadow / Shadow Dash on cooldown ({:.2f}s remaining)", g_runtime->controller.GetRemainingCooldown());
         } else if (res == Domain::StartResult::InsufficientShadowPoints) {
           SyncMirrors();
           RE::SendHUDMessage::ShowHUDMessage("Not enough Shadow Points");
           logger::debug(
-            "Shroud of Shadow rejected: insufficient Shadow Points ({:.1f}/{:.1f})",
+            "Shroud/Blink/Dash rejected: insufficient Shadow Points ({:.1f}/{:.1f})",
             g_runtime->controller.GetShadowPoints(),
             g_runtime->controller.GetMaxShadowPoints());
         }

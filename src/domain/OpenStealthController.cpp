@@ -28,6 +28,30 @@ namespace SITD::Domain
     }
   }  // namespace
 
+  Vec3 ComputeDirectionalDashVector(float moveRight, float moveForward, float yawRad) noexcept
+  {
+    const float safeYaw = std::isfinite(yawRad) ? yawRad : 0.0f;
+    const float fwdX    = std::sin(safeYaw);
+    const float fwdY    = std::cos(safeYaw);
+    const float rightX  = std::cos(safeYaw);
+    const float rightY  = -std::sin(safeYaw);
+
+    const float safeR = std::isfinite(moveRight) ? moveRight : 0.0f;
+    const float safeF = std::isfinite(moveForward) ? moveForward : 0.0f;
+    const float lenSq = safeR * safeR + safeF * safeF;
+    if (lenSq < 0.01f) {
+      return Vec3{fwdX, fwdY, 0.0f};
+    }
+
+    const float dx   = fwdX * safeF + rightX * safeR;
+    const float dy   = fwdY * safeF + rightY * safeR;
+    const float dLen = std::hypot(dx, dy);
+    if (!std::isfinite(dLen) || dLen < 1e-4f) {
+      return Vec3{fwdX, fwdY, 0.0f};
+    }
+    return Vec3{dx / dLen, dy / dLen, 0.0f};
+  }
+
   OpenStealthController::OpenStealthController(OpenStealthConfig config) : config_(std::move(config))
   {
     SanitizeConfig(config_);
@@ -88,6 +112,10 @@ namespace SITD::Domain
     maxThreatProgress_             = 0.0f;
     dashHoldElapsed_               = 0.0f;
     dashHoldTargetId_              = 0u;
+    ClearAutoFocusState();
+    pendingFocusTriggerRemaining_  = 0.0f;
+    pendingFocusHasValidWeapon_    = false;
+    directionalDashPauseRemaining_ = 0.0f;
     lastBreakReason_               = BreakReason::None;
     shadowPoints_.OnEnterShroud(request.isInCombat, config_);
 
@@ -156,6 +184,119 @@ namespace SITD::Domain
     return TryStart(req, outCommands);
   }
 
+  StartResult OpenStealthController::OnHotkeyPress(const HotkeyPressContext& ctx, std::vector<Command>& outCommands)
+  {
+    if (!active_) {
+      StartRequest req{};
+      req.useDefaultDuration = true;
+      req.ignoreCooldown     = false;
+      req.isInCombat         = ctx.isInCombat;
+      const auto res         = TryStart(req, outCommands);
+      if (res == StartResult::Accepted && config_.enableDirectionalDash) {
+        dashDoubleTapRemaining_ = config_.dashDoubleTapWindowSec;
+      }
+      return res;
+    }
+
+    if (pendingFocusTriggerRemaining_ > 0.0f) {
+      pendingFocusTriggerRemaining_ = 0.0f;
+      pendingFocusHasValidWeapon_   = false;
+      dashDoubleTapRemaining_       = 0.0f;
+      return TryEmitDirectionalDash(ctx, outCommands);
+    }
+
+    const bool focusTriggerReady =
+      config_.enableAutoFocus && config_.enableShadowDash && ctx.hasValidAmbushWeapon && focusReady_ &&
+      focusedTargetId_ != 0u && focusedDashPlan_.shouldDash;
+
+    if (focusTriggerReady) {
+      if (shadowPoints_.CanAfford(config_.shadowBlinkCost, config_)) {
+        if (config_.dashInputMode == 0u) {
+          dashDoubleTapRemaining_ = 0.0f;
+          (void)shadowPoints_.TrySpend(config_.shadowBlinkCost, config_);
+          const float extraDashWindow = EmitShadowDashCommand(
+            focusedTargetId_, focusedPlayerPos_, focusedTargetPos_, focusedDashPlan_, outCommands);
+          ambushWindowRemaining_ = config_.ambushWindow + extraDashWindow;
+          StopInternal(BreakReason::DaggerAttack, /*clearAmbush=*/false, /*triggerCooldown=*/true, outCommands, lastKnownInCombat_);
+          return StartResult::Accepted;
+        }
+        pendingFocusTriggerRemaining_ = config_.dashBufferWindowSec;
+        pendingFocusHasValidWeapon_   = ctx.hasValidAmbushWeapon;
+        dashDoubleTapRemaining_       = config_.dashDoubleTapWindowSec;
+        return StartResult::Accepted;
+      }
+
+      if (config_.enableDirectionalDash && dashDoubleTapRemaining_ > 0.0f) {
+        dashDoubleTapRemaining_ = 0.0f;
+        return TryEmitDirectionalDash(ctx, outCommands);
+      }
+
+      shadowPoints_.TriggerInsufficientFlash();
+      if (config_.enableDirectionalDash) {
+        dashDoubleTapRemaining_ = config_.dashDoubleTapWindowSec;
+      }
+      SyncRenderFrameMetadata(renderFrame_.playerPosition, renderFrame_.playerYawRad);
+      return StartResult::InsufficientShadowPoints;
+    }
+
+    if (config_.enableDirectionalDash && dashDoubleTapRemaining_ > 0.0f) {
+      dashDoubleTapRemaining_ = 0.0f;
+      return TryEmitDirectionalDash(ctx, outCommands);
+    }
+
+    if (config_.hotkeyCanCancelShroud) {
+      Stop(BreakReason::ManualToggle, outCommands);
+      return StartResult::Accepted;
+    }
+
+    if (config_.enableDirectionalDash) {
+      dashDoubleTapRemaining_ = config_.dashDoubleTapWindowSec;
+    }
+    return StartResult::AlreadyActive;
+  }
+
+  StartResult OpenStealthController::TryEmitDirectionalDash(const HotkeyPressContext& ctx, std::vector<Command>& outCommands)
+  {
+    if (!config_.enableDirectionalDash) {
+      return StartResult::AlreadyActive;
+    }
+    if (directionalDashCooldownRemaining_ > 0.0f) {
+      return StartResult::OnCooldown;
+    }
+    if (!shadowPoints_.TrySpend(config_.dashPointCost, config_)) {
+      SyncRenderFrameMetadata(renderFrame_.playerPosition, renderFrame_.playerYawRad);
+      return StartResult::InsufficientShadowPoints;
+    }
+
+    directionalDashCooldownRemaining_ = config_.dashCooldownSec;
+    directionalDashPauseRemaining_    = config_.dashDurationSec;
+
+    Command cmd{};
+    cmd.type                           = CommandType::ExecuteDirectionalDash;
+    cmd.directionalDashDir             = ComputeDirectionalDashVector(ctx.moveRight, ctx.moveForward, ctx.cameraYawRad);
+    cmd.directionalDashDistance        = config_.dashDistance;
+    cmd.directionalDashDuration        = config_.dashDurationSec;
+    cmd.directionalDashPassThroughActors = config_.dashPassThroughActors;
+    cmd.directionalDashDissolveAlpha   = config_.dashDissolveAlpha;
+    outCommands.push_back(cmd);
+
+    SyncRenderFrameMetadata(renderFrame_.playerPosition, renderFrame_.playerYawRad);
+    return StartResult::Accepted;
+  }
+
+  void OpenStealthController::ClearAutoFocusState() noexcept
+  {
+    focusedTargetId_          = 0u;
+    focusElapsed_             = 0.0f;
+    focusHysteresisRemaining_ = 0.0f;
+    focusReady_               = false;
+    focusReadySoundPlayed_    = false;
+    focusedPlayerPos_         = {};
+    focusedTargetPos_         = {};
+    focusedTargetTorso_       = {};
+    focusedDashPlan_          = {};
+  }
+
   void OpenStealthController::Stop(BreakReason reason, std::vector<Command>& outCommands)
   {
     if (!active_) {
@@ -181,9 +322,15 @@ namespace SITD::Domain
     remainingCooldown_             = 0.0f;
     maxCooldown_                   = 0.0f;
     maxThreatProgress_             = 0.0f;
-    dashHoldElapsed_               = 0.0f;
-    dashHoldTargetId_              = 0u;
-    ambushAvailable_               = false;
+    dashHoldElapsed_                  = 0.0f;
+    dashHoldTargetId_                 = 0u;
+    ClearAutoFocusState();
+    dashDoubleTapRemaining_           = 0.0f;
+    pendingFocusTriggerRemaining_     = 0.0f;
+    pendingFocusHasValidWeapon_       = false;
+    directionalDashCooldownRemaining_ = 0.0f;
+    directionalDashPauseRemaining_    = 0.0f;
+    ambushAvailable_                  = false;
     ambushWindowRemaining_         = 0.0f;
     lastAmbushTargetFormId_           = 0u;
     lastAmbushKillWindowRemaining_    = 0.0f;
@@ -209,8 +356,18 @@ namespace SITD::Domain
 
   void OpenStealthController::Tick(const FrameInput& input, std::vector<Command>& outCommands)
   {
-    const float dt = SanitizeDelta(input.deltaSeconds);
+    const float dt     = SanitizeDelta(input.deltaSeconds);
+    const float realDt = (std::isfinite(input.realDeltaSeconds) && input.realDeltaSeconds >= 0.0f)
+                           ? SanitizeDelta(input.realDeltaSeconds)
+                           : dt;
     shadowPoints_.SyncMaxForSneak(input.playerSneak, config_);
+
+    if (directionalDashCooldownRemaining_ > 0.0f) {
+      directionalDashCooldownRemaining_ = std::max(0.0f, directionalDashCooldownRemaining_ - dt);
+    }
+    if (dashDoubleTapRemaining_ > 0.0f) {
+      dashDoubleTapRemaining_ = std::max(0.0f, dashDoubleTapRemaining_ - realDt);
+    }
 
     if (config_.enableDynamicLighting && std::isfinite(input.playerLightLevel) && input.playerLightLevel >= 0.0f) {
       if (!hasSmoothedLight_) {
@@ -319,20 +476,42 @@ namespace SITD::Domain
       return;
     }
 
-    // 5b. Post-auto-Shroud grace windows (pause detection/close-activation while exiting killmove or repositioning).
+    // 5b. Post-auto-Shroud grace windows & directional Shadow Dash AlertCone pause.
     const bool  inAutoShroudGrace = (autoShroudGraceRemaining_ > 0.0f);
-    const float detectDt          = std::max(0.0f, dt - autoShroudGraceRemaining_);
+    const float autoGraceDetectDt = std::max(0.0f, dt - autoShroudGraceRemaining_);
+    const float detectDt          = std::max(0.0f, dt - std::max(autoShroudGraceRemaining_, directionalDashPauseRemaining_));
     if (autoShroudGraceRemaining_ > 0.0f) {
       autoShroudGraceRemaining_ = std::max(0.0f, autoShroudGraceRemaining_ - dt);
+    }
+    if (directionalDashPauseRemaining_ > 0.0f) {
+      directionalDashPauseRemaining_ = std::max(0.0f, directionalDashPauseRemaining_ - dt);
     }
     if (autoShroudAttackGraceRemaining_ > 0.0f) {
       autoShroudAttackGraceRemaining_ = std::max(0.0f, autoShroudAttackGraceRemaining_ - dt);
     }
 
+    // 5c. Variant B micro-buffer: fire deferred Auto-Focus Shadow Blink if no second X arrived in time.
+    if (pendingFocusTriggerRemaining_ > 0.0f) {
+      pendingFocusTriggerRemaining_ = std::max(0.0f, pendingFocusTriggerRemaining_ - realDt);
+      if (pendingFocusTriggerRemaining_ <= 0.0f) {
+        const bool hadWeapon        = pendingFocusHasValidWeapon_;
+        pendingFocusHasValidWeapon_ = false;
+        if (hadWeapon && config_.enableAutoFocus && config_.enableShadowDash && focusedTargetId_ != 0u &&
+            focusedDashPlan_.shouldDash && shadowPoints_.TrySpend(config_.shadowBlinkCost, config_)) {
+          const float extraDashWindow = EmitShadowDashCommand(
+            focusedTargetId_, focusedPlayerPos_, focusedTargetPos_, focusedDashPlan_, outCommands);
+          ambushWindowRemaining_ = config_.ambushWindow + extraDashWindow;
+          StopInternal(BreakReason::DaggerAttack, /*clearAmbush=*/false, /*triggerCooldown=*/true, outCommands, effectiveInCombat);
+          SyncRenderFrameMetadata(input.playerPosition, input.playerYawRad);
+          return;
+        }
+      }
+    }
+
     // 6. Update tracked enemies, alert cones, close-activation HighAlert (after grace buffer), and render frame.
     bool runCloseCheck = false;
-    if (closeActivationCheckArmed_ && (!inAutoShroudGrace || detectDt > 0.0f)) {
-      closeActivationGraceRemaining_ = std::max(0.0f, closeActivationGraceRemaining_ - detectDt);
+    if (closeActivationCheckArmed_ && (!inAutoShroudGrace || autoGraceDetectDt > 0.0f)) {
+      closeActivationGraceRemaining_ = std::max(0.0f, closeActivationGraceRemaining_ - autoGraceDetectDt);
       if (closeActivationGraceRemaining_ <= 0.0f) {
         runCloseCheck              = true;
         closeActivationCheckArmed_ = false;
@@ -514,12 +693,60 @@ namespace SITD::Domain
       StopInternal(BreakReason::DetectedByCone, /*clearAmbush=*/true, /*triggerCooldown=*/true, outCommands, effectiveInCombat);
     }
 
-    // 8. Hold-hotkey (X) Shadow Blink charge ring around the focused assassin diamond.
+    // 8. Auto-Focus passive lock-on (default) or legacy hold-hotkey (X) Shadow Blink charge ring.
     if (!input.isHotkeyHeldForDash) {
       prevHoldRejected_ = false;
     }
-    if (active_ && config_.enableShadowDash && config_.shadowDashOnHoldHotkey && input.isHotkeyHeldForDash &&
-        input.hasValidAmbushWeapon && renderFrame_.ambushMarker.valid && activeDashPlan.shouldDash) {
+    if (active_ && config_.enableShadowDash && config_.enableAutoFocus) {
+      dashHoldElapsed_  = 0.0f;
+      dashHoldTargetId_ = 0u;
+      if (input.hasValidAmbushWeapon && renderFrame_.ambushMarker.valid && activeDashPlan.shouldDash) {
+        focusedPlayerPos_   = input.playerPosition;
+        focusedTargetPos_   = input.crosshairTarget.position;
+        focusedTargetTorso_ = renderFrame_.ambushMarker.worldPos;
+        focusedDashPlan_    = activeDashPlan;
+        if (focusedTargetId_ != renderFrame_.ambushMarker.actorFormId) {
+          focusedTargetId_       = renderFrame_.ambushMarker.actorFormId;
+          focusElapsed_          = 0.0f;
+          focusReady_            = false;
+          focusReadySoundPlayed_ = false;
+        }
+        focusHysteresisRemaining_ = config_.autoFocusHysteresisSec;
+        const float focusDur      = std::max(0.05f, config_.autoFocusDuration);
+        focusElapsed_             = std::min(focusDur, focusElapsed_ + dt);
+        const float prog          = std::clamp(focusElapsed_ / focusDur, 0.0f, 1.0f);
+        renderFrame_.ambushMarker.chargeProgress = prog;
+        if (prog >= 1.0f) {
+          focusReady_                          = true;
+          renderFrame_.ambushMarker.focusReady = true;
+          if (!focusReadySoundPlayed_) {
+            focusReadySoundPlayed_                   = true;
+            renderFrame_.ambushMarker.focusJustReady = true;
+          }
+        }
+      } else if (focusedTargetId_ != 0u && input.hasValidAmbushWeapon && focusHysteresisRemaining_ > 0.0f) {
+        focusHysteresisRemaining_ = std::max(0.0f, focusHysteresisRemaining_ - dt);
+        if (focusHysteresisRemaining_ > 0.0f) {
+          const float focusDur                     = std::max(0.05f, config_.autoFocusDuration);
+          const float prog                         = std::clamp(focusElapsed_ / focusDur, 0.0f, 1.0f);
+          renderFrame_.ambushMarker.valid          = true;
+          renderFrame_.ambushMarker.hasEnoughPoints = shadowPoints_.CanAfford(config_.shadowBlinkCost, config_);
+          renderFrame_.ambushMarker.actorFormId    = focusedTargetId_;
+          renderFrame_.ambushMarker.worldPos       = focusedTargetTorso_;
+          renderFrame_.ambushMarker.distance       = Distance3D(input.playerPosition, focusedTargetPos_);
+          renderFrame_.ambushMarker.chargeProgress = prog;
+          renderFrame_.ambushMarker.focusReady     = focusReady_;
+          renderFrame_.ambushMarker.focusJustReady = false;
+        } else {
+          ClearAutoFocusState();
+        }
+      } else {
+        ClearAutoFocusState();
+      }
+    } else if (
+      active_ && config_.enableShadowDash && config_.shadowDashOnHoldHotkey && input.isHotkeyHeldForDash &&
+      input.hasValidAmbushWeapon && renderFrame_.ambushMarker.valid && activeDashPlan.shouldDash) {
+      ClearAutoFocusState();
       if (!renderFrame_.ambushMarker.hasEnoughPoints) {
         dashHoldElapsed_                         = 0.0f;
         dashHoldTargetId_                        = 0u;
@@ -550,6 +777,7 @@ namespace SITD::Domain
         }
       }
     } else {
+      ClearAutoFocusState();
       dashHoldElapsed_                         = 0.0f;
       dashHoldTargetId_                        = 0u;
       renderFrame_.ambushMarker.chargeProgress = 0.0f;
@@ -844,6 +1072,11 @@ namespace SITD::Domain
     maxThreatProgress_             = 0.0f;
     dashHoldElapsed_               = 0.0f;
     dashHoldTargetId_              = 0u;
+    ClearAutoFocusState();
+    dashDoubleTapRemaining_        = 0.0f;
+    pendingFocusTriggerRemaining_  = 0.0f;
+    pendingFocusHasValidWeapon_    = false;
+    directionalDashPauseRemaining_ = 0.0f;
     lastBreakReason_               = reason;
 
     if (clearAmbush) {
@@ -879,8 +1112,10 @@ namespace SITD::Domain
     renderFrame_.maxDuration       = maxDuration_;
     renderFrame_.remainingCooldown = remainingCooldown_;
     renderFrame_.maxCooldown       = maxCooldown_;
-    renderFrame_.maxThreatProgress = maxThreatProgress_;
-    renderFrame_.playerPosition    = playerPos;
+    renderFrame_.maxThreatProgress                = maxThreatProgress_;
+    renderFrame_.directionalDashCooldownRemaining = directionalDashCooldownRemaining_;
+    renderFrame_.isDirectionalDashing             = (directionalDashPauseRemaining_ > 0.0f);
+    renderFrame_.playerPosition                   = playerPos;
     renderFrame_.playerYawRad      = playerYawRad;
     renderFrame_.shadowPoints      = shadowPoints_.BuildState(lastKnownInCombat_, active_, config_);
   }

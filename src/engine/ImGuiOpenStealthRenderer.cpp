@@ -935,12 +935,13 @@ namespace SITD::Engine
           api.addLine(fg, {pt.x, pt.y - tick}, {pt.x, pt.y - outer - 2.0f}, ringCol, 1.6f);
           api.addLine(fg, {pt.x, pt.y + outer + 2.0f}, {pt.x, pt.y + tick}, ringCol, 1.6f);
 
-          // Hold-X circular charge ring around the diamond (fills clockwise over ShadowDashHoldDuration).
-          if (snap.config.shadowDashOnHoldHotkey) {
+          // Auto-Focus / legacy Hold-X circular ring around the diamond.
+          if (snap.config.enableAutoFocus || snap.config.shadowDashOnHoldHotkey) {
             constexpr int   kRingSegs   = 28;
             constexpr float kRingRadius = 21.0f;
             constexpr float kStartAng   = -std::numbers::pi_v<float> * 0.5f;
             const float     charge      = std::clamp(snap.ambushMarker.chargeProgress, 0.0f, 1.0f);
+            const bool      isReady     = snap.ambushMarker.focusReady;
 
             std::array<SMF::ImVec2, kRingSegs + 1> trackPts{};
             for (int s = 0; s <= kRingSegs; ++s) {
@@ -949,7 +950,17 @@ namespace SITD::Engine
                 SMF::ImVec2{pt.x + std::cos(a) * kRingRadius, pt.y + std::sin(a) * kRingRadius};
             }
 
-            if (charge > 0.005f) {
+            if (isReady) {
+              const float      readyPulse = 0.5f + 0.5f * std::sin(snap.timeSeconds * 11.0f);
+              const SMF::ImU32 glowCol    = canBlink
+                                              ? SMF::PackRGBA(1.00f, 0.80f, 0.24f, 0.40f + 0.26f * readyPulse)
+                                              : SMF::PackRGBA(0.68f, 0.34f, 0.36f, 0.30f + 0.16f * readyPulse);
+              const SMF::ImU32 rimReady   = canBlink
+                                              ? SMF::PackRGBA(1.00f, 0.90f, 0.45f, 0.98f)
+                                              : SMF::PackRGBA(0.76f, 0.46f, 0.46f, 0.82f);
+              api.addPolyline(fg, trackPts.data(), kRingSegs + 1, glowCol, SMF::kDrawFlagsNone, 7.2f + 1.8f * readyPulse);
+              api.addPolyline(fg, trackPts.data(), kRingSegs + 1, rimReady, SMF::kDrawFlagsNone, 3.2f);
+            } else if (charge > 0.005f) {
               api.addPolyline(
                 fg, trackPts.data(), kRingSegs + 1, SMF::PackRGBA(0.02f, 0.02f, 0.03f, 0.68f), SMF::kDrawFlagsNone, 5.2f);
               api.addPolyline(

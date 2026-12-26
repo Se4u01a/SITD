@@ -95,9 +95,16 @@ namespace SITD::Engine
         api.separator();
         changed |= api.checkbox("Enable Shadow Blink / Rush", &g_uiConfig.enableShadowDash);
         if (g_uiConfig.enableShadowDash) {
-          changed |= api.checkbox("Hold Hotkey To Blink (Charge Ring)", &g_uiConfig.shadowDashOnHoldHotkey);
-          if (g_uiConfig.shadowDashOnHoldHotkey) {
-            changed |= api.sliderFloat("Hold Charge Duration (s)", &g_uiConfig.shadowDashHoldDuration, 0.10f, 3.0f, "%.2f", 0);
+          changed |= api.checkbox("Auto-Focus (Passive Ring + Short X)", &g_uiConfig.enableAutoFocus);
+          if (g_uiConfig.enableAutoFocus) {
+            changed |= api.sliderFloat("Auto-Focus Duration (s)", &g_uiConfig.autoFocusDuration, 0.10f, 3.0f, "%.2f", 0);
+            changed |= api.sliderFloat("Auto-Focus Hysteresis (s)", &g_uiConfig.autoFocusHysteresisSec, 0.0f, 0.50f, "%.2f", 0);
+            changed |= api.checkbox("Auto-Focus Ready Sound", &g_uiConfig.autoFocusReadySound);
+          } else {
+            changed |= api.checkbox("Hold Hotkey To Blink (Charge Ring)", &g_uiConfig.shadowDashOnHoldHotkey);
+            if (g_uiConfig.shadowDashOnHoldHotkey) {
+              changed |= api.sliderFloat("Hold Charge Duration (s)", &g_uiConfig.shadowDashHoldDuration, 0.10f, 3.0f, "%.2f", 0);
+            }
           }
           changed |= api.checkbox("Trigger Blink On Normal Attack", &g_uiConfig.shadowDashOnAttack);
           changed |= api.checkbox("Shadow Blink (Teleport)", &g_uiConfig.shadowBlink);
@@ -141,6 +148,27 @@ namespace SITD::Engine
           if (g_uiConfig.ambushBackstabAnim) {
             changed |= api.sliderFloat("Fallback Anim Speed", &g_uiConfig.ambushAnimSpeed, 0.5f, 3.5f, "%.2fx", 0);
           }
+        }
+      }
+
+      if (api.collapsingHeader("Shadow Dash (X + X)", 0)) {
+        changed |= api.checkbox("Enable Directional Shadow Dash", &g_uiConfig.enableDirectionalDash);
+        if (g_uiConfig.enableDirectionalDash) {
+          bool modeB = (g_uiConfig.dashInputMode != 0u);
+          if (api.checkbox("Variant B (Micro-Buffer X+X Override)", &modeB)) {
+            g_uiConfig.dashInputMode = modeB ? 1u : 0u;
+            changed                  = true;
+          }
+          changed |= api.sliderFloat("Double-Tap Window (s)", &g_uiConfig.dashDoubleTapWindowSec, 0.10f, 0.60f, "%.2f", 0);
+          if (modeB) {
+            changed |= api.sliderFloat("Focus Micro-Buffer (s)", &g_uiConfig.dashBufferWindowSec, 0.05f, 0.35f, "%.2f", 0);
+          }
+          changed |= api.sliderFloat("Dash Cost (Shadow Points)", &g_uiConfig.dashPointCost, 0.0f, 100.0f, "%.0f", 0);
+          changed |= api.sliderFloat("Dash Distance (u)", &g_uiConfig.dashDistance, 100.0f, 900.0f, "%.0f", 0);
+          changed |= api.sliderFloat("Dash Duration / Pause (s)", &g_uiConfig.dashDurationSec, 0.08f, 0.60f, "%.2f", 0);
+          changed |= api.sliderFloat("Dash Cooldown (s)", &g_uiConfig.dashCooldownSec, 0.0f, 10.0f, "%.2f", 0);
+          changed |= api.checkbox("Pass Through Actors", &g_uiConfig.dashPassThroughActors);
+          changed |= api.sliderFloat("Dash Dissolve Opacity", &g_uiConfig.dashDissolveAlpha, 0.02f, 1.0f, "%.2f", 0);
         }
       }
 

@@ -1002,7 +1002,8 @@ LogLevel=nonsense
       EXPECT(markCtrl.GetRenderFrame().ambushMarker.valid);
       EXPECT(markCtrl.GetRenderFrame().ambushMarker.actorFormId == 777u);
 
-      // Out of independent ShadowDashMaxDistance (450) -> mark clears.
+      // Out of independent ShadowDashMaxDistance (450) -> mark clears once hysteresis expires.
+      markIn.deltaSeconds             = 0.20f;
       markIn.crosshairTarget.position = {0.0f, 520.0f, 0.0f};
       markCtrl.Tick(markIn, markCmds);
       EXPECT(!markCtrl.GetRenderFrame().ambushMarker.valid);
@@ -1440,6 +1441,7 @@ LogLevel=nonsense
     OpenStealthConfig cfg{};
     cfg.hotkeyCanCancelShroud  = false;
     cfg.shadowScaleMaxWithSneak = false;
+    cfg.enableAutoFocus        = false;
     cfg.shadowDashOnHoldHotkey = true;
     cfg.shadowDashHoldDuration = 0.50f;
     cfg.shadowDashOnAttack     = false;
@@ -1827,6 +1829,7 @@ ShadowWidgetScale=0.1
     cfg.enableShadowPoints          = true;
     cfg.shadowScaleMaxWithSneak     = false;
     cfg.hotkeyCanCancelShroud       = false;
+    cfg.enableAutoFocus             = false;
     cfg.shadowDashOnHoldHotkey      = true;
     cfg.shadowDashHoldDuration      = 0.50f;
     cfg.shadowDashOnAttack          = false;
@@ -2013,6 +2016,7 @@ ShadowBlinkCost=800.0
     //    - Passive regen paused inside Shroud, regenerates cleanly up to 100.0 when inactive.
     OpenStealthConfig bal{};
     bal.shadowScaleMaxWithSneak = false;
+    bal.enableAutoFocus         = false;
     bal.shadowRegenInCombat     = 3.0f;
     bal.shadowBlinkCost         = 60.0f;
     bal.shadowGainOnKill        = 40.0f;
@@ -2150,6 +2154,7 @@ FreeShroudWindowSec=-5.0
     //    -> Combat Shroud (0 = 40, 20s).
     OpenStealthConfig cfg{};
     cfg.shadowScaleMaxWithSneak = false;
+    cfg.enableAutoFocus         = false;
     cfg.shadowRegenOutOfCombat  = 0.0f;
     cfg.shadowRegenInCombat     = 0.0f;
     cfg.shadowBlinkCost         = 60.0f;
@@ -2549,6 +2554,7 @@ ShadowGainOnHit=999.0
 
     // 2. Dynamic pool progression: Sneak 0->100 gives 3..8 shards (60..160 pts).
     OpenStealthConfig cfg{};
+    cfg.enableAutoFocus = false;
     std::uint32_t     shards = 0u;
     EXPECT(NearlyEqual(ComputeDynamicShadowPool(0.0f, cfg, shards), 60.0f) && shards == 3u);
     EXPECT(NearlyEqual(ComputeDynamicShadowPool(19.0f, cfg, shards), 60.0f) && shards == 3u);
@@ -2745,6 +2751,284 @@ LightFillMaxMult=1.35
     darkCtrl.Tick(dIn, cmds);
     EXPECT(darkCtrl.GetSmoothedLightLevel() > 10.0f && darkCtrl.GetSmoothedLightLevel() < 100.0f);
   }
+
+  void TestAutoFocusOneButtonAndDirectionalDash()
+  {
+    using namespace SITD::Domain;
+
+    // 1. INI parsing & sanitization for [Ambush] AutoFocus & [ShadowDash] keys.
+    const auto parsed = ParseIniConfig(R"(
+[Ambush]
+EnableAutoFocus=0
+AutoFocusDuration=0.75
+AutoFocusHysteresisSec=0.22
+AutoFocusReadySound=0
+[ShadowDash]
+EnableShadowDash=1
+DashInputMode=1
+DashDoubleTapWindowSec=0.30
+DashBufferWindowSec=0.19
+DashPointCost=25.0
+DashDistance=420.0
+DashDurationSec=0.26
+DashCooldownSec=1.80
+DashPassThroughActors=0
+DashDissolveAlpha=0.12
+)");
+    EXPECT(!parsed.enableAutoFocus);
+    EXPECT(NearlyEqual(parsed.autoFocusDuration, 0.75f));
+    EXPECT(NearlyEqual(parsed.autoFocusHysteresisSec, 0.22f));
+    EXPECT(!parsed.autoFocusReadySound);
+    EXPECT(parsed.enableDirectionalDash);
+    EXPECT(parsed.dashInputMode == 1u);
+    EXPECT(NearlyEqual(parsed.dashDoubleTapWindowSec, 0.30f));
+    EXPECT(NearlyEqual(parsed.dashBufferWindowSec, 0.19f));
+    EXPECT(NearlyEqual(parsed.dashPointCost, 25.0f));
+    EXPECT(NearlyEqual(parsed.dashDistance, 420.0f));
+    EXPECT(NearlyEqual(parsed.dashDurationSec, 0.26f));
+    EXPECT(NearlyEqual(parsed.dashCooldownSec, 1.80f));
+    EXPECT(!parsed.dashPassThroughActors);
+    EXPECT(NearlyEqual(parsed.dashDissolveAlpha, 0.12f));
+
+    const auto clamped = ParseIniConfig(R"(
+[Ambush]
+AutoFocusDuration=9.0
+AutoFocusHysteresisSec=5.0
+[ShadowDash]
+DashInputMode=7
+DashDoubleTapWindowSec=0.01
+DashBufferWindowSec=5.0
+DashDistance=9999.0
+DashDurationSec=0.01
+DashCooldownSec=-2.0
+DashDissolveAlpha=0.0
+)");
+    EXPECT(NearlyEqual(clamped.autoFocusDuration, 3.0f));
+    EXPECT(NearlyEqual(clamped.autoFocusHysteresisSec, 0.50f));
+    EXPECT(clamped.dashInputMode == 1u);
+    EXPECT(NearlyEqual(clamped.dashDoubleTapWindowSec, 0.10f));
+    EXPECT(NearlyEqual(clamped.dashBufferWindowSec, 0.35f));
+    EXPECT(NearlyEqual(clamped.dashDistance, 900.0f));
+    EXPECT(NearlyEqual(clamped.dashDurationSec, 0.08f));
+    EXPECT(NearlyEqual(clamped.dashCooldownSec, 0.0f));
+    EXPECT(NearlyEqual(clamped.dashDissolveAlpha, 0.02f));
+
+    // 2. Directional dash vector math (Skyrim yaw: 0=+Y North, pi/2=+X East).
+    const Vec3 fwdNorth = ComputeDirectionalDashVector(0.0f, 0.0f, 0.0f);
+    EXPECT(NearlyEqual(fwdNorth.x, 0.0f) && NearlyEqual(fwdNorth.y, 1.0f));
+    const Vec3 rightNorth = ComputeDirectionalDashVector(1.0f, 0.0f, 0.0f);
+    EXPECT(NearlyEqual(rightNorth.x, 1.0f) && NearlyEqual(rightNorth.y, 0.0f));
+    const Vec3 backEast = ComputeDirectionalDashVector(0.0f, -1.0f, std::numbers::pi_v<float> * 0.5f);
+    EXPECT(NearlyEqual(backEast.x, -1.0f) && NearlyEqual(backEast.y, 0.0f));
+    const Vec3 diag = ComputeDirectionalDashVector(1.0f, 1.0f, 0.0f);
+    EXPECT(NearlyEqual(std::hypot(diag.x, diag.y), 1.0f));
+
+    // 3. Variant A: passive 0.50s Auto-Focus, 0.18s hysteresis, one-shot ready edge, instant X Blink.
+    OpenStealthConfig cfg{};
+    cfg.hotkeyCanCancelShroud  = false;
+    cfg.enableAutoFocus        = true;
+    cfg.autoFocusDuration      = 0.50f;
+    cfg.autoFocusHysteresisSec = 0.18f;
+    cfg.enableDirectionalDash  = true;
+    cfg.dashInputMode          = 0u;
+    cfg.dashDoubleTapWindowSec = 0.25f;
+    cfg.dashPointCost          = 20.0f;
+    cfg.dashDistance           = 350.0f;
+    cfg.dashDurationSec        = 0.22f;
+    cfg.dashCooldownSec        = 1.40f;
+    cfg.shadowRegenInCombat    = 0.0f;
+    cfg.shadowRegenOutOfCombat = 0.0f;
+    cfg.combatCooldown         = 0.0f;
+
+    OpenStealthController ctrl(cfg);
+    std::vector<Command>  cmds;
+    HotkeyPressContext    hk{};
+    hk.isInCombat           = true;
+    hk.hasValidAmbushWeapon = true;
+    hk.cameraYawRad         = 0.0f;
+
+    // Pre-sync Sneak=60 (6 shards = 120 max) before entering combat Shroud (-20 -> 100 left).
+    FrameInput in{};
+    in.deltaSeconds         = 0.05f;
+    in.playerSneak          = 60.0f;
+    in.isPlayerInCombat     = true;
+    in.hasValidAmbushWeapon = true;
+    ctrl.Tick(in, cmds);
+    EXPECT(NearlyEqual(ctrl.GetShadowPoints(), 120.0f));
+
+    EXPECT(ctrl.OnHotkeyPress(hk, cmds) == StartResult::Accepted);
+    EXPECT(ctrl.IsActive());
+    // Wait out double-tap window so next single X tests no-op cleanly.
+    in.deltaSeconds = 0.30f;
+    ctrl.Tick(in, cmds);
+    EXPECT(NearlyEqual(ctrl.GetShadowPoints(), 100.0f));
+
+    // Single X without focus does nothing when HotkeyCanCancelShroud=0.
+    cmds.clear();
+    EXPECT(ctrl.OnHotkeyPress(hk, cmds) == StartResult::AlreadyActive);
+    EXPECT(ctrl.IsActive());
+    EXPECT(cmds.empty());
+
+    // Aim at target -> fills over 0.50s, fires focusJustReady ONCE at 100%.
+    in.hasCrosshairTarget = true;
+    in.crosshairTarget    = CrosshairTargetSample{801u, {0.0f, 350.0f, 0.0f}, {0.0f, 350.0f, 80.0f}, 0.0f, 10.0f, true, true, true};
+    in.deltaSeconds       = 0.25f;
+    ctrl.Tick(in, cmds);
+    EXPECT(NearlyEqual(ctrl.GetRenderFrame().ambushMarker.chargeProgress, 0.50f));
+    EXPECT(!ctrl.GetRenderFrame().ambushMarker.focusReady);
+    EXPECT(!ctrl.GetRenderFrame().ambushMarker.focusJustReady);
+
+    // Slip off target briefly (0.10s < 0.18s hysteresis) -> progress preserved!
+    in.hasCrosshairTarget = false;
+    in.deltaSeconds       = 0.10f;
+    ctrl.Tick(in, cmds);
+    EXPECT(ctrl.GetRenderFrame().ambushMarker.valid);
+    EXPECT(NearlyEqual(ctrl.GetRenderFrame().ambushMarker.chargeProgress, 0.50f));
+
+    // Re-acquire -> finish to 100%, focusJustReady rising edge = true ONCE.
+    in.hasCrosshairTarget = true;
+    in.deltaSeconds       = 0.25f;
+    ctrl.Tick(in, cmds);
+    EXPECT(ctrl.IsFocusReady());
+    EXPECT(ctrl.GetRenderFrame().ambushMarker.focusReady);
+    EXPECT(ctrl.GetRenderFrame().ambushMarker.focusJustReady);
+    in.deltaSeconds = 0.05f;
+    ctrl.Tick(in, cmds);
+    EXPECT(ctrl.GetRenderFrame().ambushMarker.focusReady);
+    EXPECT(!ctrl.GetRenderFrame().ambushMarker.focusJustReady);
+
+    // Press X once -> Variant A triggers Shadow Blink immediately (-80 pts, 100 -> 20)!
+    cmds.clear();
+    EXPECT(ctrl.OnHotkeyPress(hk, cmds) == StartResult::Accepted);
+    EXPECT(!ctrl.IsActive());
+    EXPECT(NearlyEqual(ctrl.GetShadowPoints(), 20.0f));
+    bool sawBlink = false;
+    for (const auto& c : cmds) {
+      if (c.type == CommandType::ExecuteShadowDash && c.dashTargetFormId == 801u) sawBlink = true;
+    }
+    EXPECT(sawBlink);
+
+    // Exceeding hysteresis clears lock.
+    cmds.clear();
+    EXPECT(ctrl.OnHotkeyPress(hk, cmds) == StartResult::Accepted);  // 20 -> 0 combat Shroud
+    in.deltaSeconds = 0.30f;
+    ctrl.Tick(in, cmds);
+    EXPECT(ctrl.IsFocusReady() == false);
+    in.hasCrosshairTarget = false;
+    in.deltaSeconds       = 0.25f;
+    ctrl.Tick(in, cmds);
+    EXPECT(!ctrl.GetRenderFrame().ambushMarker.valid);
+
+    // 4. Out-of-Shroud X + X enters Shroud + immediately executes directional Shadow Dash (-20 pts, pauses AlertCone 0.22s).
+    OpenStealthController dashCtrl(cfg);
+    cmds.clear();
+    FrameInput sneakIn{};
+    sneakIn.playerSneak  = 60.0f;  // 120 max
+    sneakIn.deltaSeconds = 0.05f;
+    dashCtrl.Tick(sneakIn, cmds);
+    std::vector<EnemySample> frontEnemy{
+      EnemySample{802u, 0u, {0.0f, 200.0f, 0.0f}, std::numbers::pi_v<float>, 10.0f, true, true, false},
+    };
+    HotkeyPressContext dashHk{};
+    dashHk.isInCombat  = false;
+    dashHk.moveRight   = 1.0f;
+    dashHk.moveForward = 0.0f;
+    cmds.clear();
+    EXPECT(dashCtrl.OnHotkeyPress(dashHk, cmds) == StartResult::Accepted);  // enters Shroud
+    EXPECT(dashCtrl.IsActive());
+    cmds.clear();
+    EXPECT(dashCtrl.OnHotkeyPress(dashHk, cmds) == StartResult::Accepted);  // X + X dash right!
+    EXPECT(dashCtrl.IsActive());
+    EXPECT(NearlyEqual(dashCtrl.GetShadowPoints(), 100.0f));  // 120 - 20
+    EXPECT(NearlyEqual(dashCtrl.GetDirectionalDashCooldownRemaining(), 1.40f));
+    bool sawDash = false;
+    for (const auto& c : cmds) {
+      if (c.type == CommandType::ExecuteDirectionalDash && NearlyEqual(c.directionalDashDir.x, 1.0f)) {
+        sawDash = true;
+      }
+    }
+    EXPECT(sawDash);
+
+    // During 0.22s pause, AlertCone does NOT fill.
+    FrameInput coneIn{};
+    coneIn.enemies      = frontEnemy;
+    coneIn.deltaSeconds = 0.15f;
+    dashCtrl.Tick(coneIn, cmds);
+    EXPECT(NearlyEqual(dashCtrl.GetEnemyConeProgress(802u), 0.0f));
+    coneIn.deltaSeconds = 0.20f;
+    dashCtrl.Tick(coneIn, cmds);
+    EXPECT(dashCtrl.GetEnemyConeProgress(802u) > 0.0f);
+
+    // Internal 1.40s CD blocks immediate re-dash.
+    cmds.clear();
+    EXPECT(dashCtrl.OnHotkeyPress(dashHk, cmds) == StartResult::AlreadyActive);  // 1st X arms window
+    cmds.clear();
+    EXPECT(dashCtrl.OnHotkeyPress(dashHk, cmds) == StartResult::OnCooldown);
+
+    // Insufficient points for Blink (only 40 left, Blink=80) still allows X + X emergency Dash (-20)!
+    OpenStealthConfig lowCfg = cfg;
+    lowCfg.shadowScaleMaxWithSneak = false;
+    lowCfg.maxShadowPoints         = 40.0f;
+    OpenStealthController lowCtrl(lowCfg);
+    cmds.clear();
+    EXPECT(lowCtrl.OnHotkeyPress(dashHk, cmds) == StartResult::Accepted);
+    FrameInput lIn{};
+    lIn.deltaSeconds         = 0.55f;
+    lIn.hasValidAmbushWeapon = true;
+    lIn.hasCrosshairTarget   = true;
+    lIn.crosshairTarget      = in.crosshairTarget;
+    lowCtrl.Tick(lIn, cmds);
+    EXPECT(lowCtrl.IsFocusReady());
+    cmds.clear();
+    EXPECT(lowCtrl.OnHotkeyPress(dashHk, cmds) == StartResult::InsufficientShadowPoints);
+    cmds.clear();
+    EXPECT(lowCtrl.OnHotkeyPress(dashHk, cmds) == StartResult::Accepted);
+    EXPECT(lowCtrl.IsActive());
+    EXPECT(NearlyEqual(lowCtrl.GetShadowPoints(), 20.0f));
+
+    // 5. Variant B (DashInputMode=1): 2nd X within 0.17s buffer cancels Blink & executes directional Dash; timeout fires Blink.
+    OpenStealthConfig varB = cfg;
+    varB.dashInputMode     = 1u;
+    OpenStealthController bCtrl(varB);
+    FrameInput bIn{};
+    bIn.playerSneak          = 60.0f;
+    bIn.deltaSeconds         = 0.55f;
+    bIn.hasValidAmbushWeapon = true;
+    bIn.hasCrosshairTarget   = true;
+    bIn.crosshairTarget      = in.crosshairTarget;
+    cmds.clear();
+    EXPECT(bCtrl.OnHotkeyPress(dashHk, cmds) == StartResult::Accepted);
+    bCtrl.Tick(bIn, cmds);
+    EXPECT(bCtrl.IsFocusReady());
+
+    // First X waits inside 0.17s buffer; second X within 0.10s triggers directional Dash instead of Blink!
+    cmds.clear();
+    EXPECT(bCtrl.OnHotkeyPress(dashHk, cmds) == StartResult::Accepted);
+    EXPECT(cmds.empty());
+    EXPECT(bCtrl.IsActive());
+    bIn.deltaSeconds     = 0.08f;
+    bIn.realDeltaSeconds = 0.08f;
+    bCtrl.Tick(bIn, cmds);
+    EXPECT(bCtrl.IsActive());
+    cmds.clear();
+    EXPECT(bCtrl.OnHotkeyPress(dashHk, cmds) == StartResult::Accepted);
+    EXPECT(bCtrl.IsActive());
+    EXPECT(cmds.size() == 1u && cmds[0].type == CommandType::ExecuteDirectionalDash);
+
+    // Now test timeout firing Blink after 0.17s with no second X.
+    cmds.clear();
+    EXPECT(bCtrl.OnHotkeyPress(dashHk, cmds) == StartResult::Accepted);
+    EXPECT(cmds.empty());
+    bIn.deltaSeconds     = 0.20f;
+    bIn.realDeltaSeconds = 0.20f;
+    bCtrl.Tick(bIn, cmds);
+    EXPECT(!bCtrl.IsActive());
+    bool firedVarBBlink = false;
+    for (const auto& c : cmds) {
+      if (c.type == CommandType::ExecuteShadowDash) firedVarBBlink = true;
+    }
+    EXPECT(firedVarBBlink);
+  }
 }  // namespace
 
 int main()
@@ -2776,6 +3060,7 @@ int main()
   TestDynamicShadowShardsAndAggressiveEconomy();
   TestReworkedShadowMarkSneakScalingAndArmorShred();
   TestDynamicLightingScaling();
+  TestAutoFocusOneButtonAndDirectionalDash();
 
   std::cout << "ShadowsInTheDarkness.Tests: " << g_passed << " assertions passed, " << g_failed << " failed\n";
   return g_failed == 0 ? 0 : 1;

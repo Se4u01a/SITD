@@ -185,6 +185,34 @@ namespace SITD::Engine
     PlaySoundDescriptorAt(StealthForms::Get().slowMoSound, at);
   }
 
+  void StealthAudio::PlayFocusReadySound(const Domain::OpenStealthConfig& config) noexcept
+  {
+    if (!config.autoFocusReadySound) {
+      return;
+    }
+    auto* audio = RE::BSAudioManager::GetSingleton();
+    if (!audio) {
+      return;
+    }
+    RE::BSSoundHandle handle{};
+    audio->GetSoundHandleByName(handle, "UIMenuFocus", 0x10u);
+    if (!handle.IsValid()) {
+      audio->GetSoundHandleByName(handle, "UIMenuOK", 0x10u);
+    }
+    if (handle.IsValid()) {
+      handle.SetVolume(0.55f);
+      (void)handle.Play();
+    }
+  }
+
+  void StealthAudio::PlayDirectionalDashSound(const RE::NiPoint3& pos, const Domain::OpenStealthConfig& config) noexcept
+  {
+    if (!config.shadowDashSound) {
+      return;
+    }
+    PlayEmbeddedBlinkWav(blinkOutWavId_, kBlinkOutWavPath, blinkOutHandle_, kBlinkOutMaxDurSec, pos, true);
+  }
+
   void StealthAudio::ArmAmbushDuckTail(float seconds) noexcept
   {
     ambushAudioDuckTimer_ = std::max(ambushAudioDuckTimer_, seconds);

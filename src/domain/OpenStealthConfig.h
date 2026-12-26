@@ -97,6 +97,10 @@ namespace SITD::Domain
     bool        applySneakAttack{true};
     bool        requireDagger{true};
     bool        enableShadowDash{true};
+    bool        enableAutoFocus{true};
+    float       autoFocusDuration{0.50f};
+    float       autoFocusHysteresisSec{0.18f};
+    bool        autoFocusReadySound{true};
     bool        shadowDashOnHoldHotkey{true};
     float       shadowDashHoldDuration{0.50f};
     bool        shadowDashOnAttack{false};
@@ -136,6 +140,18 @@ namespace SITD::Domain
     bool        ambushBackstabStagger{true};
     float       ambushStaggerMagnitude{0.85f};
     bool        ambushStaggerBypassImmunity{true};
+
+    // [ShadowDash]
+    bool          enableDirectionalDash{true};
+    std::uint32_t dashInputMode{0u};
+    float         dashDoubleTapWindowSec{0.25f};
+    float         dashBufferWindowSec{0.17f};
+    float         dashPointCost{20.0f};
+    float         dashDistance{350.0f};
+    float         dashDurationSec{0.22f};
+    float         dashCooldownSec{1.40f};
+    bool          dashPassThroughActors{true};
+    float         dashDissolveAlpha{0.05f};
 
     // [ShadowMark]
     bool  enableTurnSlowMark{true};

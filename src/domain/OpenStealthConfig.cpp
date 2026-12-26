@@ -160,6 +160,8 @@ namespace SITD::Domain
     config.sneakSlowdownFactor = ClampFinite(config.sneakSlowdownFactor, 0.0f, 0.75f, 0.45f);
     config.maxProximityMult    = ClampFinite(config.maxProximityMult, 1.0f, 3.0f, 1.60f);
 
+    config.autoFocusDuration       = ClampFinite(config.autoFocusDuration, 0.10f, 3.0f, 0.50f);
+    config.autoFocusHysteresisSec  = ClampFinite(config.autoFocusHysteresisSec, 0.0f, 0.50f, 0.18f);
     config.shadowDashHoldDuration  = ClampFinite(config.shadowDashHoldDuration, 0.10f, 3.0f, 0.50f);
     config.shadowBlinkDelay        = ClampFinite(config.shadowBlinkDelay, 0.0f, 0.80f, 0.22f);
     config.ambushPairedSpeed       = ClampFinite(config.ambushPairedSpeed, 0.5f, 4.0f, 2.0f);
@@ -185,6 +187,15 @@ namespace SITD::Domain
     config.immuneBackstabMult     = ClampFinite(config.immuneBackstabMult, 1.0f, 5.0f, 1.60f);
     config.ambushHitstop          = ClampFinite(config.ambushHitstop, 0.0f, 0.25f, 0.06f);
     config.ambushStaggerMagnitude = ClampFinite(config.ambushStaggerMagnitude, 0.10f, 1.00f, 0.85f);
+
+    config.dashInputMode          = std::clamp(config.dashInputMode, 0u, 1u);
+    config.dashDoubleTapWindowSec = ClampFinite(config.dashDoubleTapWindowSec, 0.10f, 0.60f, 0.25f);
+    config.dashBufferWindowSec    = ClampFinite(config.dashBufferWindowSec, 0.05f, 0.35f, 0.17f);
+    config.dashPointCost          = ClampFinite(config.dashPointCost, 0.0f, 100.0f, 20.0f);
+    config.dashDistance           = ClampFinite(config.dashDistance, 100.0f, 900.0f, 350.0f);
+    config.dashDurationSec        = ClampFinite(config.dashDurationSec, 0.08f, 0.60f, 0.22f);
+    config.dashCooldownSec        = ClampFinite(config.dashCooldownSec, 0.0f, 10.0f, 1.40f);
+    config.dashDissolveAlpha      = ClampFinite(config.dashDissolveAlpha, 0.02f, 1.0f, 0.05f);
 
     config.markDuration            = ClampFinite(config.markDuration, 0.5f, 30.0f, 5.0f);
     config.markDurationMin         = ClampFinite(config.markDurationMin, 0.5f, 30.0f, 4.0f);
@@ -365,6 +376,10 @@ namespace SITD::Domain
         if (key == "applysneakattack") cfg.applySneakAttack = ParseBool(val, cfg.applySneakAttack);
         else if (key == "requiredagger") cfg.requireDagger = ParseBool(val, cfg.requireDagger);
         else if (key == "enableshadowdash") cfg.enableShadowDash = ParseBool(val, cfg.enableShadowDash);
+        else if (key == "enableautofocus") cfg.enableAutoFocus = ParseBool(val, cfg.enableAutoFocus);
+        else if (key == "autofocusduration") cfg.autoFocusDuration = ParseFloat(val, cfg.autoFocusDuration);
+        else if (key == "autofocushysteresissec") cfg.autoFocusHysteresisSec = ParseFloat(val, cfg.autoFocusHysteresisSec);
+        else if (key == "autofocusreadysound") cfg.autoFocusReadySound = ParseBool(val, cfg.autoFocusReadySound);
         else if (key == "shadowdashonholdhotkey") cfg.shadowDashOnHoldHotkey = ParseBool(val, cfg.shadowDashOnHoldHotkey);
         else if (key == "shadowdashholdduration") cfg.shadowDashHoldDuration = ParseFloat(val, cfg.shadowDashHoldDuration);
         else if (key == "shadowdashonattack") cfg.shadowDashOnAttack = ParseBool(val, cfg.shadowDashOnAttack);
@@ -404,6 +419,17 @@ namespace SITD::Domain
         else if (key == "ambushbackstabstagger") cfg.ambushBackstabStagger = ParseBool(val, cfg.ambushBackstabStagger);
         else if (key == "ambushstaggermagnitude") cfg.ambushStaggerMagnitude = ParseFloat(val, cfg.ambushStaggerMagnitude);
         else if (key == "ambushstaggerbypassimmunity") cfg.ambushStaggerBypassImmunity = ParseBool(val, cfg.ambushStaggerBypassImmunity);
+      } else if (section == "shadowdash") {
+        if (key == "enableshadowdash") cfg.enableDirectionalDash = ParseBool(val, cfg.enableDirectionalDash);
+        else if (key == "dashinputmode") cfg.dashInputMode = ParseUInt(val, cfg.dashInputMode);
+        else if (key == "dashdoubletapwindowsec") cfg.dashDoubleTapWindowSec = ParseFloat(val, cfg.dashDoubleTapWindowSec);
+        else if (key == "dashbufferwindowsec") cfg.dashBufferWindowSec = ParseFloat(val, cfg.dashBufferWindowSec);
+        else if (key == "dashpointcost") cfg.dashPointCost = ParseFloat(val, cfg.dashPointCost);
+        else if (key == "dashdistance") cfg.dashDistance = ParseFloat(val, cfg.dashDistance);
+        else if (key == "dashdurationsec") cfg.dashDurationSec = ParseFloat(val, cfg.dashDurationSec);
+        else if (key == "dashcooldownsec") cfg.dashCooldownSec = ParseFloat(val, cfg.dashCooldownSec);
+        else if (key == "dashpassthroughactors") cfg.dashPassThroughActors = ParseBool(val, cfg.dashPassThroughActors);
+        else if (key == "dashdissolvealpha") cfg.dashDissolveAlpha = ParseFloat(val, cfg.dashDissolveAlpha);
       } else if (section == "shadowmark") {
         if (key == "enableturnslowmark") cfg.enableTurnSlowMark = ParseBool(val, cfg.enableTurnSlowMark);
         else if (key == "markonlyfrombehind") cfg.markOnlyFromBehind = ParseBool(val, cfg.markOnlyFromBehind);

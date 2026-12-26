@@ -49,10 +49,11 @@ namespace SITD::Domain
 
   enum class CommandType : std::uint8_t
   {
-    EnableStealth     = 0,
-    DisableStealth    = 1,
-    RevealToEnemy     = 2,
-    ExecuteShadowDash = 3
+    EnableStealth          = 0,
+    DisableStealth         = 1,
+    RevealToEnemy          = 2,
+    ExecuteShadowDash      = 3,
+    ExecuteDirectionalDash = 4
   };
 
   struct Command
@@ -85,9 +86,16 @@ namespace SITD::Domain
     bool          wasBehindEnemy{false};
 
     // ExecuteShadowDash payload
-    std::uint32_t dashTargetFormId{0};
-    Vec3          dashTargetPosition{};
+    std::uint32_t  dashTargetFormId{0};
+    Vec3           dashTargetPosition{};
     ShadowDashPlan dashPlan{};
+
+    // ExecuteDirectionalDash payload (X + X)
+    Vec3  directionalDashDir{};
+    float directionalDashDistance{350.0f};
+    float directionalDashDuration{0.22f};
+    bool  directionalDashPassThroughActors{true};
+    float directionalDashDissolveAlpha{0.05f};
   };
 
   struct StartRequest
@@ -125,6 +133,7 @@ namespace SITD::Domain
   struct FrameInput
   {
     float                        deltaSeconds{0.0f};
+    float                        realDeltaSeconds{-1.0f};  // < 0 falls back to deltaSeconds
     Vec3                         playerPosition{};
     float                        playerYawRad{0.0f};
     float                        playerSneak{15.0f};
@@ -147,6 +156,18 @@ namespace SITD::Domain
     CrosshairTargetSample crosshairTarget{};
   };
 
+  struct HotkeyPressContext
+  {
+    bool  isInCombat{false};
+    bool  hasValidAmbushWeapon{true};
+    float moveRight{0.0f};
+    float moveForward{0.0f};
+    float cameraYawRad{0.0f};
+  };
+
+  // Computes unit XY dash direction in world space (Skyrim yaw: 0 = +Y North, +pi/2 = +X East).
+  [[nodiscard]] Vec3 ComputeDirectionalDashVector(float moveRight, float moveForward, float yawRad) noexcept;
+
   class OpenStealthController
   {
   public:
@@ -157,6 +178,7 @@ namespace SITD::Domain
 
     StartResult TryStart(const StartRequest& request, std::vector<Command>& outCommands);
     StartResult ToggleHotkey(std::vector<Command>& outCommands, bool isInCombat = false);
+    StartResult OnHotkeyPress(const HotkeyPressContext& ctx, std::vector<Command>& outCommands);
     void        Stop(BreakReason reason, std::vector<Command>& outCommands);
     void        Reset(std::vector<Command>& outCommands);
 
@@ -190,6 +212,9 @@ namespace SITD::Domain
     [[nodiscard]] bool        IsUnlimited() const noexcept { return unlimited_; }
     [[nodiscard]] float       GetRemainingDuration() const noexcept { return remainingDuration_; }
     [[nodiscard]] float       GetRemainingCooldown() const noexcept { return remainingCooldown_; }
+    [[nodiscard]] float       GetDirectionalDashCooldownRemaining() const noexcept { return directionalDashCooldownRemaining_; }
+    [[nodiscard]] bool        IsDirectionalDashPaused() const noexcept { return directionalDashPauseRemaining_ > 0.0f; }
+    [[nodiscard]] bool        IsFocusReady() const noexcept { return focusReady_; }
     [[nodiscard]] float       GetAutoShroudGraceRemaining() const noexcept { return autoShroudGraceRemaining_; }
     [[nodiscard]] float       GetAutoShroudAttackGraceRemaining() const noexcept { return autoShroudAttackGraceRemaining_; }
     [[nodiscard]] float       GetMaxThreatProgress() const noexcept { return maxThreatProgress_; }
@@ -228,7 +253,9 @@ namespace SITD::Domain
       Vec3                  targetPos,
       const ShadowDashPlan& plan,
       std::vector<Command>& outCommands) const;
-    float EffectiveDuration(bool isInCombat) const noexcept;
+    StartResult TryEmitDirectionalDash(const HotkeyPressContext& ctx, std::vector<Command>& outCommands);
+    void        ClearAutoFocusState() noexcept;
+    float       EffectiveDuration(bool isInCombat) const noexcept;
     float EffectiveCooldown(bool isInCombat) const noexcept;
     void  StopInternal(
        BreakReason           reason,
@@ -257,7 +284,22 @@ namespace SITD::Domain
     float         maxThreatProgress_{0.0f};
     float         dashHoldElapsed_{0.0f};
     std::uint32_t dashHoldTargetId_{0u};
-    bool          ambushAvailable_{false};
+    // Passive Auto-Focus & one-button X / directional Shadow Dash (X + X) state.
+    std::uint32_t  focusedTargetId_{0u};
+    float          focusElapsed_{0.0f};
+    float          focusHysteresisRemaining_{0.0f};
+    bool           focusReady_{false};
+    bool           focusReadySoundPlayed_{false};
+    Vec3           focusedPlayerPos_{};
+    Vec3           focusedTargetPos_{};
+    Vec3           focusedTargetTorso_{};
+    ShadowDashPlan focusedDashPlan_{};
+    float          dashDoubleTapRemaining_{0.0f};
+    float          pendingFocusTriggerRemaining_{0.0f};
+    bool           pendingFocusHasValidWeapon_{false};
+    float          directionalDashCooldownRemaining_{0.0f};
+    float          directionalDashPauseRemaining_{0.0f};
+    bool           ambushAvailable_{false};
     float         ambushWindowRemaining_{0.0f};
     std::uint32_t lastAmbushTargetFormId_{0u};
     float         lastAmbushKillWindowRemaining_{0.0f};

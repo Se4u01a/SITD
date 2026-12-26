@@ -39,7 +39,9 @@ namespace SITD::Domain
     std::uint32_t actorFormId{0};
     Vec3          worldPos{};
     float         distance{0.0f};
-    float         chargeProgress{0.0f};  // [0.0..1.0] hold-X blink charge ring around the diamond
+    float         chargeProgress{0.0f};  // [0.0..1.0] Auto-Focus or hold-X blink charge ring around the diamond
+    bool          focusReady{false};
+    bool          focusJustReady{false};
   };
 
   struct ShadowPointsState
@@ -75,6 +77,8 @@ namespace SITD::Domain
     float                           remainingCooldown{0.0f};
     float                           maxCooldown{0.0f};
     float                           maxThreatProgress{0.0f};  // [0.0..1.0]
+    float                           directionalDashCooldownRemaining{0.0f};
+    bool                            isDirectionalDashing{false};
     Vec3                            playerPosition{};
     float                           playerYawRad{0.0f};
     AmbushTargetMarker              ambushMarker{};

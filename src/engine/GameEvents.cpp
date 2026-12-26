@@ -199,22 +199,13 @@ namespace SITD::Engine
             const bool active = g_callbacks.isStealthActive && g_callbacks.isStealthActive();
             if (!active) {
               g_hotkeyBlockHoldUntilRelease.store(true, std::memory_order_release);
-              g_hotkeyHeld.store(true, std::memory_order_release);
-              QueueOnMainThread([]() {
-                if (g_callbacks.onToggleHotkey) {
-                  g_callbacks.onToggleHotkey();
-                }
-              });
-            } else {
-              g_hotkeyHeld.store(true, std::memory_order_release);
-              if (g_config->hotkeyCanCancelShroud) {
-                QueueOnMainThread([]() {
-                  if (g_callbacks.onToggleHotkey) {
-                    g_callbacks.onToggleHotkey();
-                  }
-                });
-              }
             }
+            g_hotkeyHeld.store(true, std::memory_order_release);
+            QueueOnMainThread([]() {
+              if (g_callbacks.onToggleHotkey) {
+                g_callbacks.onToggleHotkey();
+              }
+            });
           } else if (btn->IsPressed()) {
             g_hotkeyHeld.store(true, std::memory_order_release);
           }
