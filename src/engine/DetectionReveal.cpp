@@ -80,6 +80,18 @@ namespace SITD::Engine
       return;
     }
 
+    if (revealCmd.localDuelOnly) {
+      // Reflex Outcome 3: local 1v1 duel ONLY with this spotter — do NOT touch CombatGroup or wake allies.
+      if (!detector->IsInCombat() && detector->IsHostileToActor(player)) {
+        detector->StartCombat(player);
+      }
+      logger::info(
+        "Reflex Window local 1v1 duel started with '{}' (0x{:08X}) - CombatGroup unaware",
+        detectorName,
+        revealCmd.detectorFormId);
+      return;
+    }
+
     // Hostile or in-combat enemy: propagate position to CombatGroup and all group members.
     const auto playerWorldLoc = MakePlayerWorldLocation(player, playerPos);
     if (auto* group = detector->GetCombatGroup()) {

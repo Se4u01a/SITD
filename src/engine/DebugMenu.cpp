@@ -23,10 +23,11 @@ namespace SITD::Engine
         const auto  st       = g_getStatus();
         const char* eyeLabel = (st.detectionEyeState == 2u) ? "DETECTED" : ((st.detectionEyeState == 1u) ? "LOST" : "HIDDEN");
         api.text(
-          "Status: %s%s%s | Eye: %s | Shadow: %.0f/%.0f (%u) | Light: %.0f (%.2fx) | Rem: %.1fs | CD: %.1fs | ReflexCD: %.1fs | Mist: %u | Threat: %.0f%% | NPCs: %u",
+          "Status: %s%s%s%s | Eye: %s | Shadow: %.0f/%.0f (%u) | Light: %.0f (%.2fx) | Rem: %.1fs | CD: %.1fs | NB: %.1fs (%u) | ReflexCD: %.1fs | Mist: %u | Threat: %.0f%% | NPCs: %u",
           st.isActive ? "ACTIVE" : "Inactive",
           st.freeShroudReady ? " [FREE]" : "",
           st.reflexActive ? " [REFLEX]" : "",
+          st.nightBladeActive ? " [NIGHTBLADE]" : "",
           eyeLabel,
           st.shadowPoints,
           st.maxShadowPoints,
@@ -35,6 +36,8 @@ namespace SITD::Engine
           st.lightRadiusMult,
           st.remainingDuration,
           st.remainingCooldown,
+          st.nightBladeRemaining,
+          st.nightBladeKills,
           st.reflexCooldown,
           st.activeMistCount,
           st.maxThreatProgress * 100.0f,
@@ -183,12 +186,47 @@ namespace SITD::Engine
         }
       }
 
-      if (api.collapsingHeader("Reflex Window", 0)) {
+      if (api.collapsingHeader("Reflex Window (Last Chance)", 0)) {
         changed |= api.checkbox("Enable Reflex Window", &g_uiConfig.enableReflexWindow);
         if (g_uiConfig.enableReflexWindow) {
-          changed |= api.sliderFloat("Reflex Duration (s, Real-Time)", &g_uiConfig.reflexDurationSec, 0.20f, 5.0f, "%.2f", 0);
-          changed |= api.sliderFloat("Reflex Time Scale", &g_uiConfig.reflexTimeMult, 0.10f, 0.90f, "%.2fx", 0);
+          changed |= api.sliderFloat("Reflex Duration (s, Real-Time)", &g_uiConfig.reflexDurationRealSec, 0.20f, 5.0f, "%.2f", 0);
+          changed |= api.sliderFloat("World Time Scale", &g_uiConfig.reflexWorldTimeScale, 0.05f, 0.90f, "%.2fx", 0);
+          changed |= api.sliderFloat("Player Time Scale", &g_uiConfig.reflexPlayerTimeScale, 0.20f, 1.50f, "%.2fx", 0);
           changed |= api.sliderFloat("Reflex Cooldown (s)", &g_uiConfig.reflexCooldownSec, 0.0f, 180.0f, "%.1f", 0);
+          changed |= api.checkbox("Instant Focus On Spotter", &g_uiConfig.reflexInstantFocusOnDetector);
+          changed |= api.checkbox("Freeze Other Cones", &g_uiConfig.reflexFreezeOtherCones);
+          changed |= api.checkbox("Personal High Alert On Escape", &g_uiConfig.reflexEscapePersonalHighAlert);
+          changed |= api.checkbox("Local 1v1 Duel On Non-Lethal Hit", &g_uiConfig.reflexLocalDuelOnNonLethalHit);
+        }
+      }
+
+      if (api.collapsingHeader("NightBlade (Sword Archetype)", 0)) {
+        changed |= api.checkbox("Enable Sword NightBlade", &g_uiConfig.enableSwordNightBlade);
+        if (g_uiConfig.enableSwordNightBlade) {
+          changed |= api.checkbox("Allow Swords In Shroud", &g_uiConfig.allowSwordsInShroud);
+          changed |= api.checkbox("Allow Two-Handed Swords", &g_uiConfig.allowTwoHandedSwords);
+          changed |= api.checkbox("Allow Outside Shroud", &g_uiConfig.nightBladeAllowOutOfShroud);
+          changed |= api.sliderFloat("Cost (Shadow Points)", &g_uiConfig.nightBladeCost, 0.0f, 200.0f, "%.0f", 0);
+          changed |= api.sliderFloat("Base Duration (s)", &g_uiConfig.nightBladeDurationSec, 1.0f, 20.0f, "%.1f", 0);
+          changed |= api.sliderFloat("Max Extended Duration (s)", &g_uiConfig.nightBladeMaxDurationSec, g_uiConfig.nightBladeDurationSec, 30.0f, "%.1f", 0);
+          changed |= api.sliderFloat("Attack Speed Bonus", &g_uiConfig.nightBladeAttackSpeedBonus, 0.0f, 1.0f, "%.2fx", 0);
+          changed |= api.sliderFloat("Shadow Step Range (m)", &g_uiConfig.nightBladeStepRangeMeters, 2.0f, 30.0f, "%.1fm", 0);
+          changed |= api.sliderFloat("Step Stop Offset (u)", &g_uiConfig.nightBladeStepStopOffset, 50.0f, 180.0f, "%.0f", 0);
+          changed |= api.sliderFloat("Step Duration (s)", &g_uiConfig.nightBladeStepDurationSec, 0.06f, 0.50f, "%.2f", 0);
+          changed |= api.sliderFloat("Cleave Range (m)", &g_uiConfig.nightBladeCleaveRangeMeters, 1.5f, 8.0f, "%.1fm", 0);
+          changed |= api.sliderFloat("Cleave Angle (deg)", &g_uiConfig.nightBladeCleaveAngleDeg, 45.0f, 180.0f, "%.0f", 0);
+          changed |= api.sliderFloat("Cleave Damage Mult", &g_uiConfig.nightBladeCleaveDamageMult, 0.10f, 2.0f, "%.2fx", 0);
+          changed |= api.checkbox("Cleave Applies Shadow Mark", &g_uiConfig.nightBladeCleaveAppliesMark);
+          changed |= api.sliderFloat("Extend On Marked Hit (s)", &g_uiConfig.nightBladeExtendOnMarkedSec, 0.0f, 5.0f, "%.2f", 0);
+          changed |= api.sliderFloat("Stamina Restore On Hit", &g_uiConfig.nightBladeStaminaOnHit, 0.0f, 100.0f, "%.0f", 0);
+          changed |= api.sliderFloat("Shroud CD Trim On Hit (s)", &g_uiConfig.nightBladeCdReduceOnHitSec, 0.0f, 5.0f, "%.2f", 0);
+          int vanishKills = static_cast<int>(g_uiConfig.nightBladeVanishKillsRequired);
+          if (api.sliderInt("Vanish Kills Required", &vanishKills, 0, 10, "%d", 0)) {
+            g_uiConfig.nightBladeVanishKillsRequired = static_cast<std::uint32_t>(vanishKills);
+            changed                                  = true;
+          }
+          changed |= api.checkbox("Auto-Enter Shroud On Vanish", &g_uiConfig.nightBladeAutoVanish);
+          changed |= api.checkbox("3D Shadow Crescent Arcs", &g_uiConfig.nightBladeVisualArcs);
         }
       }
 

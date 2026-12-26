@@ -231,6 +231,25 @@ namespace SITD::Engine
     }
   }
 
+  void StealthAudio::PlayNightBladeActivateSound(
+    RE::PlayerCharacter*             player,
+    const Domain::OpenStealthConfig& config) noexcept
+  {
+    if (!config.shadowDashSound || !player) {
+      return;
+    }
+    const auto pos = player->GetPosition();
+    PlaySoundDescriptorAtPos(StealthForms::Get().blinkFallbackSound, &pos);
+  }
+
+  void StealthAudio::PlayNightBladeSwingSound(const RE::NiPoint3& pos, const Domain::OpenStealthConfig& config) noexcept
+  {
+    if (!config.ambushHitSound) {
+      return;
+    }
+    PlaySoundDescriptorAtPos(StealthForms::Get().vanillaSlashSound, &pos);
+  }
+
   void StealthAudio::ArmAmbushDuckTail(float seconds) noexcept
   {
     ambushAudioDuckTimer_ = std::max(ambushAudioDuckTimer_, seconds);

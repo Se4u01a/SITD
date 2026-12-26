@@ -86,9 +86,11 @@ namespace SITD::Engine
       float                            shadowWidgetAlpha{0.0f};
       float                            detectionEyeAlpha{0.0f};
       float                            timeSeconds{0.0f};
-      Domain::AmbushTargetMarker              ambushMarker{};
-      Domain::ShadowPointsState               shadowPoints{};
-      Domain::DetectionEyeSnapshot            detectionEye{};
+      Domain::AmbushTargetMarker                    ambushMarker{};
+      Domain::ShadowPointsState                     shadowPoints{};
+      Domain::DetectionEyeSnapshot                  detectionEye{};
+      Domain::NightBladeState                       nightBlade{};
+      std::vector<Domain::NightBladeSlashVisual>    nightBladeSlashes{};
       Domain::OpenStealthConfig               config{};
       CameraSnapshot                          camera{};
       D3D11DecalFrameData                     d3d11Frame{};

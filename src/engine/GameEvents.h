@@ -17,6 +17,7 @@ namespace SITD::Engine
   {
     std::function<void()>                    onToggleHotkey;
     std::function<void(Domain::WeaponKind)>  onPlayerAttack;
+    std::function<void(bool)>                onNightBladeSwing;
     std::function<void()>                    onSpellCast;
     std::function<void()>                    onActivateObject;
     std::function<void()>                    onDamageTaken;
@@ -25,6 +26,7 @@ namespace SITD::Engine
     std::function<void()>                    onPlayerDodge;
     std::function<void(const char* reason)>  onLifecycleReset;
     std::function<bool()>                    isStealthActive;
+    std::function<bool()>                    isNightBladeActive;
     std::function<Domain::AnchorPose()>      getActiveAnchor;
   };
 
@@ -44,6 +46,14 @@ namespace SITD::Engine
 
     // Returns true if the player has a dagger equipped and no disallowed non-dagger weapon (sword/axe/mace/2H/bow/staff).
     [[nodiscard]] static bool HasValidDaggerLoadout(const RE::PlayerCharacter* player) noexcept;
+    // Returns equipped stealth profile (Dagger / Sword / None) honoring config flags.
+    [[nodiscard]] static Domain::StealthWeaponProfile GetEquippedStealthProfile(
+      const RE::PlayerCharacter*       player,
+      const Domain::OpenStealthConfig* config) noexcept;
+    // Returns true if the player's loadout is permitted to enter/stay in Shroud of Shadow.
+    [[nodiscard]] static bool HasValidStealthLoadout(
+      const RE::PlayerCharacter*       player,
+      const Domain::OpenStealthConfig* config) noexcept;
 
     // Registers ScriptEventSourceHolder sinks (MagicEffect, Hit, Activate, CellLoaded, Death). Call on kDataLoaded.
     static void InitializeDataSinks();

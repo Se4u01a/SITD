@@ -37,7 +37,8 @@ namespace SITD::Domain
     DamageTaken       = 9,
     LifecycleReset    = 10,
     NonDaggerEquip    = 11,
-    OutOfShadowPoints = 12
+    OutOfShadowPoints = 12,
+    NightBladeEntry   = 13
   };
 
   enum class WeaponKind : std::uint8_t
@@ -47,7 +48,17 @@ namespace SITD::Domain
     BowOrCrossbow = 2,
     Unarmed       = 3,
     StaffOrSpell  = 4,
-    ShieldBash    = 5
+    ShieldBash    = 5,
+    Sword         = 6
+  };
+
+  enum class ReflexOutcome : std::uint8_t
+  {
+    None      = 0,
+    Killed    = 1,
+    Escaped   = 2,
+    LocalDuel = 3,
+    Timeout   = 4
   };
 
   enum class CommandType : std::uint8_t
@@ -59,7 +70,9 @@ namespace SITD::Domain
     ExecuteDirectionalDash = 4,
     EnterReflexWindow      = 5,
     ExitReflexWindow       = 6,
-    SpawnDarkMist          = 7
+    SpawnDarkMist          = 7,
+    ActivateNightBlade     = 8,
+    EndNightBlade          = 9
   };
 
   struct Command
@@ -90,6 +103,7 @@ namespace SITD::Domain
     float         playerSneak{0.0f};
     bool          wasHighAlert{false};
     bool          wasBehindEnemy{false};
+    bool          localDuelOnly{false};
 
     // ExecuteShadowDash payload
     std::uint32_t  dashTargetFormId{0};
@@ -105,13 +119,20 @@ namespace SITD::Domain
     float directionalDashStaminaCost{20.0f};
 
     // EnterReflexWindow / ExitReflexWindow payload
-    float         reflexTimeMult{0.35f};
+    float         reflexWorldTimeScale{0.28f};
+    float         reflexPlayerTimeScale{0.75f};
     std::uint32_t reflexSpotterFormId{0u};
     bool          reflexCanceled{false};
+    ReflexOutcome reflexOutcome{ReflexOutcome::None};
 
     // SpawnDarkMist payload
     Vec3  mistPosition{};
     float mistRadius{280.0f};
+
+    // ActivateNightBlade payload
+    float nightBladeDuration{5.0f};
+    float nightBladeAttackSpeedBonus{0.20f};
+    float nightBladeStepDuration{0.16f};
   };
 
   struct StartRequest
@@ -169,6 +190,7 @@ namespace SITD::Domain
     bool                         isPlayerInCombat{false};
     bool                         isHotkeyHeldForDash{false};
     bool                         hasValidAmbushWeapon{true};
+    StealthWeaponProfile         weaponProfile{StealthWeaponProfile::Dagger};
     bool                         isReflexSpotterAlive{true};
     bool                         isReflexSpotterStaggered{false};
     bool                         hasReflexSpotterPosition{false};
@@ -191,8 +213,9 @@ namespace SITD::Domain
   struct HotkeyPressContext
   {
     bool  isInCombat{false};
-    bool  hasValidAmbushWeapon{true};
-    float moveRight{0.0f};
+    bool                 hasValidAmbushWeapon{true};
+    StealthWeaponProfile weaponProfile{StealthWeaponProfile::Dagger};
+    float                moveRight{0.0f};
     float moveForward{0.0f};
     float cameraYawRad{0.0f};
     float currentStamina{100.0f};
@@ -240,10 +263,22 @@ namespace SITD::Domain
       std::vector<Command>* outCommands     = nullptr) noexcept;
     // Immediately activates a free Shroud of Shadow when AutoEnterShroudOnMarkedKill is enabled
     // and a free Shroud charge is ready (consumes the charge both in combat and out of combat).
-    bool TryAutoEnterFreeShroud(bool isInCombat, std::vector<Command>& outCommands);
+    bool TryAutoEnterFreeShroud(bool isInCombat, std::vector<Command>& outCommands, bool fromNightBladeVanish = false);
     // Grants combat hit Shadow Points (any attack with ShadowGainOnHit, plus optional legacy bonuses) and trims CD on marked backstab.
     float OnCombatHit(bool isBehind, bool isMarked) noexcept;
     float OnCombatMeleeHit(bool isBehind, bool isMarked) noexcept;
+    // Resolves Reflex Outcome 3 (non-lethal hit on spotter -> local 1v1 duel without alerting CombatGroup).
+    void OnSpotterNonLethalHit(std::uint32_t targetFormId, std::vector<Command>& outCommands);
+
+    struct NightBladeHitResult
+    {
+      bool  triggered{false};
+      float staminaRestore{0.0f};
+      float extendedSeconds{0.0f};
+      float cooldownReduced{0.0f};
+    };
+    // Grants Sword NightBlade on-hit stamina, optional duration extension on marked target, and CD trim (0.35s ICD).
+    NightBladeHitResult OnNightBladeCleaveHit(bool targetWasAlreadyMarked) noexcept;
     // Grants Shadow Points on combat dodge (enforces internal cooldown).
     float OnPlayerDodge() noexcept;
 
@@ -255,6 +290,11 @@ namespace SITD::Domain
     [[nodiscard]] bool        IsDirectionalDashPaused() const noexcept { return directionalDashPauseRemaining_ > 0.0f; }
     [[nodiscard]] bool                        IsFocusReady() const noexcept { return focusReady_; }
     [[nodiscard]] bool                        CanAffordShadowBlink() const noexcept { return shadowPoints_.CanAfford(config_.shadowBlinkCost, config_); }
+    [[nodiscard]] bool                        CanAffordFocusAction(StealthWeaponProfile profile) const noexcept;
+    [[nodiscard]] StealthWeaponProfile        GetFocusedActionProfile() const noexcept { return focusedActionProfile_; }
+    [[nodiscard]] bool                        IsNightBladeActive() const noexcept { return nightBladeActive_; }
+    [[nodiscard]] float                       GetNightBladeRemaining() const noexcept { return nightBladeRemaining_; }
+    [[nodiscard]] std::uint32_t               GetNightBladeKills() const noexcept { return nightBladeKills_; }
     [[nodiscard]] DetectionEyeState           GetDetectionEyeState() const noexcept { return detectionEye_.state; }
     [[nodiscard]] const DetectionEyeSnapshot& GetDetectionEyeSnapshot() const noexcept { return detectionEye_; }
     [[nodiscard]] bool        IsReflexActive() const noexcept { return reflexActive_; }
@@ -282,6 +322,7 @@ namespace SITD::Domain
 
     // Updates world-space Shadow Turn-Slow Mark visuals (persists even after Shroud ends).
     void SetMarkedEnemies(std::span<const TurnSlowMarkVisual> marks);
+    void SetNightBladeSlashes(std::span<const NightBladeSlashVisual> slashes);
 
     [[nodiscard]] const OpenStealthRenderFrame& GetRenderFrame() const noexcept { return renderFrame_; }
 
@@ -300,6 +341,16 @@ namespace SITD::Domain
       Vec3                  targetPos,
       const ShadowDashPlan& plan,
       std::vector<Command>& outCommands) const;
+    float EmitNightBladeCommand(
+      std::uint32_t         targetFormId,
+      Vec3                  targetPos,
+      const ShadowDashPlan& plan,
+      std::vector<Command>& outCommands) noexcept;
+    void EndNightBladeInternal(std::vector<Command>* outCommands) noexcept;
+    void ResolveSpotterLocalDuel(
+      std::uint32_t         spotterId,
+      Vec3                  playerPos,
+      std::vector<Command>& outCommands);
     StartResult TryEmitDirectionalDash(const HotkeyPressContext& ctx, std::vector<Command>& outCommands);
     void        UpdateCrosshairFocusAndBlink(
       const FrameInput&     input,
@@ -312,7 +363,7 @@ namespace SITD::Domain
       bool              effectiveInCombat,
       bool              playerInMist) noexcept;
     void        ClearAutoFocusState() noexcept;
-    void        CancelReflexWindow(std::vector<Command>* outCommands) noexcept;
+    void        CancelReflexWindow(std::vector<Command>* outCommands, ReflexOutcome outcome = ReflexOutcome::Killed) noexcept;
     void        ApplyGroupHighAlert(
       std::uint32_t                detectorFormId,
       std::uint32_t                combatGroupId,
@@ -348,20 +399,28 @@ namespace SITD::Domain
     float         dashHoldElapsed_{0.0f};
     std::uint32_t dashHoldTargetId_{0u};
     // Passive Auto-Focus & one-button X / directional Shadow Dash (X + X) state.
-    std::uint32_t  focusedTargetId_{0u};
-    float          focusElapsed_{0.0f};
-    float          focusHysteresisRemaining_{0.0f};
-    bool           focusReady_{false};
-    bool           focusReadySoundPlayed_{false};
-    Vec3           focusedPlayerPos_{};
-    Vec3           focusedTargetPos_{};
-    Vec3           focusedTargetTorso_{};
-    ShadowDashPlan focusedDashPlan_{};
-    float          dashDoubleTapRemaining_{0.0f};
-    float          pendingFocusTriggerRemaining_{0.0f};
-    bool           pendingFocusHasValidWeapon_{false};
-    float          directionalDashCooldownRemaining_{0.0f};
-    float          directionalDashPauseRemaining_{0.0f};
+    std::uint32_t        focusedTargetId_{0u};
+    StealthWeaponProfile focusedActionProfile_{StealthWeaponProfile::Dagger};
+    float                focusElapsed_{0.0f};
+    float                focusHysteresisRemaining_{0.0f};
+    bool                 focusReady_{false};
+    bool                 focusReadySoundPlayed_{false};
+    Vec3                 focusedPlayerPos_{};
+    Vec3                 focusedTargetPos_{};
+    Vec3                 focusedTargetTorso_{};
+    ShadowDashPlan       focusedDashPlan_{};
+    float                dashDoubleTapRemaining_{0.0f};
+    float                pendingFocusTriggerRemaining_{0.0f};
+    bool                 pendingFocusHasValidWeapon_{false};
+    StealthWeaponProfile pendingFocusActionProfile_{StealthWeaponProfile::Dagger};
+    float                directionalDashCooldownRemaining_{0.0f};
+    float                directionalDashPauseRemaining_{0.0f};
+    // Sword NightBlade archetype state.
+    bool          nightBladeActive_{false};
+    float         nightBladeRemaining_{0.0f};
+    float         nightBladeMaxDuration_{0.0f};
+    float         nightBladeHitIcdRemaining_{0.0f};
+    std::uint32_t nightBladeKills_{0u};
     // Reflex Window & Dark Mist state.
     bool          reflexActive_{false};
     float         reflexRemaining_{0.0f};

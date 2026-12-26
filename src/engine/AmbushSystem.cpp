@@ -260,10 +260,17 @@ namespace SITD::Engine
         return;
       }
 
-      auto*      weapon                 = hitData->weapon;
-      const bool isRanged               = (weapon && weapon->IsRanged());
-      const bool weaponQualifiesAmbush  = weapon && !isRanged &&
-                                          (g_hooks.config->requireDagger ? weapon->IsOneHandedDagger() : weapon->IsMelee());
+      auto*      weapon  = hitData->weapon;
+      const bool isRanged = (weapon && weapon->IsRanged());
+      const bool isSword = weapon && !isRanged &&
+                           (weapon->IsOneHandedSword() ||
+                            (g_hooks.config->allowTwoHandedSwords && weapon->IsTwoHandedSword()));
+      const bool weaponQualifiesAmbush =
+        weapon && !isRanged &&
+        (g_hooks.config->requireDagger
+           ? (weapon->IsOneHandedDagger() ||
+              (g_hooks.config->enableSwordNightBlade && g_hooks.config->allowSwordsInShroud && isSword))
+           : weapon->IsMelee());
 
       const std::uint32_t targetId     = target->GetFormID();
       const bool          targetMarked = g_hooks.isTargetMarked && g_hooks.isTargetMarked(targetId);
@@ -292,10 +299,25 @@ namespace SITD::Engine
       const Domain::Vec3 targetVec{targetPos.x, targetPos.y, targetPos.z};
       const Domain::Vec3 playerVec{playerPos.x, playerPos.y, playerPos.z};
 
-      // 2. Non-Ambush hits (including arrows/swords): grant universal combat Shadow Points (+3, ICD 0.35s)
+      // 2. Secondary NightBlade shadow crescent cleave wave: apply mark shred/stagger (above),
+      //    scale by NightBladeCleaveDamageMult, grant combat Shadow Points via ICD, do NOT consume AmbushWindow.
+      if (g_hooks.isNightBladeCleaveHit && g_hooks.isNightBladeCleaveHit()) {
+        const float cleaveMult = std::clamp(g_hooks.config->nightBladeCleaveDamageMult, 0.10f, 2.0f);
+        hitData->totalDamage *= cleaveMult;
+        const bool isBehind = Domain::IsPlayerBehindEnemy(targetVec, targetYaw, playerVec);
+        if (g_hooks.onCombatMeleeHit) {
+          g_hooks.onCombatMeleeHit(targetId, isBehind, targetMarked);
+        }
+        return;
+      }
+
+      // 3. Non-Ambush hits (including arrows/swords): grant universal combat Shadow Points (+3, ICD 0.35s)
       //    and optional dagger/melee mark backstab multiplier without consuming Ambush.
       const bool ambushOpen = g_hooks.isAmbushWindowOpen && g_hooks.isAmbushWindowOpen();
       if (!ambushOpen || !weaponQualifiesAmbush) {
+        if (isSword && g_hooks.onNightBladePhysicalHit) {
+          g_hooks.onNightBladePhysicalHit(target, targetMarked);
+        }
         const bool isCombatTarget = target->IsInCombat() || target->IsHostileToActor(player);
         if (!isCombatTarget) {
           return;
@@ -381,6 +403,9 @@ namespace SITD::Engine
         hitData->stagger = 0.0f;
       }
 
+      if (isSword && g_hooks.onNightBladePhysicalHit) {
+        g_hooks.onNightBladePhysicalHit(target, targetMarked);
+      }
       if (g_hooks.onAmbushImpact) {
         g_hooks.onAmbushImpact(player, target, isBackstab);
       }

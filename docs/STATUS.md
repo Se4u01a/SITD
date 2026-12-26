@@ -1,7 +1,7 @@
 # Status — ShadowsInTheDarkness (`SITD`)
 
 ## Быстрое восстановление контекста (Handover)
-- **Текущая веха:** `Этап 11` (`DONE`, `v0.3` ядро) — полностью реализованы `11.1` (экономика `3..8` осколков, реворк `Shadow Mark`, `[Lighting]`), `11.2` (однокнопочный `X`, пассивный авто-фокус `0.50 с`, `Shadow Dash` на `X + X`, `f691efb`), `11.3` (`Reflex Window` `1.20 с` + `Dark Mist` `280 u`, `84cab7e`) и `11.4` (боевой реген `+3.0/с`, point-gated авто-фокус, вне-Шрауд `Shadow Blink`, глаз обнаружения + гейт входа `Lost Sight`, Stamina-`Shadow Dash` только в `Shroud`).
+- **Текущая веха:** `Этап 12.1` (`DONE`, мастер-GDD [GDDv04.md](GDDv04.md)) — реализованы пассивный OOC-реген всегда внутри `Shroud`, векторный символ `∞` вместо `INF`, обновлённый `Reflex Window` (`1.80 с`, `0.28x`/`0.75x`, КД `45.0 с`, 4 исхода, страховка `BSTimer::SetGlobalTimeMultiplier`, внеэкранная дуга `REFLEX`) и архетип меча «Клинок ночи» (`[NightBlade]`, 1H/2H мечи в `Shroud`, `Shadow Step` `12 м`, `+20%` скорости атак `5..8 с`, секторные волны `3.5 м / 115° / 0.80x`, 3D-дуги, HUD-полоса, `2`-kill авто-исчезновение).
 - **Автономность:** `ShadowsInTheDarkness.dll` полностью независим от `SOF9.dll` / `SOF9.esp` и от `WizardingTraversal.esl` (использует собственный минимальный `ShadowsInTheDarkness.esl`, 0 слотов ESP, мастер только `Skyrim.esm`).
 - **Единая команда проверки:** `.\tools\Dev.ps1 check`
 - **Блокеры:** нет.
@@ -13,7 +13,7 @@
   - Добавлен Papyrus API: `scripts/Source/ShadowsInTheDarkness.psc` + скомпилирован `scripts/ShadowsInTheDarkness.pex` (`StartOpenStealth`, `StopOpenStealth`, `ToggleOpenStealth`, `IsOpenStealthActive`, `GetRemainingDuration`, `GetRemainingCooldown`, `GetMaxThreatProgress`, `IsAmbushWindowOpen`), зарегистрирован через `SKSE::GetPapyrusInterface()->Register(...)` в `src/Plugin.cpp`.
   - Добавлен 5-й инвариант `papyrus_sync` в `tools/VerifyInvariants.py`, команда `.\tools\Dev.ps1 papyrus` и деплой/упаковка `Scripts/ShadowsInTheDarkness.pex` + `Scripts/Source/ShadowsInTheDarkness.psc`.
 - **Фактически запущенные автоматические проверки:**
-  - `.\tools\Dev.ps1 check` — **5/5 инвариантов пройдено**, сборка всех 3 таргетов под `/W4 /WX` (0 ошибок, 0 предупреждений), `ShadowsInTheDarkness.Tests` (**1282 assertions passed, 0 failed**).
+  - `.\tools\Dev.ps1 check` — **5/5 инвариантов пройдено**, сборка всех 3 таргетов под `/W4 /WX` (0 ошибок, 0 предупреждений), `ShadowsInTheDarkness.Tests` (**1430 assertions passed, 0 failed**).
 
 ## Подтверждено в реальной / ручной проверке (Skyrim SE `1.5.97`, MO2 `SBORKA`)
 - Прогоны #1–#5 (Этапы 3.1–4.1 + визуал): подтверждены работа хуков, D3D11 постпроцесса, десатурации, мультипликативного освещения земли, тени-фантома, проверки меча и `Shadow Dash`.
@@ -25,6 +25,8 @@
 
 - **Этап 11.1–11.4 (полное ядро `v0.3`):** динамические осколки `3..8`, реген `+3.0/с` в бою (на паузе в `Shroud`), скейл/срез брони/стаггер `Shadow Mark`, динамический свет `[Lighting]`, point-gated пассивный авто-фокус `0.50 с` + вне-Шрауд `Shadow Blink`, глаз обнаружения + гейт `RequireLostSightToEnter=1` (`LostSightDelaySec=0.75`), Stamina-`Shadow Dash` (`X + X`, только в `Shroud`, `20` `Stamina`), `Reflex Window` (`1.20 с`) и `Dark Mist` (`280 u`, `4.0 с`, объёмный D3D11 туман) — задеплоены в `D:\Games\stb\[STB] Mod Organizer\mods\ShadowsInTheDarkness` (профиль `STB`); ожидают ручной проверки в игре.
 
+- **Этап 12.1 (`GDDv04.md`):** пассивный OOC-реген `+2.0/с` в `Shroud`, векторный знак `∞`, асимметричный `Reflex Window` (`1.80 с`, `0.28x`/`0.75x`, КД `45.0 с`, 4 исхода `Killed`/`Escaped`/`LocalDuel`/`Timeout`, внеэкранная дуга `REFLEX`) и «Клинок ночи» для мечей (`[NightBlade]`: `Shadow Step` `12 м`, `+20%` скорости `5..8 с`, волны `3.5 м / 115° / 0.80x`, `+12` `Stamina`, `-0.75 с` КД, `2`-kill Vanish с `Dark Mist` и бесплатным `Shroud`, 3D-дуги и HUD-полоса) — задеплоены в `D:\Games\stb\[STB] Mod Organizer\mods\ShadowsInTheDarkness` (профиль `STB`); ожидают ручной проверки в игре.
+
 ## Следующие шаги
-1. Проверить в игре (`STB` MO2): кейсы `OS-10..OS-12` — глаз обнаружения (`HIDDEN`/`LOST SIGHT`/`DETECTED` + красный блок входа), реген `+3.0/с` в бою, отсутствие ромба при `< 80` очках, вне-Шрауд `Shadow Blink`, Stamina-рывок `X + X` только в `Shroud` (мигание шкалы при `< 20` стамины), `Reflex Window`, `Dark Mist` и динамический свет `[Lighting]`.
-2. Следующие крупные этапы по `GDDv03.md`: `Этап 10` (фантом на удержание `X` `0.35 с`), `Этап 12` («Клинок ночи» для мечей + тактический лук), `Этап 13` (ветка Скрытности + кейворды `SITD_*`).
+1. Проверить в игре (`STB` MO2): кейсы `OS-10..OS-14` — глаз обнаружения + гейт входа, `Shadow Blink` вне `Shroud`, Stamina-`Shadow Dash`, 4 исхода `Reflex Window` + внеэкранный индикатор, `∞` и OOC-реген в `Shroud`, меч «Клинок ночи» (1H/2H, секторные волны, `2`-kill Vanish, 3D-дуги).
+2. Следующие крупные этапы по `GDDv04.md`: `Этап 10` (фантом на удержание `X` `0.35 с`), `Этап 12.2` (тактический лук), `Этап 13` (ветка Скрытности + кейворды `SITD_*`).

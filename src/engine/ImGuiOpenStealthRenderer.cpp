@@ -213,6 +213,30 @@ namespace SITD::Engine
       }
     }
 
+    void DrawInfinitySymbol(
+      const SMF::Api&  api,
+      SMF::ImDrawList* dl,
+      float            cx,
+      float            cy,
+      float            halfW,
+      float            halfH,
+      SMF::ImU32       col,
+      float            thickness)
+    {
+      constexpr int                         kSegs = 28;
+      std::array<SMF::ImVec2, kSegs + 1>    pts{};
+      const float                           yScale = halfH * 2.828f;
+      for (int s = 0; s <= kSegs; ++s) {
+        const float t     = kTwoPi * (static_cast<float>(s) / static_cast<float>(kSegs));
+        const float sinT  = std::sin(t);
+        const float cosT  = std::cos(t);
+        const float denom = 1.0f + sinT * sinT;
+        pts[static_cast<std::size_t>(s)] = SMF::ImVec2{cx + halfW * cosT / denom, cy + yScale * sinT * cosT / denom};
+      }
+      api.addPolyline(dl, pts.data(), kSegs + 1, SMF::PackRGBA(0.0f, 0.0f, 0.0f, 0.85f), SMF::kDrawFlagsNone, thickness + 2.2f);
+      api.addPolyline(dl, pts.data(), kSegs + 1, col, SMF::kDrawFlagsNone, thickness);
+    }
+
     bool ShouldSuppressHud()
     {
       auto* ui = RE::UI::GetSingleton();
@@ -395,6 +419,8 @@ namespace SITD::Engine
     next.detectionEye          = frame.detectionEye;
     next.markedEnemies         = frame.markedEnemies;
     next.darkMistClouds        = frame.darkMistClouds;
+    next.nightBlade            = frame.nightBlade;
+    next.nightBladeSlashes     = frame.nightBladeSlashes;
     next.reflexActive          = frame.reflexActive;
     next.reflexRemaining       = frame.reflexRemaining;
     next.reflexMaxDuration     = frame.reflexMaxDuration;
@@ -404,9 +430,10 @@ namespace SITD::Engine
     const bool hasVisibleMarks = config.enableMarkVisual && !frame.markedEnemies.empty();
     const bool hasMistOrReflex = !frame.darkMistClouds.empty() || frame.reflexActive;
     const bool hasAmbushMark   = config.enableAmbushMark && frame.ambushMarker.valid;
+    const bool hasNightBlade   = frame.nightBlade.active || !frame.nightBladeSlashes.empty();
     const bool needsTime       = config.enableRenderer &&
                                  (frame.isActive || shadowFade_ > 0.002f || hasVisibleMarks || hasMistOrReflex ||
-                                  hasAmbushMark || shadowWidgetAlpha_ > 0.005f || detectionEyeAlpha_ > 0.005f) &&
+                                  hasAmbushMark || hasNightBlade || shadowWidgetAlpha_ > 0.005f || detectionEyeAlpha_ > 0.005f) &&
                                  player;
     if (needsTime) {
       elapsedTime_ += safeDt;
@@ -415,7 +442,8 @@ namespace SITD::Engine
 
     Domain::Vec3 camPos{};
     if (config.enableRenderer &&
-        (frame.isActive || shadowFade_ > 0.002f || hasVisibleMarks || hasMistOrReflex || hasAmbushMark) && player) {
+        (frame.isActive || shadowFade_ > 0.002f || hasVisibleMarks || hasMistOrReflex || hasAmbushMark || hasNightBlade) &&
+        player) {
       if (auto* cam = RE::Main::WorldRootCamera()) {
         std::memcpy(next.camera.worldToCam, cam->GetRuntimeData().worldToCam, sizeof(next.camera.worldToCam));
         next.camera.port      = cam->GetRuntimeData2().port;
@@ -959,12 +987,19 @@ namespace SITD::Engine
           const float inner = 5.2f * pulse;
           const float tick  = 16.5f * pulse;
 
-          const SMF::ImU32 darkBack = SMF::PackRGBA(0.02f, 0.02f, 0.03f, 0.78f);
-          const bool       canBlink = snap.ambushMarker.hasEnoughPoints;
-          const SMF::ImU32 ringCol  = canBlink ? SMF::PackRGBA(0.96f, 0.22f, 0.22f, 0.94f)
-                                               : SMF::PackRGBA(0.54f, 0.34f, 0.36f, 0.72f);
-          const SMF::ImU32 coreCol  = canBlink ? SMF::PackRGBA(1.00f, 0.88f, 0.84f, 0.96f)
-                                               : SMF::PackRGBA(0.68f, 0.58f, 0.60f, 0.78f);
+          const SMF::ImU32 darkBack       = SMF::PackRGBA(0.02f, 0.02f, 0.03f, 0.78f);
+          const bool       canBlink       = snap.ambushMarker.hasEnoughPoints;
+          const bool       isSwordProfile = (snap.ambushMarker.actionProfile == Domain::StealthWeaponProfile::Sword);
+          const SMF::ImU32 ringCol        = canBlink
+                                              ? (isSwordProfile ? SMF::PackRGBA(0.68f, 0.44f, 1.00f, 0.96f)
+                                                                : SMF::PackRGBA(0.96f, 0.22f, 0.22f, 0.94f))
+                                              : (isSwordProfile ? SMF::PackRGBA(0.44f, 0.34f, 0.56f, 0.72f)
+                                                                : SMF::PackRGBA(0.54f, 0.34f, 0.36f, 0.72f));
+          const SMF::ImU32 coreCol        = canBlink
+                                              ? (isSwordProfile ? SMF::PackRGBA(0.92f, 0.86f, 1.00f, 0.96f)
+                                                                : SMF::PackRGBA(1.00f, 0.88f, 0.84f, 0.96f))
+                                              : (isSwordProfile ? SMF::PackRGBA(0.64f, 0.58f, 0.72f, 0.78f)
+                                                                : SMF::PackRGBA(0.68f, 0.58f, 0.60f, 0.78f));
 
           const std::array<SMF::ImVec2, 5> outerDia{
             SMF::ImVec2{pt.x, pt.y - outer},
@@ -1010,10 +1045,12 @@ namespace SITD::Engine
             if (isReady) {
               const float      readyPulse = 0.5f + 0.5f * std::sin(snap.timeSeconds * 11.0f);
               const SMF::ImU32 glowCol    = canBlink
-                                              ? SMF::PackRGBA(1.00f, 0.80f, 0.24f, 0.40f + 0.26f * readyPulse)
+                                              ? (isSwordProfile ? SMF::PackRGBA(0.76f, 0.50f, 1.00f, 0.44f + 0.26f * readyPulse)
+                                                                : SMF::PackRGBA(1.00f, 0.80f, 0.24f, 0.40f + 0.26f * readyPulse))
                                               : SMF::PackRGBA(0.68f, 0.34f, 0.36f, 0.30f + 0.16f * readyPulse);
               const SMF::ImU32 rimReady   = canBlink
-                                              ? SMF::PackRGBA(1.00f, 0.90f, 0.45f, 0.98f)
+                                              ? (isSwordProfile ? SMF::PackRGBA(0.92f, 0.82f, 1.00f, 0.98f)
+                                                                : SMF::PackRGBA(1.00f, 0.90f, 0.45f, 0.98f))
                                               : SMF::PackRGBA(0.76f, 0.46f, 0.46f, 0.82f);
               api.addPolyline(fg, trackPts.data(), kRingSegs + 1, glowCol, SMF::kDrawFlagsNone, 7.2f + 1.8f * readyPulse);
               api.addPolyline(fg, trackPts.data(), kRingSegs + 1, rimReady, SMF::kDrawFlagsNone, 3.2f);
@@ -1032,9 +1069,9 @@ namespace SITD::Engine
                   SMF::ImVec2{pt.x + std::cos(a) * kRingRadius, pt.y + std::sin(a) * kRingRadius};
               }
 
-              const float      arcR     = 0.96f + 0.04f * charge;
-              const float      arcG     = 0.22f + 0.62f * charge;
-              const float      arcB     = 0.22f + 0.08f * charge;
+              const float      arcR     = isSwordProfile ? (0.58f + 0.34f * charge) : (0.96f + 0.04f * charge);
+              const float      arcG     = isSwordProfile ? (0.32f + 0.48f * charge) : (0.22f + 0.62f * charge);
+              const float      arcB     = isSwordProfile ? 1.00f : (0.22f + 0.08f * charge);
               const SMF::ImU32 glowCol  = SMF::PackRGBA(arcR, arcG, arcB, 0.36f + 0.24f * charge);
               const SMF::ImU32 fillCol  = SMF::PackRGBA(arcR, arcG, arcB, 0.96f);
               api.addPolyline(fg, arcPts.data(), activeSegs + 1, glowCol, SMF::kDrawFlagsNone, 6.2f);
@@ -1072,38 +1109,131 @@ namespace SITD::Engine
       }
     }
 
+    // 2c. 3D NightBlade violet-obsidian shadow slash crescent arcs.
+    if (snap.config.nightBladeVisualArcs && !snap.nightBladeSlashes.empty() && snap.camera.valid) {
+      const auto&   m        = snap.camera.worldToCam;
+      const auto&   port     = snap.camera.port;
+      const float   minW     = snap.camera.nearPlane;
+      constexpr int kArcSegs = 20;
+
+      for (const auto& slash : snap.nightBladeSlashes) {
+        const float p = std::clamp(slash.progress, 0.0f, 1.0f);
+        const float fade = std::clamp(std::min(1.0f, p / 0.12f) * (1.0f - p) * 1.15f, 0.0f, 1.0f);
+        if (fade <= 0.01f || slash.rangeUnits <= 10.0f) {
+          continue;
+        }
+
+        const float outerR    = slash.rangeUnits * (0.48f + 0.56f * std::sqrt(p));
+        const float bandW     = outerR * (0.34f - 0.16f * p);
+        const float innerR    = std::max(10.0f, outerR - bandW);
+        const float halfAngle = std::clamp(slash.fullAngleDeg, 20.0f, 180.0f) * 0.5f * kDegToRad;
+        const float tiltSign  = (slash.leftHand ? -1.0f : 1.0f) * (((slash.variant % 2u) == 0u) ? 1.0f : -1.0f);
+        const float baseZ     = slash.origin.z + 72.0f;
+
+        const SMF::ImU32 bodyCol = SMF::PackRGBA(0.18f, 0.08f, 0.34f, 0.48f * fade);
+        const SMF::ImU32 glowCol = SMF::PackRGBA(0.62f, 0.36f, 0.98f, 0.72f * fade);
+        const SMF::ImU32 edgeCol = SMF::PackRGBA(0.92f, 0.86f, 1.00f, 0.94f * fade);
+
+        Domain::Vec3 prevInner{};
+        Domain::Vec3 prevOuter{};
+        bool         hasPrev = false;
+        for (int s = 0; s <= kArcSegs; ++s) {
+          const float u     = -1.0f + 2.0f * (static_cast<float>(s) / static_cast<float>(kArcSegs));
+          const float angle = slash.yawRad + u * halfAngle;
+          const float taper = std::max(0.08f, std::cos(u * std::numbers::pi_v<float> * 0.48f));
+          const float segIn = outerR - (outerR - innerR) * taper;
+          const float zOff  = tiltSign * u * 18.0f;
+          const float sinA  = std::sin(angle);
+          const float cosA  = std::cos(angle);
+          const Domain::Vec3 curInner{slash.origin.x + sinA * segIn, slash.origin.y + cosA * segIn, baseZ + zOff * 0.85f};
+          const Domain::Vec3 curOuter{slash.origin.x + sinA * outerR, slash.origin.y + cosA * outerR, baseZ + zOff};
+          if (hasPrev) {
+            DrawClippedTriangle3D(api, fg, m, port, minW, vpPos, vpSize, prevInner, prevOuter, curOuter, bodyCol);
+            DrawClippedTriangle3D(api, fg, m, port, minW, vpPos, vpSize, prevInner, curOuter, curInner, bodyCol);
+            DrawClippedSegment3D(api, fg, m, port, minW, vpPos, vpSize, prevOuter, curOuter, glowCol, 5.2f * taper + 1.5f);
+            DrawClippedSegment3D(api, fg, m, port, minW, vpPos, vpSize, prevOuter, curOuter, edgeCol, 2.2f * taper + 0.8f);
+          }
+          prevInner = curInner;
+          prevOuter = curOuter;
+          hasPrev   = true;
+        }
+      }
+    }
+
     if (snap.reflexActive && snap.reflexMaxDuration > 1e-3f && snap.camera.valid) {
       const auto&        m    = snap.camera.worldToCam;
       const auto&        port = snap.camera.port;
       const float        minW = snap.camera.nearPlane;
+      const float        frac = std::clamp(snap.reflexRemaining / snap.reflexMaxDuration, 0.0f, 1.0f);
       const Domain::Vec3 spotPos{
         snap.reflexSpotterWorldPos.x, snap.reflexSpotterWorldPos.y, snap.reflexSpotterWorldPos.z + 95.0f};
-      if (ComputeClipW(m, spotPos) > minW) {
-        SMF::ImVec2 pt{};
-        if (ProjectClippedPoint(m, port, vpPos, vpSize, spotPos, pt)) {
-          const float        frac      = std::clamp(snap.reflexRemaining / snap.reflexMaxDuration, 0.0f, 1.0f);
-          constexpr int      kSegs     = 28;
-          constexpr float    kRad      = 24.0f;
-          constexpr float    kStartAng = -std::numbers::pi_v<float> * 0.5f;
-          const int          actSegs   = std::max(1, static_cast<int>(std::ceil(frac * static_cast<float>(kSegs))));
-          std::array<SMF::ImVec2, kSegs + 1> fullPts{};
-          std::array<SMF::ImVec2, kSegs + 1> arcPts{};
-          for (int s = 0; s <= kSegs; ++s) {
-            const float a = kStartAng + kTwoPi * (static_cast<float>(s) / static_cast<float>(kSegs));
-            fullPts[static_cast<std::size_t>(s)] = SMF::ImVec2{pt.x + std::cos(a) * kRad, pt.y + std::sin(a) * kRad};
-          }
-          for (int s = 0; s <= actSegs; ++s) {
-            const float t = (static_cast<float>(s) / static_cast<float>(actSegs)) * frac;
-            const float a = kStartAng + kTwoPi * t;
-            arcPts[static_cast<std::size_t>(s)] = SMF::ImVec2{pt.x + std::cos(a) * kRad, pt.y + std::sin(a) * kRad};
-          }
-          api.addPolyline(fg, fullPts.data(), kSegs + 1, SMF::PackRGBA(0.08f, 0.02f, 0.02f, 0.72f), SMF::kDrawFlagsNone, 5.5f);
-          api.addPolyline(fg, arcPts.data(), actSegs + 1, SMF::PackRGBA(1.0f, 0.52f, 0.14f, 0.96f), SMF::kDrawFlagsNone, 3.2f);
-          const char*       label = "REFLEX";
-          const SMF::ImVec2 tPos{pt.x - 22.0f, pt.y - kRad - 16.0f};
-          api.addText(fg, {tPos.x + 1.0f, tPos.y + 1.0f}, SMF::PackRGBA(0.0f, 0.0f, 0.0f, 0.90f), label, nullptr);
-          api.addText(fg, tPos, SMF::PackRGBA(1.0f, 0.80f, 0.35f, 0.98f), label, nullptr);
+      const float clipW = ComputeClipW(m, spotPos);
+      SMF::ImVec2 pt{};
+      const bool  onScreen = (clipW > minW) && ProjectClippedPoint(m, port, vpPos, vpSize, spotPos, pt) &&
+                             pt.x >= vpPos.x + 16.0f && pt.x <= vpPos.x + vpSize.x - 16.0f &&
+                             pt.y >= vpPos.y + 16.0f && pt.y <= vpPos.y + vpSize.y - 16.0f;
+      if (onScreen) {
+        constexpr int                      kSegs     = 28;
+        constexpr float                    kRad      = 24.0f;
+        constexpr float                    kStartAng = -std::numbers::pi_v<float> * 0.5f;
+        const int                          actSegs   = std::max(1, static_cast<int>(std::ceil(frac * static_cast<float>(kSegs))));
+        std::array<SMF::ImVec2, kSegs + 1> fullPts{};
+        std::array<SMF::ImVec2, kSegs + 1> arcPts{};
+        for (int s = 0; s <= kSegs; ++s) {
+          const float a = kStartAng + kTwoPi * (static_cast<float>(s) / static_cast<float>(kSegs));
+          fullPts[static_cast<std::size_t>(s)] = SMF::ImVec2{pt.x + std::cos(a) * kRad, pt.y + std::sin(a) * kRad};
         }
+        for (int s = 0; s <= actSegs; ++s) {
+          const float t = (static_cast<float>(s) / static_cast<float>(actSegs)) * frac;
+          const float a = kStartAng + kTwoPi * t;
+          arcPts[static_cast<std::size_t>(s)] = SMF::ImVec2{pt.x + std::cos(a) * kRad, pt.y + std::sin(a) * kRad};
+        }
+        api.addPolyline(fg, fullPts.data(), kSegs + 1, SMF::PackRGBA(0.08f, 0.02f, 0.02f, 0.72f), SMF::kDrawFlagsNone, 5.5f);
+        api.addPolyline(fg, arcPts.data(), actSegs + 1, SMF::PackRGBA(1.0f, 0.52f, 0.14f, 0.96f), SMF::kDrawFlagsNone, 3.2f);
+        const char*       label = "REFLEX";
+        const SMF::ImVec2 tPos{pt.x - 22.0f, pt.y - kRad - 16.0f};
+        api.addText(fg, {tPos.x + 1.0f, tPos.y + 1.0f}, SMF::PackRGBA(0.0f, 0.0f, 0.0f, 0.90f), label, nullptr);
+        api.addText(fg, tPos, SMF::PackRGBA(1.0f, 0.80f, 0.35f, 0.98f), label, nullptr);
+      } else {
+        const float clipX = m[0][0] * spotPos.x + m[0][1] * spotPos.y + m[0][2] * spotPos.z + m[0][3];
+        const float clipY = m[1][0] * spotPos.x + m[1][1] * spotPos.y + m[1][2] * spotPos.z + m[1][3];
+        float       dirX  = clipX;
+        float       dirY  = -clipY;
+        if (clipW <= minW) {
+          dirY = std::max(std::fabs(dirY), 0.45f * std::max(1.0f, std::fabs(dirX)));
+        }
+        const float centerAngle = std::atan2(dirY, dirX);
+        const float arcHalfRad  = (20.0f + 10.0f * frac) * kDegToRad;
+        const float cx          = vpPos.x + vpSize.x * 0.5f;
+        const float cy          = vpPos.y + vpSize.y * 0.5f;
+        const float rx          = vpSize.x * 0.36f;
+        const float ry          = vpSize.y * 0.36f;
+        constexpr int                      kArcSegs = 14;
+        std::array<SMF::ImVec2, kArcSegs + 1> pts{};
+        for (int s = 0; s <= kArcSegs; ++s) {
+          const float t = static_cast<float>(s) / static_cast<float>(kArcSegs);
+          const float a = centerAngle - arcHalfRad + (2.0f * arcHalfRad * t);
+          pts[static_cast<std::size_t>(s)] = SMF::ImVec2{cx + std::cos(a) * rx, cy + std::sin(a) * ry};
+        }
+        const float pulse = 0.72f + 0.28f * std::sin(snap.timeSeconds * 16.0f);
+        api.addPolyline(fg, pts.data(), kArcSegs + 1, SMF::PackRGBA(0.08f, 0.02f, 0.02f, 0.78f), SMF::kDrawFlagsNone, 8.5f);
+        api.addPolyline(fg, pts.data(), kArcSegs + 1, SMF::PackRGBA(1.00f, 0.46f, 0.14f, 0.96f * pulse), SMF::kDrawFlagsNone, 4.8f);
+        const float midX = cx + std::cos(centerAngle) * (rx + 14.0f);
+        const float midY = cy + std::sin(centerAngle) * (ry + 14.0f);
+        const float nx   = std::cos(centerAngle);
+        const float ny   = std::sin(centerAngle);
+        const float tx   = -ny;
+        const float ty   = nx;
+        api.addTriangleFilled(
+          fg,
+          {midX, midY},
+          {midX - nx * 11.0f + tx * 8.0f, midY - ny * 11.0f + ty * 8.0f},
+          {midX - nx * 11.0f - tx * 8.0f, midY - ny * 11.0f - ty * 8.0f},
+          SMF::PackRGBA(1.00f, 0.80f, 0.30f, 0.98f));
+        const char*       label = "REFLEX";
+        const SMF::ImVec2 tPos{cx + nx * (rx - 30.0f) - 22.0f, cy + ny * (ry - 30.0f) - 8.0f};
+        api.addText(fg, {tPos.x + 1.0f, tPos.y + 1.0f}, SMF::PackRGBA(0.0f, 0.0f, 0.0f, 0.90f), label, nullptr);
+        api.addText(fg, tPos, SMF::PackRGBA(1.00f, 0.82f, 0.36f, 0.98f), label, nullptr);
       }
     }
 
@@ -1426,12 +1556,14 @@ namespace SITD::Engine
     }
 
     // 4. Compact HUD timer / cooldown bar (shifted above Shadow Shards; avoids duplicate cooldown bar).
-    const bool timerHasWork = snap.isActive || (!showShards && snap.remainingCooldown > 0.01f);
-    if (snap.config.enableHudTimer && timerHasWork) {
+    const bool  timerHasWork = snap.isActive || (!showShards && snap.remainingCooldown > 0.01f);
+    const bool  showTimerBar = snap.config.enableHudTimer && timerHasWork;
+    const float timerBarY    = showShards ? (wCenterY - 34.0f * wScale) : (vpPos.y + vpSize.y * 0.87f);
+    if (showTimerBar) {
       const float barW = 220.0f;
       const float barH = 10.0f;
       const float barX = vpPos.x + (vpSize.x - barW) * 0.5f;
-      const float barY = showShards ? (wCenterY - 34.0f * wScale) : (vpPos.y + vpSize.y * 0.87f);
+      const float barY = timerBarY;
 
       const SMF::ImU32 bgCol     = SMF::PackRGBA(0.05f, 0.05f, 0.08f, 0.72f);
       const SMF::ImU32 borderCol = SMF::PackRGBA(0.75f, 0.80f, 0.90f, 0.55f);
@@ -1439,6 +1571,7 @@ namespace SITD::Engine
       float      fillFrac = 0.0f;
       SMF::ImU32 fillCol  = SMF::PackRGBA(0.55f, 0.65f, 0.95f, 0.85f);
       char       label[64]{};
+      bool       drawInfIcon = false;
 
       if (snap.isActive) {
         const float threat = std::clamp(snap.maxThreatProgress, 0.0f, 1.0f);
@@ -1448,7 +1581,8 @@ namespace SITD::Engine
                                                    : 0.0f);
         fillCol = SMF::PackRGBA(0.45f + 0.55f * threat, 0.62f * (1.0f - threat) + 0.16f * threat, 0.95f * (1.0f - threat) + 0.16f * threat, 0.90f);
         if (snap.isUnlimited) {
-          std::snprintf(label, sizeof(label), "Shroud of Shadow  INF");
+          std::snprintf(label, sizeof(label), "Shroud of Shadow");
+          drawInfIcon = true;
         } else {
           std::snprintf(label, sizeof(label), "Shroud of Shadow  %.1fs", snap.remainingDuration);
         }
@@ -1467,6 +1601,41 @@ namespace SITD::Engine
       const SMF::ImVec2 textPos{barX, barY - 18.0f};
       api.addText(fg, {textPos.x + 1.0f, textPos.y + 1.0f}, SMF::PackRGBA(0.0f, 0.0f, 0.0f, 0.85f), label, nullptr);
       api.addText(fg, textPos, SMF::PackRGBA(0.92f, 0.95f, 1.0f, 0.95f), label, nullptr);
+      if (drawInfIcon) {
+        DrawInfinitySymbol(api, fg, barX + barW - 12.0f, barY - 10.5f, 9.5f, 4.4f, SMF::PackRGBA(0.92f, 0.95f, 1.0f, 0.95f), 1.7f);
+      }
+    }
+
+    // 5. Compact NightBlade HUD micro-bar (violet-indigo timer + Vanish kill pips).
+    if (snap.config.enableSwordNightBlade && snap.nightBlade.active && snap.nightBlade.maxDuration > 1e-3f) {
+      const float nbW = 184.0f;
+      const float nbH = 7.0f;
+      const float nbX = vpPos.x + (vpSize.x - nbW) * 0.5f;
+      const float nbY = showTimerBar ? (timerBarY - 36.0f) : (showShards ? (wCenterY - 34.0f * wScale) : (vpPos.y + vpSize.y * 0.84f));
+      const float nbFrac = std::clamp(snap.nightBlade.remainingSeconds / snap.nightBlade.maxDuration, 0.0f, 1.0f);
+
+      api.addRectFilled(fg, {nbX, nbY}, {nbX + nbW, nbY + nbH}, SMF::PackRGBA(0.05f, 0.03f, 0.10f, 0.78f), 3.0f, SMF::kDrawFlagsNone);
+      if (nbFrac > 0.005f) {
+        api.addRectFilled(fg, {nbX, nbY}, {nbX + nbW * nbFrac, nbY + nbH}, SMF::PackRGBA(0.68f, 0.42f, 1.00f, 0.92f), 3.0f, SMF::kDrawFlagsNone);
+      }
+      api.addRect(fg, {nbX, nbY}, {nbX + nbW, nbY + nbH}, SMF::PackRGBA(0.84f, 0.74f, 1.00f, 0.65f), 3.0f, SMF::kDrawFlagsNone, 1.0f);
+
+      char nbLabel[48]{};
+      std::snprintf(nbLabel, sizeof(nbLabel), "NIGHTBLADE  %.1fs", snap.nightBlade.remainingSeconds);
+      const SMF::ImVec2 nbTextPos{nbX, nbY - 16.0f};
+      api.addText(fg, {nbTextPos.x + 1.0f, nbTextPos.y + 1.0f}, SMF::PackRGBA(0.0f, 0.0f, 0.0f, 0.88f), nbLabel, nullptr);
+      api.addText(fg, nbTextPos, SMF::PackRGBA(0.88f, 0.76f, 1.00f, 0.96f), nbLabel, nullptr);
+
+      const int reqKills = static_cast<int>(std::clamp(snap.nightBlade.vanishKillsRequired, 0u, 6u));
+      for (int i = 0; i < reqKills; ++i) {
+        const bool       filled = (static_cast<std::uint32_t>(i) < snap.nightBlade.killsDuringWindow);
+        const float      pipX   = nbX + nbW - 6.0f - static_cast<float>(reqKills - 1 - i) * 14.0f;
+        const float      pipY   = nbY - 9.0f;
+        const SMF::ImU32 pipCol = filled ? SMF::PackRGBA(0.88f, 0.62f, 1.00f, 0.98f)
+                                         : SMF::PackRGBA(0.14f, 0.10f, 0.22f, 0.72f);
+        DrawShardFilled(api, fg, pipX, pipY, 5.2f, 5.2f, 1.0f, SMF::PackRGBA(0.0f, 0.0f, 0.0f, 0.72f));
+        DrawShardFilled(api, fg, pipX, pipY, 4.0f, 4.0f, 1.0f, pipCol);
+      }
     }
   }
 }  // namespace SITD::Engine

@@ -3,6 +3,7 @@
 #include "domain/BackstabDebuff.h"
 #include "domain/DetectionFormula.h"
 #include "domain/DetectionSnapshot.h"
+#include "domain/NightBlade.h"
 #include "domain/OpenStealthConfig.h"
 #include "domain/OpenStealthController.h"
 
@@ -126,6 +127,36 @@ namespace
     EXPECT(NearlyEqual(defaults.ambushDamageMult, 1.0f));
     EXPECT(NearlyEqual(defaults.immuneBackstabMult, 1.60f));
     EXPECT(NearlyEqual(defaults.markBackstabDamageMult, 1.20f));
+    EXPECT(defaults.enableReflexWindow);
+    EXPECT(NearlyEqual(defaults.reflexDurationRealSec, 1.80f));
+    EXPECT(NearlyEqual(defaults.reflexWorldTimeScale, 0.28f));
+    EXPECT(NearlyEqual(defaults.reflexPlayerTimeScale, 0.75f));
+    EXPECT(NearlyEqual(defaults.reflexCooldownSec, 45.0f));
+    EXPECT(defaults.reflexInstantFocusOnDetector);
+    EXPECT(defaults.reflexFreezeOtherCones);
+    EXPECT(defaults.reflexEscapePersonalHighAlert);
+    EXPECT(defaults.reflexLocalDuelOnNonLethalHit);
+    EXPECT(defaults.enableSwordNightBlade);
+    EXPECT(defaults.allowSwordsInShroud);
+    EXPECT(defaults.allowTwoHandedSwords);
+    EXPECT(defaults.nightBladeAllowOutOfShroud);
+    EXPECT(NearlyEqual(defaults.nightBladeCost, 40.0f));
+    EXPECT(NearlyEqual(defaults.nightBladeDurationSec, 5.0f));
+    EXPECT(NearlyEqual(defaults.nightBladeMaxDurationSec, 8.0f));
+    EXPECT(NearlyEqual(defaults.nightBladeAttackSpeedBonus, 0.20f));
+    EXPECT(NearlyEqual(defaults.nightBladeStepRangeMeters, 12.0f));
+    EXPECT(NearlyEqual(defaults.nightBladeStepStopOffset, 95.0f));
+    EXPECT(NearlyEqual(defaults.nightBladeStepDurationSec, 0.16f));
+    EXPECT(NearlyEqual(defaults.nightBladeCleaveRangeMeters, 3.5f));
+    EXPECT(NearlyEqual(defaults.nightBladeCleaveAngleDeg, 115.0f));
+    EXPECT(NearlyEqual(defaults.nightBladeCleaveDamageMult, 0.80f));
+    EXPECT(defaults.nightBladeCleaveAppliesMark);
+    EXPECT(NearlyEqual(defaults.nightBladeExtendOnMarkedSec, 0.75f));
+    EXPECT(NearlyEqual(defaults.nightBladeStaminaOnHit, 12.0f));
+    EXPECT(NearlyEqual(defaults.nightBladeCdReduceOnHitSec, 0.75f));
+    EXPECT(defaults.nightBladeVanishKillsRequired == 2u);
+    EXPECT(defaults.nightBladeAutoVanish);
+    EXPECT(defaults.nightBladeVisualArcs);
     EXPECT(defaults.enableDynamicLighting);
     EXPECT(NearlyEqual(defaults.lightMinLevel, 15.0f));
     EXPECT(NearlyEqual(defaults.lightMaxLevel, 95.0f));
@@ -1700,7 +1731,7 @@ ShadowWidgetScale=0.1
     EXPECT(NearlyEqual(ctrl.GetShadowPoints(), 81.0f));
     EXPECT(ctrl.GetRenderFrame().shadowPoints.isDraining);
 
-    // Passive regen is paused while active; drain continues until OutOfShadowPoints triggers CombatCooldown=4.0s.
+    // Combat passive regen is paused while active; drain continues until OutOfShadowPoints triggers CombatCooldown=4.0s.
     in.deltaSeconds = 1.0f;
     for (int i = 0; i < 12 && ctrl.IsActive(); ++i) {
       cmds.clear();
@@ -1728,6 +1759,20 @@ ShadowWidgetScale=0.1
     EXPECT(NearlyEqual(ctrl.GetShadowPoints(), 24.0f));
     EXPECT(ctrl.ToggleHotkey(cmds, /*isInCombat=*/true) == StartResult::Accepted);
     EXPECT(NearlyEqual(ctrl.GetShadowPoints(), 9.0f));
+
+    // 5. GDDv04: out-of-combat passive regen ALWAYS runs, even while inside Shroud!
+    ctrl.Stop(BreakReason::ManualToggle, cmds);
+    in.isPlayerInCombat = false;
+    in.deltaSeconds     = 1.0f;
+    for (int i = 0; i < 4; ++i) {
+      ctrl.Tick(in, cmds);  // wait out 4s combat cooldown, restores +48 -> 57.0
+    }
+    EXPECT(NearlyEqual(ctrl.GetShadowPoints(), 57.0f));
+    EXPECT(ctrl.ToggleHotkey(cmds, /*isInCombat=*/false) == StartResult::Accepted);
+    EXPECT(ctrl.IsActive());
+    ctrl.Tick(in, cmds);
+    EXPECT(NearlyEqual(ctrl.GetShadowPoints(), 69.0f));
+    EXPECT(ctrl.GetRenderFrame().shadowPoints.isRegenerating);
   }
 
   void TestShadowPointsRecoveryActionsAndIcd()
@@ -2100,7 +2145,8 @@ ShadowBlinkCost=800.0
     (void)zCtrl.OnPlayerKill(901u);
     EXPECT(NearlyEqual(zCtrl.GetShadowPoints(), 40.0f));
 
-    // With default regen (2.0/s OOC, paused inside Shroud), passive regen restores all the way up to 100.0 when inactive.
+    // With default regen (2.0/s OOC always active even in Shroud; combat regen paused inside Shroud),
+    // passive regen restores all the way up to 100.0 when inactive.
     zCtrl.SetConfig(bal);
     zIn.isPlayerInCombat = false;
     zIn.deltaSeconds     = 1.0f;
@@ -3140,58 +3186,112 @@ DashDissolveAlpha=0.0
   {
     using namespace SITD::Domain;
 
-    // 1. INI parsing & sanitization for [ReflexWindow].
+    // 1. INI parsing & sanitization for [ReflexWindow] (GDDv04 §5.3).
     const auto parsed = ParseIniConfig(R"(
 [ReflexWindow]
 EnableReflexWindow=0
-ReflexDurationSec=1.80
-ReflexTimeMult=0.25
+ReflexDurationRealSec=2.10
+ReflexWorldTimeScale=0.25
+ReflexPlayerTimeScale=0.80
 ReflexCooldownSec=40.0
+ReflexInstantFocusOnDetector=0
+ReflexFreezeOtherCones=0
+ReflexEscapePersonalHighAlert=0
+ReflexLocalDuelOnNonLethalHit=0
 )");
     EXPECT(!parsed.enableReflexWindow);
-    EXPECT(NearlyEqual(parsed.reflexDurationSec, 1.80f));
-    EXPECT(NearlyEqual(parsed.reflexTimeMult, 0.25f));
+    EXPECT(NearlyEqual(parsed.reflexDurationRealSec, 2.10f));
+    EXPECT(NearlyEqual(parsed.reflexWorldTimeScale, 0.25f));
+    EXPECT(NearlyEqual(parsed.reflexPlayerTimeScale, 0.80f));
     EXPECT(NearlyEqual(parsed.reflexCooldownSec, 40.0f));
+    EXPECT(!parsed.reflexInstantFocusOnDetector);
+    EXPECT(!parsed.reflexFreezeOtherCones);
+    EXPECT(!parsed.reflexEscapePersonalHighAlert);
+    EXPECT(!parsed.reflexLocalDuelOnNonLethalHit);
 
     const auto clamped = ParseIniConfig(R"(
 [ReflexWindow]
-ReflexDurationSec=99.0
-ReflexTimeMult=0.01
+ReflexDurationRealSec=99.0
+ReflexWorldTimeScale=0.01
+ReflexPlayerTimeScale=0.05
 ReflexCooldownSec=-5.0
 )");
-    EXPECT(NearlyEqual(clamped.reflexDurationSec, 5.0f));
-    EXPECT(NearlyEqual(clamped.reflexTimeMult, 0.10f));
+    EXPECT(NearlyEqual(clamped.reflexDurationRealSec, 5.0f));
+    EXPECT(NearlyEqual(clamped.reflexWorldTimeScale, 0.05f));
+    EXPECT(NearlyEqual(clamped.reflexPlayerTimeScale, 0.20f));
     EXPECT(NearlyEqual(clamped.reflexCooldownSec, 0.0f));
 
-    // 2. Full cone opens Reflex Window (keeps Shroud active, NO RevealToEnemy, ticks on realDeltaSeconds).
+    // 2. Hostile non-combat non-HighAlert gate: neutral or already-in-combat NPC skips Reflex.
     OpenStealthConfig cfg{};
-    cfg.cooldown             = 0.0f;
-    cfg.combatCooldown       = 0.0f;
-    cfg.baseFillSpeed        = 2.0f;
-    cfg.closeActivationRatio = 0.0f;
-    cfg.highAlertDuration    = 7.0f;
-    cfg.enableReflexWindow   = true;
-    cfg.reflexDurationSec    = 1.20f;
-    cfg.reflexTimeMult       = 0.35f;
-    cfg.reflexCooldownSec    = 25.0f;
+    cfg.shadowScaleMaxWithSneak       = false;
+    cfg.cooldown                      = 0.0f;
+    cfg.combatCooldown                = 0.0f;
+    cfg.baseFillSpeed                 = 2.0f;
+    cfg.closeActivationRatio          = 0.0f;
+    cfg.highAlertDuration             = 7.0f;
+    cfg.enableReflexWindow            = true;
+    cfg.reflexDurationRealSec         = 1.20f;
+    cfg.reflexWorldTimeScale          = 0.28f;
+    cfg.reflexPlayerTimeScale         = 0.75f;
+    cfg.reflexCooldownSec             = 25.0f;
+    cfg.reflexInstantFocusOnDetector  = true;
+    cfg.reflexFreezeOtherCones        = true;
+    cfg.reflexEscapePersonalHighAlert = true;
+    cfg.reflexLocalDuelOnNonLethalHit = true;
 
+    std::vector<Command> cmds;
+    {
+      OpenStealthController neutCtrl(cfg);
+      std::vector<EnemySample> neutral{
+        EnemySample{399u, 0u, {0.0f, 200.0f, 0.0f}, std::numbers::pi_v<float>, 10.0f, true, false, false},
+      };
+      FrameInput nIn{};
+      nIn.deltaSeconds     = 0.80f;
+      nIn.realDeltaSeconds = 0.80f;
+      nIn.enemies          = neutral;
+      EXPECT(neutCtrl.ToggleHotkey(cmds, false) == StartResult::Accepted);
+      neutCtrl.Tick(nIn, cmds);
+      EXPECT(!neutCtrl.IsReflexActive());
+      EXPECT(!neutCtrl.IsActive());
+    }
+    {
+      OpenStealthController combatCtrl(cfg);
+      std::vector<EnemySample> inCombat{
+        EnemySample{398u, 77u, {0.0f, 200.0f, 0.0f}, std::numbers::pi_v<float>, 10.0f, true, true, true},
+      };
+      FrameInput cIn{};
+      cIn.deltaSeconds     = 0.80f;
+      cIn.realDeltaSeconds = 0.80f;
+      cIn.enemies          = inCombat;
+      cmds.clear();
+      EXPECT(combatCtrl.ToggleHotkey(cmds, false) == StartResult::Accepted);
+      combatCtrl.Tick(cIn, cmds);
+      EXPECT(!combatCtrl.IsReflexActive());
+      EXPECT(!combatCtrl.IsActive());
+    }
+
+    // 3. Full cone opens Reflex Window (asymmetric time scales, freezes other cones, instant Focus on detector).
     OpenStealthController ctrl(cfg);
-    std::vector<Command>  cmds;
     std::vector<EnemySample> enemies{
       EnemySample{401u, 77u, {0.0f, 200.0f, 0.0f}, std::numbers::pi_v<float>, 10.0f, true, true, false},
-      EnemySample{402u, 77u, {800.0f, 0.0f, 0.0f}, 0.0f, 10.0f, false, true, false},
+      EnemySample{402u, 77u, {320.0f, 0.0f, 0.0f}, -std::numbers::pi_v<float> * 0.5f, 10.0f, true, true, false},
     };
+    cmds.clear();
     EXPECT(ctrl.ToggleHotkey(cmds, false) == StartResult::Accepted);
 
     FrameInput in{};
-    in.deltaSeconds     = 0.80f;
-    in.realDeltaSeconds = 0.80f;
+    in.deltaSeconds     = 0.05f;
+    in.realDeltaSeconds = 0.05f;
     in.playerPosition   = {0.0f, 0.0f, 0.0f};
     in.playerSneak      = 15.0f;
     in.enemies          = enemies;
-    cmds.clear();
-    ctrl.Tick(in, cmds);
+    for (int s = 0; s < 25 && !ctrl.IsReflexActive(); ++s) {
+      cmds.clear();
+      ctrl.Tick(in, cmds);
+    }
 
+    const float allyAtReflexOpen = ctrl.GetEnemyConeProgress(402u);
+    EXPECT(allyAtReflexOpen > 0.05f && allyAtReflexOpen < 0.99f);
     EXPECT(ctrl.IsActive());
     EXPECT(ctrl.IsReflexActive());
     EXPECT(ctrl.GetReflexSpotterFormId() == 401u);
@@ -3200,22 +3300,34 @@ ReflexCooldownSec=-5.0
     EXPECT(ctrl.GetRenderFrame().enemies[0].isReflexSpotter);
     bool sawEnter = false, sawReveal = false;
     for (const auto& c : cmds) {
-      if (c.type == CommandType::EnterReflexWindow && c.reflexSpotterFormId == 401u) sawEnter = true;
+      if (c.type == CommandType::EnterReflexWindow && c.reflexSpotterFormId == 401u &&
+          NearlyEqual(c.reflexWorldTimeScale, 0.28f) && NearlyEqual(c.reflexPlayerTimeScale, 0.75f)) {
+        sawEnter = true;
+      }
       if (c.type == CommandType::RevealToEnemy) sawReveal = true;
     }
     EXPECT(sawEnter && !sawReveal);
 
-    // Slowed game deltaSeconds (0.10s) does NOT slow Reflex countdown (realDeltaSeconds = 0.60s).
-    in.deltaSeconds     = 0.10f;
-    in.realDeltaSeconds = 0.60f;
+    // Slowed game deltaSeconds (0.10s) ticks Reflex on realDeltaSeconds (0.60s), freezes ally 402 cone,
+    // and grants instant 100% Auto-Focus when aiming at the spotter!
+    in.deltaSeconds         = 0.10f;
+    in.realDeltaSeconds     = 0.60f;
+    in.hasValidAmbushWeapon = true;
+    in.hasCrosshairTarget   = true;
+    in.crosshairTarget      = CrosshairTargetSample{401u, {0.0f, 200.0f, 0.0f}, {0.0f, 200.0f, 80.0f}, std::numbers::pi_v<float>, 10.0f, true, false, true};
     cmds.clear();
     ctrl.Tick(in, cmds);
     EXPECT(ctrl.IsReflexActive());
     EXPECT(NearlyEqual(ctrl.GetReflexRemaining(), 0.60f));
+    EXPECT(NearlyEqual(ctrl.GetEnemyConeProgress(402u), allyAtReflexOpen));
+    EXPECT(ctrl.GetRenderFrame().ambushMarker.valid);
+    EXPECT(ctrl.GetRenderFrame().ambushMarker.focusReady);
+    EXPECT(NearlyEqual(ctrl.GetRenderFrame().ambushMarker.chargeProgress, 1.0f));
 
-    // Timeout emits ExitReflexWindow(canceled=false) + RevealToEnemy + HighAlert on CombatGroup + DetectedByCone.
-    in.deltaSeconds     = 0.25f;
-    in.realDeltaSeconds = 0.70f;
+    // Outcome 4 (Timeout): emits ExitReflexWindow(Timeout) + group RevealToEnemy + HighAlert on CombatGroup.
+    in.hasCrosshairTarget = false;
+    in.deltaSeconds       = 0.25f;
+    in.realDeltaSeconds   = 0.70f;
     cmds.clear();
     ctrl.Tick(in, cmds);
     EXPECT(!ctrl.IsReflexActive());
@@ -3225,8 +3337,8 @@ ReflexCooldownSec=-5.0
     EXPECT(ctrl.IsEnemyHighAlert(402u));
     bool sawExitTimeout = false, sawRevealTimeout = false;
     for (const auto& c : cmds) {
-      if (c.type == CommandType::ExitReflexWindow && !c.reflexCanceled) sawExitTimeout = true;
-      if (c.type == CommandType::RevealToEnemy && c.detectorFormId == 401u) sawRevealTimeout = true;
+      if (c.type == CommandType::ExitReflexWindow && !c.reflexCanceled && c.reflexOutcome == ReflexOutcome::Timeout) sawExitTimeout = true;
+      if (c.type == CommandType::RevealToEnemy && c.detectorFormId == 401u && !c.localDuelOnly) sawRevealTimeout = true;
     }
     EXPECT(sawExitTimeout && sawRevealTimeout);
 
@@ -3240,7 +3352,7 @@ ReflexCooldownSec=-5.0
     EXPECT(!ctrl.IsReflexActive());
     EXPECT(!ctrl.IsActive());
 
-    // 3. Cancellation by stagger resets spotter cone to 0 with NO HighAlert.
+    // 4. Outcome 3 (LocalDuel): non-lethal stagger/hit starts 1v1 duel ONLY on spotter (no group HighAlert).
     OpenStealthController stagCtrl(cfg);
     cmds.clear();
     EXPECT(stagCtrl.ToggleHotkey(cmds, false) == StartResult::Accepted);
@@ -3252,17 +3364,65 @@ ReflexCooldownSec=-5.0
     cmds.clear();
     stagCtrl.Tick(in, cmds);
     EXPECT(!stagCtrl.IsReflexActive());
-    EXPECT(stagCtrl.IsActive());
+    EXPECT(!stagCtrl.IsActive());
     EXPECT(NearlyEqual(stagCtrl.GetEnemyConeProgress(401u), 0.0f));
     EXPECT(!stagCtrl.IsEnemyHighAlert(401u));
-    bool sawCancel = false;
+    EXPECT(!stagCtrl.IsEnemyHighAlert(402u));
+    bool sawLocalDuel = false, sawLocalReveal = false;
     for (const auto& c : cmds) {
-      if (c.type == CommandType::ExitReflexWindow && c.reflexCanceled) sawCancel = true;
+      if (c.type == CommandType::ExitReflexWindow && c.reflexCanceled && c.reflexOutcome == ReflexOutcome::LocalDuel) sawLocalDuel = true;
+      if (c.type == CommandType::RevealToEnemy && c.localDuelOnly && c.combatGroupId == 0u) sawLocalReveal = true;
     }
-    EXPECT(sawCancel);
+    EXPECT(sawLocalDuel && sawLocalReveal);
 
-    // 4. Reflex survives DaggerAttack so player can swing/blink to kill the spotter and cancel alert!
+    // Also verify OnSpotterNonLethalHit direct path.
+    OpenStealthController hitDuelCtrl(cfg);
+    in.isReflexSpotterStaggered = false;
+    in.deltaSeconds             = 0.80f;
+    in.realDeltaSeconds         = 0.80f;
+    cmds.clear();
+    EXPECT(hitDuelCtrl.ToggleHotkey(cmds, false) == StartResult::Accepted);
+    hitDuelCtrl.Tick(in, cmds);
+    EXPECT(hitDuelCtrl.IsReflexActive());
+    cmds.clear();
+    hitDuelCtrl.OnSpotterNonLethalHit(401u, cmds);
+    EXPECT(!hitDuelCtrl.IsReflexActive());
+    bool sawHitLocalDuel = false;
+    for (const auto& c : cmds) {
+      if (c.type == CommandType::RevealToEnemy && c.localDuelOnly && c.combatGroupId == 0u) sawHitLocalDuel = true;
+    }
+    EXPECT(sawHitLocalDuel);
+
+    // 5. Outcome 2 (Escaped): slipping behind spotter exits Reflex with personal HighAlert on spotter ONLY.
+    OpenStealthController escCtrl(cfg);
+    std::vector<EnemySample> escEnemies{
+      enemies[0],
+      EnemySample{402u, 77u, {800.0f, 0.0f, 0.0f}, std::numbers::pi_v<float> * 0.5f, 10.0f, false, true, false},
+    };
+    in.enemies = escEnemies;
+    cmds.clear();
+    EXPECT(escCtrl.ToggleHotkey(cmds, false) == StartResult::Accepted);
+    escCtrl.Tick(in, cmds);
+    EXPECT(escCtrl.IsReflexActive());
+    in.playerPosition   = {0.0f, 320.0f, 0.0f};  // behind spotter facing South
+    in.deltaSeconds     = 0.05f;
+    in.realDeltaSeconds = 0.05f;
+    cmds.clear();
+    escCtrl.Tick(in, cmds);
+    in.enemies = enemies;
+    EXPECT(!escCtrl.IsReflexActive());
+    EXPECT(escCtrl.IsActive());
+    EXPECT(escCtrl.IsEnemyHighAlert(401u));
+    EXPECT(!escCtrl.IsEnemyHighAlert(402u));
+    bool sawEscaped = false;
+    for (const auto& c : cmds) {
+      if (c.type == CommandType::ExitReflexWindow && c.reflexCanceled && c.reflexOutcome == ReflexOutcome::Escaped) sawEscaped = true;
+    }
+    EXPECT(sawEscaped);
+
+    // 6. Outcome 1 (Killed): Reflex survives DaggerAttack so player can kill spotter with zero HighAlert!
     OpenStealthController killCtrl(cfg);
+    in.playerPosition           = {0.0f, 0.0f, 0.0f};
     in.isReflexSpotterStaggered = false;
     in.deltaSeconds             = 0.80f;
     in.realDeltaSeconds         = 0.80f;
@@ -3281,6 +3441,254 @@ ReflexCooldownSec=-5.0
     EXPECT(!killCtrl.IsReflexActive());
     EXPECT(!killCtrl.IsEnemyHighAlert(401u));
     EXPECT(!killCtrl.IsEnemyHighAlert(402u));
+    bool sawKilled = false;
+    for (const auto& c : cmds) {
+      if (c.type == CommandType::ExitReflexWindow && c.reflexCanceled && c.reflexOutcome == ReflexOutcome::Killed) sawKilled = true;
+    }
+    EXPECT(sawKilled);
+  }
+
+  void TestSwordNightBladeArchetypeAndCleave()
+  {
+    using namespace SITD::Domain;
+
+    // 1. [NightBlade] INI parsing & clamping.
+    const auto parsed = ParseIniConfig(R"(
+[NightBlade]
+EnableSwordNightBlade=0
+AllowSwordsInShroud=0
+AllowTwoHandedSwords=0
+NightBladeAllowOutOfShroud=0
+NightBladeCost=35.0
+NightBladeDurationSec=6.0
+NightBladeMaxDurationSec=10.0
+NightBladeAttackSpeedBonus=0.25
+NightBladeStepRangeMeters=14.0
+NightBladeStepStopOffset=105.0
+NightBladeStepDurationSec=0.20
+NightBladeCleaveRangeMeters=4.0
+NightBladeCleaveAngleDeg=120.0
+NightBladeCleaveDamageMult=0.75
+NightBladeCleaveAppliesMark=0
+NightBladeExtendOnMarkedSec=1.0
+NightBladeStaminaOnHit=15.0
+NightBladeCdReduceOnHitSec=1.25
+NightBladeVanishKillsRequired=3
+NightBladeAutoVanish=0
+NightBladeVisualArcs=0
+)");
+    EXPECT(!parsed.enableSwordNightBlade);
+    EXPECT(!parsed.allowSwordsInShroud);
+    EXPECT(!parsed.allowTwoHandedSwords);
+    EXPECT(!parsed.nightBladeAllowOutOfShroud);
+    EXPECT(NearlyEqual(parsed.nightBladeCost, 35.0f));
+    EXPECT(NearlyEqual(parsed.nightBladeDurationSec, 6.0f));
+    EXPECT(NearlyEqual(parsed.nightBladeMaxDurationSec, 10.0f));
+    EXPECT(NearlyEqual(parsed.nightBladeAttackSpeedBonus, 0.25f));
+    EXPECT(NearlyEqual(parsed.nightBladeStepRangeMeters, 14.0f));
+    EXPECT(NearlyEqual(parsed.nightBladeStepStopOffset, 105.0f));
+    EXPECT(NearlyEqual(parsed.nightBladeStepDurationSec, 0.20f));
+    EXPECT(NearlyEqual(parsed.nightBladeCleaveRangeMeters, 4.0f));
+    EXPECT(NearlyEqual(parsed.nightBladeCleaveAngleDeg, 120.0f));
+    EXPECT(NearlyEqual(parsed.nightBladeCleaveDamageMult, 0.75f));
+    EXPECT(!parsed.nightBladeCleaveAppliesMark);
+    EXPECT(NearlyEqual(parsed.nightBladeExtendOnMarkedSec, 1.0f));
+    EXPECT(NearlyEqual(parsed.nightBladeStaminaOnHit, 15.0f));
+    EXPECT(NearlyEqual(parsed.nightBladeCdReduceOnHitSec, 1.25f));
+    EXPECT(parsed.nightBladeVanishKillsRequired == 3u);
+    EXPECT(!parsed.nightBladeAutoVanish);
+    EXPECT(!parsed.nightBladeVisualArcs);
+
+    const auto clamped = ParseIniConfig(R"(
+[NightBlade]
+NightBladeDurationSec=9.0
+NightBladeMaxDurationSec=4.0
+NightBladeStepRangeMeters=99.0
+NightBladeCleaveAngleDeg=10.0
+NightBladeVanishKillsRequired=99
+)");
+    EXPECT(NearlyEqual(clamped.nightBladeDurationSec, 9.0f));
+    EXPECT(NearlyEqual(clamped.nightBladeMaxDurationSec, 9.0f));  // >= duration
+    EXPECT(NearlyEqual(clamped.nightBladeStepRangeMeters, 30.0f));
+    EXPECT(NearlyEqual(clamped.nightBladeCleaveAngleDeg, 45.0f));
+    EXPECT(clamped.nightBladeVanishKillsRequired == 10u);
+
+    // 2. Pure NightBlade crescent geometry & front-facing Shadow Step plan.
+    OpenStealthConfig cfg{};
+    cfg.shadowScaleMaxWithSneak   = false;
+    cfg.maxShadowPoints           = 100.0f;
+    cfg.shadowRegenOutOfCombat    = 0.0f;
+    cfg.shadowRegenInCombat       = 0.0f;
+    cfg.combatCooldown            = 4.0f;
+    cfg.enableAutoFocus           = true;
+    cfg.autoFocusDuration         = 0.50f;
+    cfg.enableSwordNightBlade     = true;
+    cfg.allowSwordsInShroud       = true;
+    cfg.nightBladeAllowOutOfShroud = true;
+    cfg.nightBladeCost            = 40.0f;
+    cfg.nightBladeDurationSec     = 5.0f;
+    cfg.nightBladeMaxDurationSec  = 8.0f;
+    cfg.nightBladeStaminaOnHit    = 12.0f;
+    cfg.nightBladeExtendOnMarkedSec = 0.75f;
+    cfg.nightBladeCdReduceOnHitSec  = 0.75f;
+    cfg.nightBladeVanishKillsRequired = 2u;
+    cfg.nightBladeAutoVanish      = true;
+
+    const float cleaveR = ComputeNightBladeCleaveRangeUnits(cfg);
+    EXPECT(NearlyEqual(cleaveR, 245.0f));  // 3.5m * 70 u/m
+    EXPECT(NearlyEqual(ComputeNightBladeStepRangeUnits(cfg), 840.0f));  // 12m * 70 u/m
+
+    EXPECT(IsTargetInNightBladeArc({0, 0, 0}, 0.0f, {0.0f, 200.0f, 0.0f}, cleaveR, 115.0f));
+    EXPECT(IsTargetInNightBladeArc({0, 0, 0}, 0.0f, {140.0f, 140.0f, 20.0f}, cleaveR, 115.0f));    // 45° < 57.5°
+    EXPECT(!IsTargetInNightBladeArc({0, 0, 0}, 0.0f, {180.0f, 50.0f, 0.0f}, cleaveR, 115.0f));     // ~74° > 57.5°
+    EXPECT(!IsTargetInNightBladeArc({0, 0, 0}, 0.0f, {0.0f, 300.0f, 0.0f}, cleaveR, 115.0f));      // too far
+    EXPECT(!IsTargetInNightBladeArc({0, 0, 0}, 0.0f, {0.0f, 150.0f, 150.0f}, cleaveR, 115.0f));    // Z diff > 110
+    EXPECT(IsTargetInNightBladeArc({0, 0, 0}, std::numbers::pi_v<float> * 0.5f, {200.0f, 0.0f, 0.0f}, cleaveR, 115.0f));
+
+    // Front-facing step plan stops in front of a South-facing target (+Y -> target at y=500 facing South -> stop at y=405).
+    const auto stepPlan = ComputeNightBladeStepPlan(
+      {0.0f, 0.0f, 0.0f}, {0.0f, 500.0f, 0.0f}, std::numbers::pi_v<float>, true, cfg);
+    EXPECT(stepPlan.shouldDash);
+    EXPECT(NearlyEqual(stepPlan.primaryDestination.x, 0.0f, 1.0f));
+    EXPECT(NearlyEqual(stepPlan.primaryDestination.y, 405.0f, 1.0f));  // 500 - 95 stop offset
+    EXPECT(!ComputeNightBladeStepPlan({0.0f, 0.0f, 0.0f}, {0.0f, 950.0f, 0.0f}, std::numbers::pi_v<float>, true, cfg).shouldDash);
+    const auto pbPlan = ComputeNightBladeStepPlan({0.0f, 0.0f, 0.0f}, {0.0f, 90.0f, 0.0f}, std::numbers::pi_v<float>, true, cfg);
+    EXPECT(pbPlan.shouldDash);  // point-blank still activates NightBlade
+
+    // 3. Sword qualifies for Ambush while OtherMelee breaks Shroud.
+    OpenStealthController ambCtrl(cfg);
+    std::vector<Command>  cmds;
+    EXPECT(ambCtrl.ToggleHotkey(cmds, false) == StartResult::Accepted);
+    AttackIntent swordAtk{};
+    swordAtk.weapon = WeaponKind::Sword;
+    EXPECT(ambCtrl.OnPlayerAttack(swordAtk, cmds));
+    EXPECT(ambCtrl.IsAmbushWindowOpen());
+    EXPECT(ambCtrl.GetLastBreakReason() == BreakReason::DaggerAttack);
+
+    EXPECT(ambCtrl.ToggleHotkey(cmds, false) == StartResult::Accepted);
+    AttackIntent axeAtk{};
+    axeAtk.weapon = WeaponKind::OtherMelee;
+    EXPECT(!ambCtrl.OnPlayerAttack(axeAtk, cmds));
+    EXPECT(ambCtrl.GetLastBreakReason() == BreakReason::NonDaggerAttack);
+
+    // 4. Point-gated 40-pt Sword Focus works out-of-Shroud, fires ActivateNightBlade, spends 40 pts.
+    OpenStealthController lowCtrl(cfg);
+    lowCtrl.SetConfig(cfg);
+    OpenStealthConfig capCfg = cfg;
+    capCfg.maxShadowPoints   = 39.0f;
+    OpenStealthController underCtrl(capCfg);
+    FrameInput sIn{};
+    sIn.deltaSeconds         = 0.55f;
+    sIn.hasValidAmbushWeapon = true;
+    sIn.weaponProfile        = StealthWeaponProfile::Sword;
+    sIn.hasCrosshairTarget   = true;
+    sIn.crosshairTarget      = CrosshairTargetSample{501u, {0.0f, 400.0f, 0.0f}, {0.0f, 400.0f, 80.0f}, std::numbers::pi_v<float>, 10.0f, true, false, true};
+    underCtrl.Tick(sIn, cmds);
+    EXPECT(!underCtrl.GetRenderFrame().ambushMarker.valid);
+
+    OpenStealthController ctrl(cfg);
+    cmds.clear();
+    ctrl.Tick(sIn, cmds);
+    EXPECT(!ctrl.IsActive());
+    EXPECT(ctrl.GetRenderFrame().ambushMarker.valid);
+    EXPECT(ctrl.GetRenderFrame().ambushMarker.actionProfile == StealthWeaponProfile::Sword);
+    EXPECT(ctrl.IsFocusReady());
+
+    HotkeyPressContext hk{};
+    hk.isInCombat           = true;
+    hk.hasValidAmbushWeapon = true;
+    hk.weaponProfile        = StealthWeaponProfile::Sword;
+    cmds.clear();
+    EXPECT(ctrl.OnHotkeyPress(hk, cmds) == StartResult::Accepted);
+    EXPECT(ctrl.IsNightBladeActive());
+    EXPECT(NearlyEqual(ctrl.GetNightBladeRemaining(), 5.0f));
+    EXPECT(NearlyEqual(ctrl.GetShadowPoints(), 60.0f));  // 100 - 40
+    bool sawActivate = false;
+    for (const auto& c : cmds) {
+      if (c.type == CommandType::ActivateNightBlade && c.dashTargetFormId == 501u) sawActivate = true;
+    }
+    EXPECT(sawActivate);
+
+    // 5. Cleave hit rewards stamina + CD trim + marked extension (capped at 8.0s) with 0.35s ICD.
+    ctrl.Stop(BreakReason::ManualToggle, cmds);  // triggers cooldown if active; start fresh combat CD below
+    OpenStealthController cdCtrl(cfg);
+    cmds.clear();
+    EXPECT(cdCtrl.ToggleHotkey(cmds, true) == StartResult::Accepted);  // 100 -> 80
+    cdCtrl.Stop(BreakReason::ManualToggle, cmds);                      // CD = 4.0s
+    EXPECT(NearlyEqual(cdCtrl.GetRemainingCooldown(), 4.0f));
+    cmds.clear();
+    cdCtrl.Tick(sIn, cmds);  // CD -> 3.45s, focus ready on sword
+    EXPECT(cdCtrl.IsFocusReady());
+    cmds.clear();
+    EXPECT(cdCtrl.OnHotkeyPress(hk, cmds) == StartResult::Accepted);
+    EXPECT(cdCtrl.IsNightBladeActive());
+    EXPECT(NearlyEqual(cdCtrl.GetNightBladeRemaining(), 5.0f));
+
+    const auto hitUnmarked = cdCtrl.OnNightBladeCleaveHit(/*targetWasAlreadyMarked=*/false);
+    EXPECT(hitUnmarked.triggered);
+    EXPECT(NearlyEqual(hitUnmarked.staminaRestore, 12.0f));
+    EXPECT(NearlyEqual(hitUnmarked.extendedSeconds, 0.0f));
+    EXPECT(NearlyEqual(hitUnmarked.cooldownReduced, 0.75f));
+    EXPECT(NearlyEqual(cdCtrl.GetRemainingCooldown(), 2.70f));
+
+    // Immediate second hit blocked by 0.35s ICD.
+    EXPECT(!cdCtrl.OnNightBladeCleaveHit(true).triggered);
+
+    FrameInput tickIn{};
+    tickIn.deltaSeconds     = 0.40f;
+    tickIn.isPlayerInCombat = true;
+    cmds.clear();
+    cdCtrl.Tick(tickIn, cmds);  // NB rem -> 4.60, CD -> 2.30
+    const auto hitMarked = cdCtrl.OnNightBladeCleaveHit(/*targetWasAlreadyMarked=*/true);
+    EXPECT(hitMarked.triggered);
+    EXPECT(NearlyEqual(hitMarked.extendedSeconds, 0.75f));
+    EXPECT(NearlyEqual(cdCtrl.GetNightBladeRemaining(), 5.35f));
+
+    // 6. Two kills inside NightBlade trigger Auto-Vanish (EndNightBlade + SpawnDarkMist + free Shroud).
+    cmds.clear();
+    (void)cdCtrl.OnPlayerKill(601u, false, {0.0f, 300.0f, 0.0f}, true, &cmds);
+    EXPECT(cdCtrl.IsNightBladeActive());
+    EXPECT(cdCtrl.GetNightBladeKills() == 1u);
+
+    cmds.clear();
+    (void)cdCtrl.OnPlayerKill(602u, false, {40.0f, 300.0f, 0.0f}, true, &cmds);
+    EXPECT(!cdCtrl.IsNightBladeActive());
+    EXPECT(cdCtrl.HasFreeShroud());
+    bool sawEnd = false, sawMist = false;
+    for (const auto& c : cmds) {
+      if (c.type == CommandType::EndNightBlade) sawEnd = true;
+      if (c.type == CommandType::SpawnDarkMist) sawMist = true;
+    }
+    EXPECT(sawEnd && sawMist);
+    OpenStealthConfig vanishOnlyCfg       = cfg;
+    vanishOnlyCfg.autoEnterShroudOnMarkedKill = false;
+    vanishOnlyCfg.nightBladeAutoVanish        = true;
+    cdCtrl.SetConfig(vanishOnlyCfg);
+    cmds.clear();
+    EXPECT(cdCtrl.TryAutoEnterFreeShroud(true, cmds, /*fromNightBladeVanish=*/true));
+    EXPECT(cdCtrl.IsActive());
+    EXPECT(!cdCtrl.HasFreeShroud());
+    cdCtrl.SetConfig(cfg);
+
+    // 7. Timer expiry emits EndNightBlade cleanly.
+    OpenStealthController expCtrl(cfg);
+    cmds.clear();
+    expCtrl.Tick(sIn, cmds);
+    cmds.clear();
+    EXPECT(expCtrl.OnHotkeyPress(hk, cmds) == StartResult::Accepted);
+    EXPECT(expCtrl.IsNightBladeActive());
+    FrameInput expIn{};
+    expIn.deltaSeconds = 1.0f;
+    bool expiredCmd    = false;
+    for (int i = 0; i < 6; ++i) {
+      cmds.clear();
+      expCtrl.Tick(expIn, cmds);
+      for (const auto& c : cmds) {
+        if (c.type == CommandType::EndNightBlade) expiredCmd = true;
+      }
+    }
+    EXPECT(!expCtrl.IsNightBladeActive());
+    EXPECT(expiredCmd);
   }
 
   void TestDarkMistGeometryAndDetection()
@@ -3562,6 +3970,7 @@ int main()
   TestReflexWindowAndCancellation();
   TestDarkMistGeometryAndDetection();
   TestDetectionEyeAndShroudEntryGate();
+  TestSwordNightBladeArchetypeAndCleave();
 
   std::cout << "ShadowsInTheDarkness.Tests: " << g_passed << " assertions passed, " << g_failed << " failed\n";
   return g_failed == 0 ? 0 : 1;

@@ -89,6 +89,25 @@ namespace SITD::Engine
       return false;
     }
 
+    bool IsAllowedSword(const RE::TESObjectWEAP* weap, const Domain::OpenStealthConfig* cfg) noexcept
+    {
+      if (!weap || !cfg || !cfg->enableSwordNightBlade || !cfg->allowSwordsInShroud) {
+        return false;
+      }
+      return weap->IsOneHandedSword() || (cfg->allowTwoHandedSwords && weap->IsTwoHandedSword());
+    }
+
+    bool IsAllowedStealthWeapon(const RE::TESObjectWEAP* weap, const Domain::OpenStealthConfig* cfg) noexcept
+    {
+      if (!weap) {
+        return false;
+      }
+      if (weap->IsOneHandedDagger() || weap->IsHandToHandMelee()) {
+        return true;
+      }
+      return IsAllowedSword(weap, cfg);
+    }
+
     Domain::WeaponKind ClassifyWeaponForm(const RE::TESForm* form) noexcept
     {
       if (!form) {
@@ -96,6 +115,7 @@ namespace SITD::Engine
       }
       if (const auto* weap = form->As<RE::TESObjectWEAP>()) {
         if (weap->IsOneHandedDagger()) return Domain::WeaponKind::Dagger;
+        if (IsAllowedSword(weap, g_config)) return Domain::WeaponKind::Sword;
         if (weap->IsBow() || weap->IsCrossbow()) return Domain::WeaponKind::BowOrCrossbow;
         if (weap->IsStaff()) return Domain::WeaponKind::StaffOrSpell;
         if (weap->IsHandToHandMelee()) return Domain::WeaponKind::Unarmed;
@@ -383,7 +403,7 @@ namespace SITD::Engine
         }
         if (const auto* form = RE::TESForm::LookupByID(a_event->baseObject)) {
           if (const auto* weap = form->As<RE::TESObjectWEAP>()) {
-            if (!weap->IsOneHandedDagger() && !weap->IsHandToHandMelee()) {
+            if (!IsAllowedStealthWeapon(weap, g_config)) {
               QueueOnMainThread([]() {
                 if (g_callbacks.onEquipNonDagger) {
                   g_callbacks.onEquipNonDagger();
@@ -466,6 +486,23 @@ namespace SITD::Engine
             }
           });
           return RE::BSEventNotifyControl::kContinue;
+        }
+
+        if (g_ignoreSyntheticAnimDepth.load(std::memory_order_acquire) == 0 &&
+            g_callbacks.isNightBladeActive && g_callbacks.isNightBladeActive()) {
+          if (EqualsIgnoreCase(tag, "weaponSwing")) {
+            QueueOnMainThread([]() {
+              if (g_callbacks.onNightBladeSwing) {
+                g_callbacks.onNightBladeSwing(false);
+              }
+            });
+          } else if (EqualsIgnoreCase(tag, "weaponLeftSwing")) {
+            QueueOnMainThread([]() {
+              if (g_callbacks.onNightBladeSwing) {
+                g_callbacks.onNightBladeSwing(true);
+              }
+            });
+          }
         }
 
         if (!g_callbacks.isStealthActive || !g_callbacks.isStealthActive()) {
@@ -561,6 +598,58 @@ namespace SITD::Engine
     inspect(rightForm);
     inspect(leftForm);
     return hasDagger && !hasDisallowed;
+  }
+
+  Domain::StealthWeaponProfile GameEvents::GetEquippedStealthProfile(
+    const RE::PlayerCharacter*       player,
+    const Domain::OpenStealthConfig* config) noexcept
+  {
+    if (!player) {
+      return Domain::StealthWeaponProfile::None;
+    }
+
+    const auto* rightForm = player->GetEquippedObject(false);
+    const auto* leftForm  = player->GetEquippedObject(true);
+
+    bool hasDagger     = false;
+    bool hasSword      = false;
+    bool hasDisallowed = false;
+
+    auto inspect = [&](const RE::TESForm* form) {
+      if (!form) return;
+      if (const auto* weap = form->As<RE::TESObjectWEAP>()) {
+        if (weap->IsOneHandedDagger()) {
+          hasDagger = true;
+        } else if (IsAllowedSword(weap, config)) {
+          hasSword = true;
+        } else if (!weap->IsHandToHandMelee()) {
+          hasDisallowed = true;
+        }
+      }
+    };
+
+    inspect(rightForm);
+    inspect(leftForm);
+    if (hasDisallowed && (!config || config->requireDaggerToEnter)) {
+      return Domain::StealthWeaponProfile::None;
+    }
+    if (const auto* rw = rightForm ? rightForm->As<RE::TESObjectWEAP>() : nullptr) {
+      if (rw->IsOneHandedDagger()) return Domain::StealthWeaponProfile::Dagger;
+      if (IsAllowedSword(rw, config)) return Domain::StealthWeaponProfile::Sword;
+    }
+    if (hasDagger) return Domain::StealthWeaponProfile::Dagger;
+    if (hasSword) return Domain::StealthWeaponProfile::Sword;
+    return Domain::StealthWeaponProfile::None;
+  }
+
+  bool GameEvents::HasValidStealthLoadout(
+    const RE::PlayerCharacter*       player,
+    const Domain::OpenStealthConfig* config) noexcept
+  {
+    if (!config || !config->requireDaggerToEnter) {
+      return true;
+    }
+    return GetEquippedStealthProfile(player, config) != Domain::StealthWeaponProfile::None;
   }
 
   void GameEvents::InitializeDataSinks()

@@ -119,17 +119,21 @@ namespace SITD::Domain
       }
     }
 
-    if (!shroudActive) {
+    if (!isInCombat) {
       drainGraceRemaining_ = 0.0f;
-      const float rate     = isInCombat ? SanitizePositive(config.shadowRegenInCombat)
-                                        : SanitizePositive(config.shadowRegenOutOfCombat);
+      const float rate     = SanitizePositive(config.shadowRegenOutOfCombat);
       if (rate > 0.0f && current_ < max_) {
         current_ = std::min(max_, current_ + rate * safeDt);
       }
       return false;
     }
 
-    if (!isInCombat) {
+    if (!shroudActive) {
+      drainGraceRemaining_ = 0.0f;
+      const float rate     = SanitizePositive(config.shadowRegenInCombat);
+      if (rate > 0.0f && current_ < max_) {
+        current_ = std::min(max_, current_ + rate * safeDt);
+      }
       return false;
     }
 
@@ -314,8 +318,9 @@ namespace SITD::Domain
       config.shroudDrainPerSecInCombat > 0.0f;
     const float passiveRate = isInCombat ? SanitizePositive(config.shadowRegenInCombat)
                                          : SanitizePositive(config.shadowRegenOutOfCombat);
-    const bool  isRegenerating =
-      config.enableShadowPoints && !shroudActive && passiveRate > 0.0f && (current_ + 0.05f < max_);
+    const bool  canPassiveRegen = !isInCombat || !shroudActive;
+    const bool  isRegenerating  =
+      config.enableShadowPoints && canPassiveRegen && passiveRate > 0.0f && (current_ + 0.05f < max_);
 
     return ShadowPointsState{
       .enabled           = config.enableShadowPoints,

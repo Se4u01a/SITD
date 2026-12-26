@@ -1,4 +1,5 @@
 #include "domain/OpenStealthController.h"
+#include "domain/NightBlade.h"
 
 #include <algorithm>
 #include <cmath>
@@ -16,12 +17,15 @@ namespace SITD::Domain
       return std::min(dt, 1.0f);
     }
 
-    bool QualifiesForAmbush(WeaponKind weapon, bool requireDagger) noexcept
+    bool QualifiesForAmbush(WeaponKind weapon, const OpenStealthConfig& config) noexcept
     {
       if (weapon == WeaponKind::Dagger) {
         return true;
       }
-      if (!requireDagger && weapon == WeaponKind::OtherMelee) {
+      if (weapon == WeaponKind::Sword) {
+        return config.enableSwordNightBlade && config.allowSwordsInShroud;
+      }
+      if (!config.requireDagger && weapon == WeaponKind::OtherMelee) {
         return true;
       }
       return false;
@@ -107,6 +111,9 @@ namespace SITD::Domain
       return StartResult::InsufficientShadowPoints;
     }
 
+    if (nightBladeActive_) {
+      EndNightBladeInternal(&outCommands);
+    }
     eyeBlockedFlash_               = 0.0f;
     lostSightElapsed_              = 0.0f;
     lastKnownInCombat_             = request.isInCombat;
@@ -196,17 +203,22 @@ namespace SITD::Domain
   StartResult OpenStealthController::OnHotkeyPress(const HotkeyPressContext& ctx, std::vector<Command>& outCommands)
   {
     if (!active_) {
-      const bool outOfShroudBlinkReady =
-        config_.shadowBlinkAllowOutOfShroud && config_.enableAutoFocus && config_.enableShadowDash &&
-        ctx.hasValidAmbushWeapon && focusReady_ && focusedTargetId_ != 0u && focusedDashPlan_.shouldDash &&
-        shadowPoints_.CanAfford(config_.shadowBlinkCost, config_);
-      if (outOfShroudBlinkReady) {
+      const bool  isSwordFocus  = (focusedActionProfile_ == StealthWeaponProfile::Sword && config_.enableSwordNightBlade);
+      const bool  allowOutFocus = isSwordFocus ? config_.nightBladeAllowOutOfShroud : config_.shadowBlinkAllowOutOfShroud;
+      const bool  actionEnabled = isSwordFocus ? config_.enableSwordNightBlade : config_.enableShadowDash;
+      const float actionCost    = isSwordFocus ? config_.nightBladeCost : config_.shadowBlinkCost;
+      const bool  outOfShroudFocusReady =
+        allowOutFocus && config_.enableAutoFocus && actionEnabled && ctx.hasValidAmbushWeapon && focusReady_ &&
+        focusedTargetId_ != 0u && focusedDashPlan_.shouldDash && shadowPoints_.CanAfford(actionCost, config_);
+      if (outOfShroudFocusReady) {
         dashDoubleTapRemaining_ = 0.0f;
-        (void)shadowPoints_.TrySpend(config_.shadowBlinkCost, config_);
-        const float extraDashWindow = EmitShadowDashCommand(
-          focusedTargetId_, focusedPlayerPos_, focusedTargetPos_, focusedDashPlan_, outCommands);
+        (void)shadowPoints_.TrySpend(actionCost, config_);
+        const float extraWindow = isSwordFocus
+                                    ? EmitNightBladeCommand(focusedTargetId_, focusedTargetPos_, focusedDashPlan_, outCommands)
+                                    : EmitShadowDashCommand(
+                                        focusedTargetId_, focusedPlayerPos_, focusedTargetPos_, focusedDashPlan_, outCommands);
         ambushAvailable_       = true;
-        ambushWindowRemaining_ = config_.ambushWindow + extraDashWindow;
+        ambushWindowRemaining_ = config_.ambushWindow + extraWindow;
         ClearAutoFocusState();
         renderFrame_.ambushMarker = {};
         SyncRenderFrameMetadata(renderFrame_.playerPosition, renderFrame_.playerYawRad);
@@ -229,23 +241,34 @@ namespace SITD::Domain
       return TryEmitDirectionalDash(ctx, outCommands);
     }
 
-    const bool focusTriggerReady =
-      config_.enableAutoFocus && config_.enableShadowDash && ctx.hasValidAmbushWeapon && focusReady_ &&
+    const bool  isSwordFocus  = (focusedActionProfile_ == StealthWeaponProfile::Sword && config_.enableSwordNightBlade);
+    const bool  actionEnabled = isSwordFocus ? config_.enableSwordNightBlade : config_.enableShadowDash;
+    const float actionCost    = isSwordFocus ? config_.nightBladeCost : config_.shadowBlinkCost;
+    const bool  focusTriggerReady =
+      config_.enableAutoFocus && actionEnabled && ctx.hasValidAmbushWeapon && focusReady_ &&
       focusedTargetId_ != 0u && focusedDashPlan_.shouldDash;
 
     if (focusTriggerReady) {
-      if (shadowPoints_.CanAfford(config_.shadowBlinkCost, config_)) {
+      if (shadowPoints_.CanAfford(actionCost, config_)) {
         if (config_.dashInputMode == 0u) {
           dashDoubleTapRemaining_ = 0.0f;
-          (void)shadowPoints_.TrySpend(config_.shadowBlinkCost, config_);
-          const float extraDashWindow = EmitShadowDashCommand(
-            focusedTargetId_, focusedPlayerPos_, focusedTargetPos_, focusedDashPlan_, outCommands);
-          ambushWindowRemaining_ = config_.ambushWindow + extraDashWindow;
-          StopInternal(BreakReason::DaggerAttack, /*clearAmbush=*/false, /*triggerCooldown=*/true, outCommands, lastKnownInCombat_);
+          (void)shadowPoints_.TrySpend(actionCost, config_);
+          const float extraWindow = isSwordFocus
+                                      ? EmitNightBladeCommand(focusedTargetId_, focusedTargetPos_, focusedDashPlan_, outCommands)
+                                      : EmitShadowDashCommand(
+                                          focusedTargetId_, focusedPlayerPos_, focusedTargetPos_, focusedDashPlan_, outCommands);
+          ambushWindowRemaining_ = config_.ambushWindow + extraWindow;
+          StopInternal(
+            isSwordFocus ? BreakReason::NightBladeEntry : BreakReason::DaggerAttack,
+            /*clearAmbush=*/false,
+            /*triggerCooldown=*/true,
+            outCommands,
+            lastKnownInCombat_);
           return StartResult::Accepted;
         }
         pendingFocusTriggerRemaining_ = config_.dashBufferWindowSec;
         pendingFocusHasValidWeapon_   = ctx.hasValidAmbushWeapon;
+        pendingFocusActionProfile_    = isSwordFocus ? StealthWeaponProfile::Sword : StealthWeaponProfile::Dagger;
         dashDoubleTapRemaining_       = config_.dashDoubleTapWindowSec;
         return StartResult::Accepted;
       }
@@ -316,6 +339,7 @@ namespace SITD::Domain
   void OpenStealthController::ClearAutoFocusState() noexcept
   {
     focusedTargetId_          = 0u;
+    focusedActionProfile_     = StealthWeaponProfile::Dagger;
     focusElapsed_             = 0.0f;
     focusHysteresisRemaining_ = 0.0f;
     focusReady_               = false;
@@ -338,7 +362,10 @@ namespace SITD::Domain
   {
     const bool wasActive = active_;
     if (reflexActive_) {
-      CancelReflexWindow(&outCommands);
+      CancelReflexWindow(&outCommands, ReflexOutcome::Killed);
+    }
+    if (nightBladeActive_) {
+      EndNightBladeInternal(&outCommands);
     }
     reflexCooldownRemaining_       = 0.0f;
     reflexMaxDuration_             = 0.0f;
@@ -444,7 +471,7 @@ namespace SITD::Domain
     const Vec3 playerHead{input.playerPosition.x, input.playerPosition.y, input.playerPosition.z + 110.0f};
     const bool playerInMist = darkMist_.IsPointInside(playerHead) || darkMist_.IsPointInside(input.playerPosition);
 
-    // Active Reflex Window runs on real unscaled dt even if player swung/blinked (Shroud exited via DaggerAttack).
+    // Active Reflex Window runs on real unscaled dt even if player swung/blinked (Shroud exited via DaggerAttack/NightBladeEntry).
     std::uint32_t reflexCanceledSpotterId = 0u;
     if (reflexActive_) {
       if (input.hasReflexSpotterPosition) {
@@ -459,38 +486,102 @@ namespace SITD::Domain
       }
       const Vec3 spotterEye{reflexSpotterPos_.x, reflexSpotterPos_.y, reflexSpotterPos_.z + 110.0f};
       const bool mistCutSpotterLOS = playerInMist || darkMist_.DoesSegmentIntersect(spotterEye, playerHead);
-      if (!input.isReflexSpotterAlive || input.isReflexSpotterStaggered || mistCutSpotterLOS) {
+      if (!input.isReflexSpotterAlive) {
         reflexCanceledSpotterId = reflexSpotterFormId_;
-        CancelReflexWindow(&outCommands);
+        CancelReflexWindow(&outCommands, ReflexOutcome::Killed);
+      } else if (input.isReflexSpotterStaggered) {
+        reflexCanceledSpotterId = reflexSpotterFormId_;
+        ResolveSpotterLocalDuel(reflexSpotterFormId_, input.playerPosition, outCommands);
+      } else if (mistCutSpotterLOS) {
+        reflexCanceledSpotterId = reflexSpotterFormId_;
+        CancelReflexWindow(&outCommands, ReflexOutcome::Escaped);
       } else {
-        reflexRemaining_ = std::max(0.0f, reflexRemaining_ - realDt);
-        if (reflexRemaining_ <= 0.0f) {
-          const std::uint32_t spotterId = reflexSpotterFormId_;
-          Command             exitCmd{};
-          exitCmd.type                = CommandType::ExitReflexWindow;
-          exitCmd.reflexSpotterFormId = spotterId;
-          exitCmd.reflexCanceled      = false;
-          outCommands.push_back(exitCmd);
-
-          ApplyGroupHighAlert(
-            reflexRevealCmd_.detectorFormId,
-            reflexRevealCmd_.combatGroupId,
-            reflexRevealCmd_.isHostileOrInCombat,
-            input.enemies);
-
-          Command reveal        = reflexRevealCmd_;
-          reveal.revealPosition = input.playerPosition;
-          outCommands.push_back(reveal);
-
-          reflexActive_        = false;
-          reflexRemaining_     = 0.0f;
-          reflexSpotterFormId_ = 0u;
-          reflexRevealCmd_     = {};
-
-          if (active_) {
-            StopInternal(BreakReason::DetectedByCone, /*clearAmbush=*/true, /*triggerCooldown=*/true, outCommands, effectiveInCombat);
+        // Check Outcome 2 (Escaped): player left spotter's vision cone, range, vertical band, or LOS.
+        bool escapedSpotter = false;
+        if (active_ && (!input.enemies.empty() || input.hasReflexSpotterPosition)) {
+          const EnemySample* spotterSample = nullptr;
+          for (const auto& enemy : input.enemies) {
+            if (enemy.actorFormId == reflexSpotterFormId_) {
+              spotterSample = &enemy;
+              break;
+            }
+          }
+          if (!spotterSample) {
+            escapedSpotter = true;
+          } else {
+            const float      sDist2D = Distance2D(input.playerPosition, spotterSample->position);
+            const VisionZone sZone   = ClassifyVisionZone(
+              spotterSample->position, spotterSample->facingYawRad, input.playerPosition, config_);
+            const bool       sCanSee = (sZone != VisionZone::Outside) || !config_.visionConeOnly;
+            const auto       sRadii  = ComputeVisionDetectionRadius(
+              input.playerSneak,
+              spotterSample->level,
+              sZone,
+              IsEnemyHighAlert(spotterSample->actorFormId),
+              config_,
+              spotterSample->isInCombat,
+              lightRadiusMult_);
+            const Vec3 sEye{spotterSample->position.x, spotterSample->position.y, spotterSample->position.z + 110.0f};
+            const bool sInMist = darkMist_.IsPointInside(spotterSample->position) || darkMist_.IsPointInside(sEye);
+            const float effR   = sRadii.effectiveRadius * (sInMist ? config_.darkMistInsideRadiusMult : 1.0f);
+            if (!sCanSee || effR <= 0.0f || sDist2D > effR ||
+                !IsWithinVerticalRange(spotterSample->position.z, input.playerPosition.z, effR, config_) ||
+                !spotterSample->hasLOS) {
+              escapedSpotter = true;
+            }
           }
         }
+
+        if (escapedSpotter) {
+          const std::uint32_t spotterId = reflexSpotterFormId_;
+          reflexCanceledSpotterId       = spotterId;
+          CancelReflexWindow(&outCommands, ReflexOutcome::Escaped);
+          if (config_.reflexEscapePersonalHighAlert && config_.highAlertDuration > 0.0f) {
+            tracks_[spotterId].highAlertRemaining =
+              std::max(tracks_[spotterId].highAlertRemaining, config_.highAlertDuration);
+          }
+        } else {
+          reflexRemaining_ = std::max(0.0f, reflexRemaining_ - realDt);
+          if (reflexRemaining_ <= 0.0f) {
+            const std::uint32_t spotterId = reflexSpotterFormId_;
+            Command             exitCmd{};
+            exitCmd.type                = CommandType::ExitReflexWindow;
+            exitCmd.reflexSpotterFormId = spotterId;
+            exitCmd.reflexCanceled      = false;
+            exitCmd.reflexOutcome       = ReflexOutcome::Timeout;
+            outCommands.push_back(exitCmd);
+
+            ApplyGroupHighAlert(
+              reflexRevealCmd_.detectorFormId,
+              reflexRevealCmd_.combatGroupId,
+              reflexRevealCmd_.isHostileOrInCombat,
+              input.enemies);
+
+            Command reveal        = reflexRevealCmd_;
+            reveal.localDuelOnly  = false;
+            reveal.revealPosition = input.playerPosition;
+            outCommands.push_back(reveal);
+
+            reflexActive_        = false;
+            reflexRemaining_     = 0.0f;
+            reflexSpotterFormId_ = 0u;
+            reflexRevealCmd_     = {};
+
+            if (active_) {
+              StopInternal(BreakReason::DetectedByCone, /*clearAmbush=*/true, /*triggerCooldown=*/true, outCommands, effectiveInCombat);
+            }
+          }
+        }
+      }
+    }
+
+    if (nightBladeHitIcdRemaining_ > 0.0f) {
+      nightBladeHitIcdRemaining_ = std::max(0.0f, nightBladeHitIcdRemaining_ - dt);
+    }
+    if (nightBladeActive_) {
+      nightBladeRemaining_ = std::max(0.0f, nightBladeRemaining_ - dt);
+      if (nightBladeRemaining_ <= 0.0f) {
+        EndNightBladeInternal(&outCommands);
       }
     }
 
@@ -587,18 +678,29 @@ namespace SITD::Domain
       autoShroudAttackGraceRemaining_ = std::max(0.0f, autoShroudAttackGraceRemaining_ - dt);
     }
 
-    // 5c. Variant B micro-buffer: fire deferred Auto-Focus Shadow Blink if no second X arrived in time.
+    // 5c. Variant B micro-buffer: fire deferred Auto-Focus action if no second X arrived in time.
     if (pendingFocusTriggerRemaining_ > 0.0f) {
       pendingFocusTriggerRemaining_ = std::max(0.0f, pendingFocusTriggerRemaining_ - realDt);
       if (pendingFocusTriggerRemaining_ <= 0.0f) {
-        const bool hadWeapon        = pendingFocusHasValidWeapon_;
-        pendingFocusHasValidWeapon_ = false;
-        if (hadWeapon && config_.enableAutoFocus && config_.enableShadowDash && focusedTargetId_ != 0u &&
-            focusedDashPlan_.shouldDash && shadowPoints_.TrySpend(config_.shadowBlinkCost, config_)) {
-          const float extraDashWindow = EmitShadowDashCommand(
-            focusedTargetId_, focusedPlayerPos_, focusedTargetPos_, focusedDashPlan_, outCommands);
-          ambushWindowRemaining_ = config_.ambushWindow + extraDashWindow;
-          StopInternal(BreakReason::DaggerAttack, /*clearAmbush=*/false, /*triggerCooldown=*/true, outCommands, effectiveInCombat);
+        const bool                 hadWeapon  = pendingFocusHasValidWeapon_;
+        const StealthWeaponProfile pendProf   = pendingFocusActionProfile_;
+        const bool                 isSword    = (pendProf == StealthWeaponProfile::Sword && config_.enableSwordNightBlade);
+        const bool                 enabled    = isSword ? config_.enableSwordNightBlade : config_.enableShadowDash;
+        const float                actionCost = isSword ? config_.nightBladeCost : config_.shadowBlinkCost;
+        pendingFocusHasValidWeapon_           = false;
+        if (hadWeapon && config_.enableAutoFocus && enabled && focusedTargetId_ != 0u &&
+            focusedDashPlan_.shouldDash && shadowPoints_.TrySpend(actionCost, config_)) {
+          const float extraWindow = isSword
+                                      ? EmitNightBladeCommand(focusedTargetId_, focusedTargetPos_, focusedDashPlan_, outCommands)
+                                      : EmitShadowDashCommand(
+                                          focusedTargetId_, focusedPlayerPos_, focusedTargetPos_, focusedDashPlan_, outCommands);
+          ambushWindowRemaining_ = config_.ambushWindow + extraWindow;
+          StopInternal(
+            isSword ? BreakReason::NightBladeEntry : BreakReason::DaggerAttack,
+            /*clearAmbush=*/false,
+            /*triggerCooldown=*/true,
+            outCommands,
+            effectiveInCombat);
           UpdateDetectionEye(input, dt, effectiveInCombat, playerInMist);
           SyncRenderFrameMetadata(input.playerPosition, input.playerYawRad);
           return;
@@ -668,6 +770,8 @@ namespace SITD::Domain
 
       if (mistBlocksLOS || enemy.actorFormId == reflexCanceledSpotterId) {
         track.coneProgress = 0.0f;
+      } else if (reflexActive_ && config_.reflexFreezeOtherCones) {
+        // Freeze cone growth/decay during Last-Chance Reflex Window.
       } else if (
         detectDt > 0.0f && canSeeZone && radii.effectiveRadius > 0.0f && dist2D <= radii.effectiveRadius &&
         IsWithinVerticalRange(enemy.position.z, input.playerPosition.z, radii.effectiveRadius, config_) &&
@@ -710,9 +814,11 @@ namespace SITD::Domain
     }
 
     // Decay cones for enemies not seen this tick and prune stale entries.
-    for (auto& [id, track] : tracks_) {
-      if (!track.seenThisTick && track.coneProgress > 0.0f) {
-        track.coneProgress = std::max(0.0f, track.coneProgress - config_.decaySpeed * dt);
+    if (!(reflexActive_ && config_.reflexFreezeOtherCones)) {
+      for (auto& [id, track] : tracks_) {
+        if (!track.seenThisTick && track.coneProgress > 0.0f) {
+          track.coneProgress = std::max(0.0f, track.coneProgress - config_.decaySpeed * dt);
+        }
       }
     }
     PruneInactiveTracks();
@@ -746,10 +852,12 @@ namespace SITD::Domain
         }
       }
 
-      if (config_.enableReflexWindow && !groupInHighAlert && reflexCooldownRemaining_ <= 0.0f) {
+      // GDDv04 §5.3: Last-Chance Reflex Window triggers only for hostile NPCs NOT yet in combat and NOT in High Alert.
+      if (config_.enableReflexWindow && detector->isHostileOrInCombat && !detector->isInCombat &&
+          !groupInHighAlert && reflexCooldownRemaining_ <= 0.0f) {
         reflexActive_            = true;
-        reflexMaxDuration_       = config_.reflexDurationSec;
-        reflexRemaining_         = config_.reflexDurationSec;
+        reflexMaxDuration_       = config_.reflexDurationRealSec;
+        reflexRemaining_         = config_.reflexDurationRealSec;
         reflexCooldownRemaining_ = config_.reflexCooldownSec;
         reflexSpotterFormId_     = detector->actorFormId;
         reflexSpotterPos_        = detector->position;
@@ -763,9 +871,10 @@ namespace SITD::Domain
         }
 
         Command enterCmd{};
-        enterCmd.type                = CommandType::EnterReflexWindow;
-        enterCmd.reflexTimeMult      = config_.reflexTimeMult;
-        enterCmd.reflexSpotterFormId = detector->actorFormId;
+        enterCmd.type                  = CommandType::EnterReflexWindow;
+        enterCmd.reflexWorldTimeScale  = config_.reflexWorldTimeScale;
+        enterCmd.reflexPlayerTimeScale = config_.reflexPlayerTimeScale;
+        enterCmd.reflexSpotterFormId   = detector->actorFormId;
         outCommands.push_back(enterCmd);
       } else {
         ApplyGroupHighAlert(
@@ -791,40 +900,54 @@ namespace SITD::Domain
     bool                  effectiveInCombat,
     std::vector<Command>& outCommands)
   {
-    const bool allowBlinkMode = active_ || config_.shadowBlinkAllowOutOfShroud;
-    const bool canAffordBlink = shadowPoints_.CanAfford(config_.shadowBlinkCost, config_);
+    const bool                 isSwordProfile = (input.weaponProfile == StealthWeaponProfile::Sword && config_.enableSwordNightBlade);
+    const StealthWeaponProfile activeProfile  = isSwordProfile ? StealthWeaponProfile::Sword : StealthWeaponProfile::Dagger;
+    const bool                 allowAction    = active_ || (isSwordProfile ? config_.nightBladeAllowOutOfShroud : config_.shadowBlinkAllowOutOfShroud);
+    const bool                 actionEnabled  = isSwordProfile ? config_.enableSwordNightBlade : config_.enableShadowDash;
+    const float                actionCost     = isSwordProfile ? config_.nightBladeCost : config_.shadowBlinkCost;
+    const bool                 canAfford      = shadowPoints_.CanAfford(actionCost, config_);
 
     renderFrame_.ambushMarker = {};
     ShadowDashPlan activeDashPlan{};
-    if (allowBlinkMode && config_.enableShadowDash && input.hasCrosshairTarget && input.crosshairTarget.isValidTarget &&
-        input.crosshairTarget.actorFormId != 0u && (!config_.enableAutoFocus || (input.hasValidAmbushWeapon && canAffordBlink))) {
-      float targetVisualRadius = 0.0f;
-      for (const auto& tracked : renderFrame_.enemies) {
-        if (tracked.actorFormId == input.crosshairTarget.actorFormId) {
-          targetVisualRadius = tracked.visualRadius;
-          break;
+    if (allowAction && actionEnabled && input.hasCrosshairTarget && input.crosshairTarget.isValidTarget &&
+        input.crosshairTarget.actorFormId != 0u && (!config_.enableAutoFocus || (input.hasValidAmbushWeapon && canAfford))) {
+      if (isSwordProfile) {
+        activeDashPlan = ComputeNightBladeStepPlan(
+          input.playerPosition,
+          input.crosshairTarget.position,
+          input.crosshairTarget.facingYawRad,
+          input.crosshairTarget.hasLOS,
+          config_);
+      } else {
+        float targetVisualRadius = 0.0f;
+        for (const auto& tracked : renderFrame_.enemies) {
+          if (tracked.actorFormId == input.crosshairTarget.actorFormId) {
+            targetVisualRadius = tracked.visualRadius;
+            break;
+          }
         }
-      }
-      if (targetVisualRadius <= 0.0f) {
-        targetVisualRadius = ComputeDetectionRadius(
-                               input.playerSneak,
-                               input.crosshairTarget.level,
-                               false,
-                               IsEnemyHighAlert(input.crosshairTarget.actorFormId),
-                               config_,
-                               input.crosshairTarget.isInCombat,
-                               lightRadiusMult_)
-                               .visualRadius;
+        if (targetVisualRadius <= 0.0f) {
+          targetVisualRadius = ComputeDetectionRadius(
+                                 input.playerSneak,
+                                 input.crosshairTarget.level,
+                                 false,
+                                 IsEnemyHighAlert(input.crosshairTarget.actorFormId),
+                                 config_,
+                                 input.crosshairTarget.isInCombat,
+                                 lightRadiusMult_)
+                                 .visualRadius;
+        }
+
+        activeDashPlan = ComputeShadowDashPlan(
+          input.playerPosition,
+          input.crosshairTarget.position,
+          input.crosshairTarget.facingYawRad,
+          input.crosshairTarget.hasLOS,
+          config_,
+          targetVisualRadius,
+          input.playerSneak);
       }
 
-      activeDashPlan = ComputeShadowDashPlan(
-        input.playerPosition,
-        input.crosshairTarget.position,
-        input.crosshairTarget.facingYawRad,
-        input.crosshairTarget.hasLOS,
-        config_,
-        targetVisualRadius,
-        input.playerSneak);
       if (activeDashPlan.shouldDash) {
         const Vec3 torso = (input.crosshairTarget.torsoPosition.x != 0.0f || input.crosshairTarget.torsoPosition.y != 0.0f ||
                             input.crosshairTarget.torsoPosition.z != 0.0f)
@@ -832,7 +955,8 @@ namespace SITD::Domain
                              : Vec3{input.crosshairTarget.position.x, input.crosshairTarget.position.y, input.crosshairTarget.position.z + 85.0f};
         renderFrame_.ambushMarker = AmbushTargetMarker{
           .valid           = true,
-          .hasEnoughPoints = canAffordBlink,
+          .hasEnoughPoints = canAfford,
+          .actionProfile   = activeProfile,
           .actorFormId     = input.crosshairTarget.actorFormId,
           .worldPos        = torso,
           .distance        = Distance3D(input.playerPosition, input.crosshairTarget.position),
@@ -845,19 +969,20 @@ namespace SITD::Domain
       prevHoldRejected_ = false;
     }
 
-    if (allowBlinkMode && config_.enableShadowDash && config_.enableAutoFocus) {
+    if (allowAction && actionEnabled && config_.enableAutoFocus) {
       dashHoldElapsed_  = 0.0f;
       dashHoldTargetId_ = 0u;
-      if (!canAffordBlink || !input.hasValidAmbushWeapon) {
+      if (!canAfford || !input.hasValidAmbushWeapon) {
         renderFrame_.ambushMarker = {};
         ClearAutoFocusState();
         return;
       }
       if (renderFrame_.ambushMarker.valid && activeDashPlan.shouldDash) {
-        focusedPlayerPos_   = input.playerPosition;
-        focusedTargetPos_   = input.crosshairTarget.position;
-        focusedTargetTorso_ = renderFrame_.ambushMarker.worldPos;
-        focusedDashPlan_    = activeDashPlan;
+        focusedPlayerPos_     = input.playerPosition;
+        focusedTargetPos_     = input.crosshairTarget.position;
+        focusedTargetTorso_   = renderFrame_.ambushMarker.worldPos;
+        focusedDashPlan_      = activeDashPlan;
+        focusedActionProfile_ = activeProfile;
         if (focusedTargetId_ != renderFrame_.ambushMarker.actorFormId) {
           focusedTargetId_       = renderFrame_.ambushMarker.actorFormId;
           focusElapsed_          = 0.0f;
@@ -866,8 +991,10 @@ namespace SITD::Domain
         }
         focusHysteresisRemaining_ = config_.autoFocusHysteresisSec;
         const float focusDur      = std::max(0.05f, config_.autoFocusDuration);
-        focusElapsed_             = std::min(focusDur, focusElapsed_ + dt);
-        const float prog          = std::clamp(focusElapsed_ / focusDur, 0.0f, 1.0f);
+        const bool  instantReflex =
+          reflexActive_ && config_.reflexInstantFocusOnDetector && renderFrame_.ambushMarker.actorFormId == reflexSpotterFormId_;
+        focusElapsed_ = instantReflex ? focusDur : std::min(focusDur, focusElapsed_ + dt);
+        const float prog                         = std::clamp(focusElapsed_ / focusDur, 0.0f, 1.0f);
         renderFrame_.ambushMarker.chargeProgress = prog;
         if (prog >= 1.0f) {
           focusReady_                          = true;
@@ -877,13 +1004,14 @@ namespace SITD::Domain
             renderFrame_.ambushMarker.focusJustReady = true;
           }
         }
-      } else if (focusedTargetId_ != 0u && focusHysteresisRemaining_ > 0.0f) {
+      } else if (focusedTargetId_ != 0u && focusedActionProfile_ == activeProfile && focusHysteresisRemaining_ > 0.0f) {
         focusHysteresisRemaining_ = std::max(0.0f, focusHysteresisRemaining_ - dt);
         if (focusHysteresisRemaining_ > 0.0f) {
           const float focusDur                      = std::max(0.05f, config_.autoFocusDuration);
           const float prog                          = std::clamp(focusElapsed_ / focusDur, 0.0f, 1.0f);
           renderFrame_.ambushMarker.valid           = true;
           renderFrame_.ambushMarker.hasEnoughPoints = true;
+          renderFrame_.ambushMarker.actionProfile   = focusedActionProfile_;
           renderFrame_.ambushMarker.actorFormId     = focusedTargetId_;
           renderFrame_.ambushMarker.worldPos        = focusedTargetTorso_;
           renderFrame_.ambushMarker.distance        = Distance3D(input.playerPosition, focusedTargetPos_);
@@ -897,7 +1025,7 @@ namespace SITD::Domain
         ClearAutoFocusState();
       }
     } else if (
-      allowBlinkMode && config_.enableShadowDash && config_.shadowDashOnHoldHotkey && input.isHotkeyHeldForDash &&
+      allowAction && actionEnabled && config_.shadowDashOnHoldHotkey && input.isHotkeyHeldForDash &&
       input.hasValidAmbushWeapon && renderFrame_.ambushMarker.valid && activeDashPlan.shouldDash) {
       ClearAutoFocusState();
       if (!renderFrame_.ambushMarker.hasEnoughPoints) {
@@ -918,18 +1046,29 @@ namespace SITD::Domain
         const float prog                         = std::clamp(dashHoldElapsed_ / holdDur, 0.0f, 1.0f);
         renderFrame_.ambushMarker.chargeProgress = prog;
         if (prog >= 1.0f) {
-          (void)shadowPoints_.TrySpend(config_.shadowBlinkCost, config_);
-          const float extraDashWindow = EmitShadowDashCommand(
-            input.crosshairTarget.actorFormId,
-            input.playerPosition,
-            input.crosshairTarget.position,
-            activeDashPlan,
-            outCommands);
-          ambushWindowRemaining_ = config_.ambushWindow + extraDashWindow;
+          (void)shadowPoints_.TrySpend(actionCost, config_);
+          const float extraWindow = isSwordProfile
+                                      ? EmitNightBladeCommand(
+                                          input.crosshairTarget.actorFormId,
+                                          input.crosshairTarget.position,
+                                          activeDashPlan,
+                                          outCommands)
+                                      : EmitShadowDashCommand(
+                                          input.crosshairTarget.actorFormId,
+                                          input.playerPosition,
+                                          input.crosshairTarget.position,
+                                          activeDashPlan,
+                                          outCommands);
+          ambushWindowRemaining_ = config_.ambushWindow + extraWindow;
           dashHoldElapsed_       = 0.0f;
           dashHoldTargetId_      = 0u;
           if (active_) {
-            StopInternal(BreakReason::DaggerAttack, /*clearAmbush=*/false, /*triggerCooldown=*/true, outCommands, effectiveInCombat);
+            StopInternal(
+              isSwordProfile ? BreakReason::NightBladeEntry : BreakReason::DaggerAttack,
+              /*clearAmbush=*/false,
+              /*triggerCooldown=*/true,
+              outCommands,
+              effectiveInCombat);
           } else {
             ambushAvailable_          = true;
             renderFrame_.ambushMarker = {};
@@ -1020,7 +1159,7 @@ namespace SITD::Domain
       return false;
     }
 
-    if (QualifiesForAmbush(intent.weapon, config_.requireDagger)) {
+    if (QualifiesForAmbush(intent.weapon, config_)) {
       if (autoShroudAttackGraceRemaining_ > 0.0f) {
         return false;
       }
@@ -1147,8 +1286,18 @@ namespace SITD::Domain
       (victimFormId == 0u || lastAmbushTargetFormId_ == 0u || victimFormId == lastAmbushTargetFormId_);
     const bool isAmbushOneShot  = isAmbushKill && (lastAmbushOneShotWindowRemaining_ > 0.0f);
     const bool markedKill       = targetWasMarked || (isAmbushKill && lastAmbushAppliedMark_);
+    bool nightBladeVanishTriggered = false;
+    if (nightBladeActive_) {
+      ++nightBladeKills_;
+      if (config_.nightBladeVanishKillsRequired > 0u && nightBladeKills_ >= config_.nightBladeVanishKillsRequired) {
+        nightBladeVanishTriggered = true;
+        EndNightBladeInternal(outCommands);
+      }
+    }
+
     const bool grantsFreeShroud =
-      (config_.freeShroudOnMarkedKill && markedKill) || (config_.freeShroudOnAmbushOneShot && isAmbushOneShot);
+      (config_.freeShroudOnMarkedKill && markedKill) || (config_.freeShroudOnAmbushOneShot && isAmbushOneShot) ||
+      nightBladeVanishTriggered;
     if (isAmbushKill) {
       lastAmbushTargetFormId_           = 0u;
       lastAmbushKillWindowRemaining_    = 0.0f;
@@ -1157,10 +1306,10 @@ namespace SITD::Domain
     }
 
     if (reflexActive_ && victimFormId != 0u && victimFormId == reflexSpotterFormId_) {
-      CancelReflexWindow(outCommands);
+      CancelReflexWindow(outCommands, ReflexOutcome::Killed);
     }
 
-    if (config_.enableDarkMist && hasVictimPos && (wasActive || isAmbushKill || markedKill)) {
+    if (config_.enableDarkMist && hasVictimPos && (wasActive || isAmbushKill || markedKill || nightBladeVanishTriggered)) {
       const Vec3 mistCenter{victimPos.x, victimPos.y, victimPos.z + 55.0f};
       darkMist_.Spawn(mistCenter, config_);
       if (outCommands) {
@@ -1189,11 +1338,15 @@ namespace SITD::Domain
     return hadCooldown;
   }
 
-  bool OpenStealthController::TryAutoEnterFreeShroud(bool isInCombat, std::vector<Command>& outCommands)
+  bool OpenStealthController::TryAutoEnterFreeShroud(
+    bool                  isInCombat,
+    std::vector<Command>& outCommands,
+    bool                  fromNightBladeVanish)
   {
+    const bool allowEntry = config_.autoEnterShroudOnMarkedKill || (fromNightBladeVanish && config_.nightBladeAutoVanish);
     if (active_ || !config_.enableShadowPoints ||
-        (!config_.freeShroudOnMarkedKill && !config_.freeShroudOnAmbushOneShot) ||
-        !config_.autoEnterShroudOnMarkedKill || !shadowPoints_.HasFreeShroud()) {
+        (!config_.freeShroudOnMarkedKill && !config_.freeShroudOnAmbushOneShot && config_.nightBladeVanishKillsRequired == 0u) ||
+        !allowEntry || !shadowPoints_.HasFreeShroud()) {
       return false;
     }
 
@@ -1241,9 +1394,139 @@ namespace SITD::Domain
     return gained;
   }
 
+  bool OpenStealthController::CanAffordFocusAction(StealthWeaponProfile profile) const noexcept
+  {
+    if (profile == StealthWeaponProfile::Sword && config_.enableSwordNightBlade) {
+      return shadowPoints_.CanAfford(config_.nightBladeCost, config_);
+    }
+    if (profile == StealthWeaponProfile::Dagger) {
+      return shadowPoints_.CanAfford(config_.shadowBlinkCost, config_);
+    }
+    return false;
+  }
+
+  void OpenStealthController::OnSpotterNonLethalHit(std::uint32_t targetFormId, std::vector<Command>& outCommands)
+  {
+    if (!reflexActive_ || (targetFormId != 0u && targetFormId != reflexSpotterFormId_)) {
+      return;
+    }
+    ResolveSpotterLocalDuel(reflexSpotterFormId_, renderFrame_.playerPosition, outCommands);
+  }
+
+  OpenStealthController::NightBladeHitResult OpenStealthController::OnNightBladeCleaveHit(bool targetWasAlreadyMarked) noexcept
+  {
+    NightBladeHitResult res{};
+    if (!nightBladeActive_ || nightBladeHitIcdRemaining_ > 0.0f) {
+      return res;
+    }
+    nightBladeHitIcdRemaining_ = 0.35f;
+    res.triggered              = true;
+    res.staminaRestore         = std::max(0.0f, config_.nightBladeStaminaOnHit);
+    if (targetWasAlreadyMarked && config_.nightBladeExtendOnMarkedSec > 0.0f) {
+      const float maxDur = std::max(config_.nightBladeDurationSec, config_.nightBladeMaxDurationSec);
+      const float prev   = nightBladeRemaining_;
+      nightBladeRemaining_ = std::min(maxDur, nightBladeRemaining_ + config_.nightBladeExtendOnMarkedSec);
+      nightBladeMaxDuration_ = std::max(nightBladeMaxDuration_, nightBladeRemaining_);
+      res.extendedSeconds    = nightBladeRemaining_ - prev;
+    }
+    if (config_.nightBladeCdReduceOnHitSec > 0.0f && remainingCooldown_ > 0.0f) {
+      const float prev   = remainingCooldown_;
+      remainingCooldown_ = std::max(0.0f, remainingCooldown_ - config_.nightBladeCdReduceOnHitSec);
+      res.cooldownReduced = prev - remainingCooldown_;
+    }
+    SyncRenderFrameMetadata(renderFrame_.playerPosition, renderFrame_.playerYawRad);
+    return res;
+  }
+
   void OpenStealthController::SetMarkedEnemies(std::span<const TurnSlowMarkVisual> marks)
   {
     renderFrame_.markedEnemies.assign(marks.begin(), marks.end());
+  }
+
+  void OpenStealthController::SetNightBladeSlashes(std::span<const NightBladeSlashVisual> slashes)
+  {
+    renderFrame_.nightBladeSlashes.assign(slashes.begin(), slashes.end());
+  }
+
+  float OpenStealthController::EmitNightBladeCommand(
+    std::uint32_t         targetFormId,
+    Vec3                  targetPos,
+    const ShadowDashPlan& plan,
+    std::vector<Command>& outCommands) noexcept
+  {
+    nightBladeActive_          = true;
+    nightBladeRemaining_       = config_.nightBladeDurationSec;
+    nightBladeMaxDuration_     = config_.nightBladeDurationSec;
+    nightBladeKills_           = 0u;
+    nightBladeHitIcdRemaining_ = 0.0f;
+
+    Command cmd{};
+    cmd.type                       = CommandType::ActivateNightBlade;
+    cmd.dashTargetFormId           = targetFormId;
+    cmd.dashTargetPosition         = targetPos;
+    cmd.dashPlan                   = plan;
+    cmd.nightBladeDuration         = config_.nightBladeDurationSec;
+    cmd.nightBladeAttackSpeedBonus = config_.nightBladeAttackSpeedBonus;
+    cmd.nightBladeStepDuration     = config_.nightBladeStepDurationSec;
+    outCommands.push_back(cmd);
+    return config_.nightBladeStepDurationSec + 0.35f;
+  }
+
+  void OpenStealthController::EndNightBladeInternal(std::vector<Command>* outCommands) noexcept
+  {
+    if (!nightBladeActive_) {
+      return;
+    }
+    nightBladeActive_          = false;
+    nightBladeRemaining_       = 0.0f;
+    nightBladeMaxDuration_     = 0.0f;
+    nightBladeKills_           = 0u;
+    nightBladeHitIcdRemaining_ = 0.0f;
+    if (outCommands) {
+      Command cmd{};
+      cmd.type = CommandType::EndNightBlade;
+      outCommands->push_back(cmd);
+    }
+  }
+
+  void OpenStealthController::ResolveSpotterLocalDuel(
+    std::uint32_t         spotterId,
+    Vec3                  playerPos,
+    std::vector<Command>& outCommands)
+  {
+    if (!reflexActive_) {
+      return;
+    }
+    if (!config_.reflexLocalDuelOnNonLethalHit) {
+      CancelReflexWindow(&outCommands, ReflexOutcome::Killed);
+      return;
+    }
+    if (auto it = tracks_.find(spotterId); it != tracks_.end()) {
+      it->second.coneProgress = 0.0f;
+    }
+    Command exitCmd{};
+    exitCmd.type                = CommandType::ExitReflexWindow;
+    exitCmd.reflexSpotterFormId = spotterId;
+    exitCmd.reflexCanceled      = true;
+    exitCmd.reflexOutcome       = ReflexOutcome::LocalDuel;
+    outCommands.push_back(exitCmd);
+
+    Command reveal        = reflexRevealCmd_;
+    reveal.combatGroupId  = 0u;
+    reveal.localDuelOnly  = true;
+    reveal.revealPosition = playerPos;
+    outCommands.push_back(reveal);
+
+    reflexActive_        = false;
+    reflexRemaining_     = 0.0f;
+    reflexSpotterFormId_ = 0u;
+    reflexRevealCmd_     = {};
+
+    if (active_) {
+      StopInternal(BreakReason::DetectedByCone, /*clearAmbush=*/true, /*triggerCooldown=*/true, outCommands, true);
+    } else {
+      SyncRenderFrameMetadata(renderFrame_.playerPosition, renderFrame_.playerYawRad);
+    }
   }
 
   bool OpenStealthController::IsEnemyHighAlert(std::uint32_t actorFormId) const noexcept
@@ -1304,7 +1587,7 @@ namespace SITD::Domain
     return isInCombat ? std::max(config_.cooldown, config_.combatCooldown) : config_.cooldown;
   }
 
-  void OpenStealthController::CancelReflexWindow(std::vector<Command>* outCommands) noexcept
+  void OpenStealthController::CancelReflexWindow(std::vector<Command>* outCommands, ReflexOutcome outcome) noexcept
   {
     if (!reflexActive_) {
       return;
@@ -1322,6 +1605,7 @@ namespace SITD::Domain
       cmd.type                = CommandType::ExitReflexWindow;
       cmd.reflexSpotterFormId = spotterId;
       cmd.reflexCanceled      = true;
+      cmd.reflexOutcome       = outcome;
       outCommands->push_back(cmd);
     }
     SyncRenderFrameMetadata(renderFrame_.playerPosition, renderFrame_.playerYawRad);
@@ -1356,9 +1640,9 @@ namespace SITD::Domain
     std::vector<Command>& outCommands,
     bool                  isInCombat)
   {
-    if (reflexActive_ && reason != BreakReason::DaggerAttack && reason != BreakReason::TimerExpired &&
-        reason != BreakReason::OutOfShadowPoints) {
-      CancelReflexWindow(&outCommands);
+    if (reflexActive_ && reason != BreakReason::DaggerAttack && reason != BreakReason::NightBladeEntry &&
+        reason != BreakReason::TimerExpired && reason != BreakReason::OutOfShadowPoints) {
+      CancelReflexWindow(&outCommands, ReflexOutcome::Killed);
     }
     active_                        = false;
     unlimited_                     = false;
@@ -1427,6 +1711,14 @@ namespace SITD::Domain
     detectionEye_.blockedFlash                    = eyeBlockedFlash_;
     detectionEye_.canEnterShroud                  = !config_.requireLostSightToEnter || (detectionEye_.state != DetectionEyeState::Detected);
     renderFrame_.detectionEye                     = detectionEye_;
+    renderFrame_.nightBlade                       = NightBladeState{
+      .active              = nightBladeActive_,
+      .remainingSeconds    = nightBladeRemaining_,
+      .maxDuration         = nightBladeMaxDuration_,
+      .attackSpeedBonus    = config_.nightBladeAttackSpeedBonus,
+      .killsDuringWindow   = nightBladeKills_,
+      .vanishKillsRequired = config_.nightBladeVanishKillsRequired,
+    };
     renderFrame_.darkMistClouds.clear();
     const auto clouds = darkMist_.GetClouds();
     renderFrame_.darkMistClouds.reserve(clouds.size());

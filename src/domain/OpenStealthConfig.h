@@ -159,9 +159,37 @@ namespace SITD::Domain
 
     // [ReflexWindow]
     bool  enableReflexWindow{true};
-    float reflexDurationSec{1.20f};
-    float reflexTimeMult{0.35f};
-    float reflexCooldownSec{25.0f};
+    float reflexDurationRealSec{1.80f};
+    float reflexWorldTimeScale{0.28f};
+    float reflexPlayerTimeScale{0.75f};
+    float reflexCooldownSec{45.0f};
+    bool  reflexInstantFocusOnDetector{true};
+    bool  reflexFreezeOtherCones{true};
+    bool  reflexEscapePersonalHighAlert{true};
+    bool  reflexLocalDuelOnNonLethalHit{true};
+
+    // [NightBlade]
+    bool          enableSwordNightBlade{true};
+    bool          allowSwordsInShroud{true};
+    bool          allowTwoHandedSwords{true};
+    bool          nightBladeAllowOutOfShroud{true};
+    float         nightBladeCost{40.0f};
+    float         nightBladeDurationSec{5.0f};
+    float         nightBladeMaxDurationSec{8.0f};
+    float         nightBladeAttackSpeedBonus{0.20f};
+    float         nightBladeStepRangeMeters{12.0f};
+    float         nightBladeStepStopOffset{95.0f};
+    float         nightBladeStepDurationSec{0.16f};
+    float         nightBladeCleaveRangeMeters{3.5f};
+    float         nightBladeCleaveAngleDeg{115.0f};
+    float         nightBladeCleaveDamageMult{0.80f};
+    bool          nightBladeCleaveAppliesMark{true};
+    float         nightBladeExtendOnMarkedSec{0.75f};
+    float         nightBladeStaminaOnHit{12.0f};
+    float         nightBladeCdReduceOnHitSec{0.75f};
+    std::uint32_t nightBladeVanishKillsRequired{2u};
+    bool          nightBladeAutoVanish{true};
+    bool          nightBladeVisualArcs{true};
 
     // [DarkMist]
     bool          enableDarkMist{true};

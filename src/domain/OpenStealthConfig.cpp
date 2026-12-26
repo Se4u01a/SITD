@@ -199,9 +199,26 @@ namespace SITD::Domain
     config.dashCooldownSec        = ClampFinite(config.dashCooldownSec, 0.0f, 10.0f, 1.40f);
     config.dashDissolveAlpha      = ClampFinite(config.dashDissolveAlpha, 0.02f, 1.0f, 0.05f);
 
-    config.reflexDurationSec = ClampFinite(config.reflexDurationSec, 0.20f, 5.0f, 1.20f);
-    config.reflexTimeMult    = ClampFinite(config.reflexTimeMult, 0.10f, 0.90f, 0.35f);
-    config.reflexCooldownSec = ClampFinite(config.reflexCooldownSec, 0.0f, 180.0f, 25.0f);
+    config.reflexDurationRealSec = ClampFinite(config.reflexDurationRealSec, 0.20f, 5.0f, 1.80f);
+    config.reflexWorldTimeScale  = ClampFinite(config.reflexWorldTimeScale, 0.05f, 0.90f, 0.28f);
+    config.reflexPlayerTimeScale = ClampFinite(config.reflexPlayerTimeScale, 0.20f, 1.50f, 0.75f);
+    config.reflexCooldownSec     = ClampFinite(config.reflexCooldownSec, 0.0f, 180.0f, 45.0f);
+
+    config.nightBladeCost                = ClampFinite(config.nightBladeCost, 0.0f, 200.0f, 40.0f);
+    config.nightBladeDurationSec         = ClampFinite(config.nightBladeDurationSec, 1.0f, 20.0f, 5.0f);
+    config.nightBladeMaxDurationSec      = ClampFinite(
+      config.nightBladeMaxDurationSec, config.nightBladeDurationSec, 30.0f, std::max(config.nightBladeDurationSec, 8.0f));
+    config.nightBladeAttackSpeedBonus    = ClampFinite(config.nightBladeAttackSpeedBonus, 0.0f, 1.0f, 0.20f);
+    config.nightBladeStepRangeMeters     = ClampFinite(config.nightBladeStepRangeMeters, 2.0f, 30.0f, 12.0f);
+    config.nightBladeStepStopOffset      = ClampFinite(config.nightBladeStepStopOffset, 50.0f, 180.0f, 95.0f);
+    config.nightBladeStepDurationSec     = ClampFinite(config.nightBladeStepDurationSec, 0.06f, 0.50f, 0.16f);
+    config.nightBladeCleaveRangeMeters   = ClampFinite(config.nightBladeCleaveRangeMeters, 1.5f, 8.0f, 3.5f);
+    config.nightBladeCleaveAngleDeg      = ClampFinite(config.nightBladeCleaveAngleDeg, 45.0f, 180.0f, 115.0f);
+    config.nightBladeCleaveDamageMult    = ClampFinite(config.nightBladeCleaveDamageMult, 0.10f, 2.0f, 0.80f);
+    config.nightBladeExtendOnMarkedSec   = ClampFinite(config.nightBladeExtendOnMarkedSec, 0.0f, 5.0f, 0.75f);
+    config.nightBladeStaminaOnHit        = ClampFinite(config.nightBladeStaminaOnHit, 0.0f, 100.0f, 12.0f);
+    config.nightBladeCdReduceOnHitSec    = ClampFinite(config.nightBladeCdReduceOnHitSec, 0.0f, 5.0f, 0.75f);
+    config.nightBladeVanishKillsRequired = std::clamp(config.nightBladeVanishKillsRequired, 0u, 10u);
 
     config.darkMistRadius           = ClampFinite(config.darkMistRadius, 80.0f, 800.0f, 280.0f);
     config.darkMistDurationSec      = ClampFinite(config.darkMistDurationSec, 0.5f, 30.0f, 4.0f);
@@ -450,9 +467,36 @@ namespace SITD::Domain
         else if (key == "dashdissolvealpha") cfg.dashDissolveAlpha = ParseFloat(val, cfg.dashDissolveAlpha);
       } else if (section == "reflexwindow") {
         if (key == "enablereflexwindow") cfg.enableReflexWindow = ParseBool(val, cfg.enableReflexWindow);
-        else if (key == "reflexdurationsec") cfg.reflexDurationSec = ParseFloat(val, cfg.reflexDurationSec);
-        else if (key == "reflextimemult") cfg.reflexTimeMult = ParseFloat(val, cfg.reflexTimeMult);
+        else if (key == "reflexdurationrealsec") cfg.reflexDurationRealSec = ParseFloat(val, cfg.reflexDurationRealSec);
+        else if (key == "reflexworldtimescale") cfg.reflexWorldTimeScale = ParseFloat(val, cfg.reflexWorldTimeScale);
+        else if (key == "reflexplayertimescale") cfg.reflexPlayerTimeScale = ParseFloat(val, cfg.reflexPlayerTimeScale);
         else if (key == "reflexcooldownsec") cfg.reflexCooldownSec = ParseFloat(val, cfg.reflexCooldownSec);
+        else if (key == "reflexinstantfocusondetector") cfg.reflexInstantFocusOnDetector = ParseBool(val, cfg.reflexInstantFocusOnDetector);
+        else if (key == "reflexfreezeothercones") cfg.reflexFreezeOtherCones = ParseBool(val, cfg.reflexFreezeOtherCones);
+        else if (key == "reflexescapepersonalhighalert") cfg.reflexEscapePersonalHighAlert = ParseBool(val, cfg.reflexEscapePersonalHighAlert);
+        else if (key == "reflexlocalduelonnonlethalhit") cfg.reflexLocalDuelOnNonLethalHit = ParseBool(val, cfg.reflexLocalDuelOnNonLethalHit);
+      } else if (section == "nightblade") {
+        if (key == "enableswordnightblade") cfg.enableSwordNightBlade = ParseBool(val, cfg.enableSwordNightBlade);
+        else if (key == "allowswordsinshroud") cfg.allowSwordsInShroud = ParseBool(val, cfg.allowSwordsInShroud);
+        else if (key == "allowtwohandedswords") cfg.allowTwoHandedSwords = ParseBool(val, cfg.allowTwoHandedSwords);
+        else if (key == "nightbladeallowoutofshroud") cfg.nightBladeAllowOutOfShroud = ParseBool(val, cfg.nightBladeAllowOutOfShroud);
+        else if (key == "nightbladecost") cfg.nightBladeCost = ParseFloat(val, cfg.nightBladeCost);
+        else if (key == "nightbladedurationsec") cfg.nightBladeDurationSec = ParseFloat(val, cfg.nightBladeDurationSec);
+        else if (key == "nightblademaxdurationsec") cfg.nightBladeMaxDurationSec = ParseFloat(val, cfg.nightBladeMaxDurationSec);
+        else if (key == "nightbladeattackspeedbonus") cfg.nightBladeAttackSpeedBonus = ParseFloat(val, cfg.nightBladeAttackSpeedBonus);
+        else if (key == "nightbladesteprangemeters") cfg.nightBladeStepRangeMeters = ParseFloat(val, cfg.nightBladeStepRangeMeters);
+        else if (key == "nightbladestepstopoffset") cfg.nightBladeStepStopOffset = ParseFloat(val, cfg.nightBladeStepStopOffset);
+        else if (key == "nightbladestepdurationsec") cfg.nightBladeStepDurationSec = ParseFloat(val, cfg.nightBladeStepDurationSec);
+        else if (key == "nightbladecleaverangemeters") cfg.nightBladeCleaveRangeMeters = ParseFloat(val, cfg.nightBladeCleaveRangeMeters);
+        else if (key == "nightbladecleaveangledeg") cfg.nightBladeCleaveAngleDeg = ParseFloat(val, cfg.nightBladeCleaveAngleDeg);
+        else if (key == "nightbladecleavedamagemult") cfg.nightBladeCleaveDamageMult = ParseFloat(val, cfg.nightBladeCleaveDamageMult);
+        else if (key == "nightbladecleaveappliesmark") cfg.nightBladeCleaveAppliesMark = ParseBool(val, cfg.nightBladeCleaveAppliesMark);
+        else if (key == "nightbladeextendonmarkedsec") cfg.nightBladeExtendOnMarkedSec = ParseFloat(val, cfg.nightBladeExtendOnMarkedSec);
+        else if (key == "nightbladestaminaonhit") cfg.nightBladeStaminaOnHit = ParseFloat(val, cfg.nightBladeStaminaOnHit);
+        else if (key == "nightbladecdreduceonhitsec") cfg.nightBladeCdReduceOnHitSec = ParseFloat(val, cfg.nightBladeCdReduceOnHitSec);
+        else if (key == "nightbladevanishkillsrequired") cfg.nightBladeVanishKillsRequired = ParseUInt(val, cfg.nightBladeVanishKillsRequired);
+        else if (key == "nightbladeautovanish") cfg.nightBladeAutoVanish = ParseBool(val, cfg.nightBladeAutoVanish);
+        else if (key == "nightbladevisualarcs") cfg.nightBladeVisualArcs = ParseBool(val, cfg.nightBladeVisualArcs);
       } else if (section == "darkmist") {
         if (key == "enabledarkmist") cfg.enableDarkMist = ParseBool(val, cfg.enableDarkMist);
         else if (key == "darkmistradius") cfg.darkMistRadius = ParseFloat(val, cfg.darkMistRadius);

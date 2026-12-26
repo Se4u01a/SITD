@@ -254,3 +254,49 @@ $$M_{\text{combat}} = \text{isInCombat}\ ?\ \text{CombatRadiusMult}\ :\ 1.0$$
     - *When* игрок **вне** `Shroud` с достаточным количеством очков тьмы (и валидным кинжалом) держит прицел на враге `0.50 с` и нажимает `X` → выполняется `Shadow Blink` + бэкстаб с открытием `AmbushWindow` **без входа** в `Shroud`.
     - *When* враг видит игрока (глаз `DETECTED`) → ручной вход в `Shroud` по `X` отклоняется (`DetectedByEnemy`, HUD-уведомление + красная вспышка глаза); после потери видимости действует задержка `0.75 с` (при `highestDetectLevel <= 0` или внутри `Dark Mist` — мгновенная разблокировка до `LOST SIGHT`/`HIDDEN`); авто-вход `TryAutoEnterFreeShroud` с убийства по метке/ваншоту обходит этот гейт.
     - *When* игрок нажимает `X + X` → направленный `Shadow Dash` работает **только внутри `Shroud of Shadow`** и тратит `20` Запаса сил (`Stamina`, `InsufficientStamina` вспыхивает шкалу) вместо Очков тьмы (`DashPointCost = 0.0`, настраивается).
+
+---
+
+### Этап 12.1 — Мастер-GDD `GDDv04.md`: пассивный OOC-реген в `Shroud`, векторный символ `∞`, `Reflex Window` (4 исхода) и «Клинок ночи» (`[NightBlade]`)
+
+- **Пассивный реген вне боя:** `ShadowRegenOutOfCombat = 2.0/с` работает **всегда вне боя**, в том числе внутри `Shroud of Shadow`; боевой реген (`ShadowRegenInCombat = 3.0/с`) по-прежнему ставится на паузу внутри `Shroud`.
+- **HUD `∞`:** в безлимитном `Shroud of Shadow` текст `"Shroud of Shadow  INF"` заменён на `"Shroud of Shadow"` с векторным знаком лемнискаты `∞` справа над полосой.
+- **«Окно последнего шанса» (`[ReflexWindow]`, GDDv04 §5.3):**
+  - Триггер: `AlertCone = 100%` **только** у враждебного NPC (`isHostileOrInCombat`), ещё не вступившего в бой (`!isInCombat`) и не находящегося в `High Alert` (как и его `CombatGroup`).
+  - Асимметричное замедление: `ReflexDurationRealSec = 1.80`, `ReflexWorldTimeScale = 0.28`, `ReflexPlayerTimeScale = 0.75`, `ReflexCooldownSec = 45.0`; при `ReflexInstantFocusOnDetector = 1` авто-фокус на заметившем мгновенно достигает `100%`; при `ReflexFreezeOtherCones = 1` прочие конусы ставятся на паузу; на любом `Reset` вызывается `BSTimer::SetGlobalTimeMultiplier(1.0f, true)`.
+  - 4 исхода: `Killed` (отмена, нет `High Alert`), `Escaped` (выход из конуса/LOS или `Dark Mist`, при `ReflexEscapePersonalHighAlert = 1` личный `High Alert` только на заметившем, комната не знает), `LocalDuel` (не-летальный удар/стаггер при `ReflexLocalDuelOnNonLethalHit = 1`, `localDuelOnly=true` / `combatGroupId=0` без тревоги `CombatGroup`), `Timeout` (полное раскрытие и `High Alert` всей `CombatGroup`).
+  - Внеэкранная дуга-указатель `REFLEX` с пульсирующим маркером при уходе заметившего за пределы экрана или за спину камеры.
+- **Архетип меча «Клинок ночи» (`[NightBlade]`, GDDv04 §5.8):**
+  - Одноручные (и опционально двуручные, `AllowTwoHandedSwords = 1`) мечи разрешены в `Shroud` (`AllowSwordsInShroud = 1`) и квалифицируются в `Ambush`.
+  - Точечный авто-фокус (`NightBladeCost = 40.0`, работает и вне `Shroud` при `NightBladeAllowOutOfShroud = 1`), фиолетово-индиговый ромб и кольцо зарядки.
+  - Активация: фронтальный `Shadow Step` (`12.0 м`, `StopOffset = 95.0 u`, `0.16 с`, raycast + ground snap) + бафф `+20%` скорости атак на `5.0 с` (до `8.0 с` при ударах по отмеченным целям).
+  - Секторные волны (`0.06 с` задержка, `3.5 м`, `115°`, `0.80x` урона с пропуском целей, уже задетых физическим ударом, `Shadow Mark`, `+12` `Stamina`, `-0.75 с` КД `Shroud`, `+0.75 с` продления по `Shadow Mark`, ICD `0.35 с`), 3D фиолетово-обсидиановые дуги взмахов и компактная полоса `NIGHTBLADE` с индикаторами фрагов.
+  - Авто-уход в тень на `2` убийствах (`NightBladeVanishKillsRequired = 2`, `NightBladeAutoVanish = 1`): немедленный `EndNightBlade`, спавн `Dark Mist` и бесплатный `Shroud of Shadow` (работает даже при `AutoEnterShroudOnMarkedKill = 0`).
+
+| Секция / Ключ INI | Дефолт | Назначение |
+|---|---|---|
+| `[ReflexWindow] ReflexDurationRealSec` | `1.80` | Реальная длительность окна (`[0.20..5.0]`) |
+| `[ReflexWindow] ReflexWorldTimeScale` | `0.28` | Множитель времени мира (`[0.05..0.90]`) |
+| `[ReflexWindow] ReflexPlayerTimeScale` | `0.75` | Множитель времени игрока (`[0.20..1.50]`) |
+| `[ReflexWindow] ReflexCooldownSec` | `45.0` | КД окна (`[0.0..180.0]`) |
+| `[ReflexWindow] ReflexInstantFocusOnDetector` | `1` | Мгновенный `100%` фокус на заметившем |
+| `[ReflexWindow] ReflexFreezeOtherCones` | `1` | Пауза роста прочих конусов |
+| `[ReflexWindow] ReflexEscapePersonalHighAlert` | `1` | Личный `High Alert` заметившему при побеге из конуса |
+| `[ReflexWindow] ReflexLocalDuelOnNonLethalHit` | `1` | Локальная дуэль `1 на 1` при не-летальном попадании/стаггере |
+| `[NightBlade] EnableSwordNightBlade` | `1` | Включение архетипа «Клинок ночи» |
+| `[NightBlade] AllowSwordsInShroud` / `AllowTwoHandedSwords` | `1` / `1` | Допуск 1H/2H мечей в `Shroud` и `Ambush` |
+| `[NightBlade] NightBladeAllowOutOfShroud` | `1` | Разрешение активации вне `Shroud` при `>= 40` очках |
+| `[NightBlade] NightBladeCost` | `40.0` | Стоимость активации (`2` осколка) |
+| `[NightBlade] NightBladeDurationSec` / `MaxDurationSec` | `5.0` / `8.0` | Базовая и максимальная длительность баффа |
+| `[NightBlade] NightBladeAttackSpeedBonus` | `0.20` | Бонус скорости атак (`+20%`) |
+| `[NightBlade] NightBladeStepRangeMeters` / `StopOffset` / `DurationSec` | `12.0` / `95.0` / `0.16` | Параметры фронтального рывка |
+| `[NightBlade] NightBladeCleaveRangeMeters` / `AngleDeg` / `DamageMult` | `3.5` / `115.0` / `0.80` | Параметры секторной волны |
+| `[NightBlade] NightBladeCleaveAppliesMark` / `ExtendOnMarkedSec` | `1` / `0.75` | Метка и продление окна по отмеченным целям |
+| `[NightBlade] NightBladeStaminaOnHit` / `CdReduceOnHitSec` | `12.0` / `0.75` | Восстановление `Stamina` и срез КД `Shroud` за волну |
+| `[NightBlade] NightBladeVanishKillsRequired` / `AutoVanish` | `2` / `1` | Авто-исчезновение в `Dark Mist` + бесплатный `Shroud` |
+| `[NightBlade] NightBladeVisualArcs` | `1` | 3D фиолетово-обсидиановые дуги взмахов |
+
+- **BDD-сценарии Этапа 12.1:**
+  - *Given* игрок вне боя с `57` Очками тьмы вошёл в `Shroud` → *When* проходит `1.0 с` → *Then* очки растут до `69` (`isRegenerating=1`), а в бою внутри `Shroud` реген остаётся на паузе.
+  - *Given* враждебный NPC вне боя заполнил конус на `100%` → *When* игрок наводит прицел на него → *Then* открывается `Reflex Window` (`0.28x` мир / `0.75x` игрок), прочие конусы замирают и фокус заполняется мгновенно; не-летальный удар/стаггер запускает `LocalDuel` только на заметившем, выход за спину вешает личный `High Alert` только на него, убийство отменяет тревогу, таймер переводит всю `CombatGroup` в `High Alert`.
+  - *Given* игрок с мечом и `>= 40` Очками тьмы фокусирует цель (в или вне `Shroud`) → *When* нажимает `X` → *Then* тратится `40` очков, выполняется фронтальный `Shadow Step`, активируется «Клинок ночи» (`+20%` скорости, секторные волны `3.5 м / 115°`, `Shadow Mark`, `+12` `Stamina`, `-0.75 с` КД), а `2` убийства завершают бафф с `Dark Mist` и бесплатным входом в `Shroud`.

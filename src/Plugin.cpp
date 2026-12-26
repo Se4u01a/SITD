@@ -3,6 +3,7 @@
 #include "ShadowsInTheDarknessAPI.h"
 #include "domain/DetectionFormula.h"
 #include "domain/DetectionSnapshot.h"
+#include "domain/NightBlade.h"
 #include "domain/OpenStealthConfig.h"
 #include "domain/OpenStealthController.h"
 #include "engine/AmbushSystem.h"
@@ -16,6 +17,7 @@
 #include "engine/GameEvents.h"
 #include "engine/IOpenStealthRenderer.h"
 #include "engine/ImGuiOpenStealthRenderer.h"
+#include "engine/NightBladeController.h"
 #include "engine/PhantomVisualAdapter.h"
 #include "engine/PlayerVisualController.h"
 #include "engine/ShadowDash.h"
@@ -56,14 +58,17 @@ namespace
     Engine::BackstabDebuffController              debuffs{};
     Engine::ShadowDash                            dash{};
     Engine::DirectionalDash                       directionalDash{};
+    Engine::NightBladeController                  nightBlade{};
     std::chrono::steady_clock::time_point         lastRealTick_{};
     bool                                          hasLastRealTick_{false};
     bool                                          reflexSlowMoActive_{false};
-    float                                         reflexTimeMult_{0.35f};
+    float                                         reflexWorldScale_{0.28f};
+    float                                         reflexPlayerScale_{0.75f};
     std::unique_ptr<Engine::IOpenStealthRenderer> renderer{};
     std::vector<Domain::EnemySample>              scratchSamples{};
     std::vector<Domain::Command>                  scratchCommands{};
     std::vector<Domain::TurnSlowMarkVisual>       scratchMarks{};
+    std::vector<Domain::NightBladeSlashVisual>    scratchSlashes{};
     std::uint64_t                              nextSessionId{1};
     bool                                       hooksInstalled{false};
     bool                                       dataLoaded{false};
@@ -84,6 +89,9 @@ namespace
     std::atomic<float>         reflexCooldown{0.0f};
     std::atomic<std::uint32_t> activeMistCount{0u};
     std::atomic<std::uint8_t>  detectionEyeState{0u};
+    std::atomic<bool>          nightBladeActive{false};
+    std::atomic<float>         nightBladeRemaining{0.0f};
+    std::atomic<std::uint32_t> nightBladeKills{0u};
     std::atomic<bool>          freeShroudReady{false};
     std::atomic<bool>          ambushWindowOpen{false};
     std::atomic<std::uint32_t> trackedEnemyCount{0};
@@ -120,6 +128,7 @@ namespace
       case Domain::BreakReason::LifecycleReset: return "LifecycleReset";
       case Domain::BreakReason::NonDaggerEquip: return "NonDaggerEquip";
       case Domain::BreakReason::OutOfShadowPoints: return "OutOfShadowPoints";
+      case Domain::BreakReason::NightBladeEntry: return "NightBladeEntry";
     }
     return "Unknown";
   }
@@ -179,6 +188,9 @@ namespace
       static_cast<std::uint32_t>(g_runtime->controller.GetActiveDarkMistCount()), std::memory_order_release);
     g_runtime->detectionEyeState.store(
       static_cast<std::uint8_t>(g_runtime->controller.GetDetectionEyeState()), std::memory_order_release);
+    g_runtime->nightBladeActive.store(g_runtime->controller.IsNightBladeActive(), std::memory_order_release);
+    g_runtime->nightBladeRemaining.store(g_runtime->controller.GetNightBladeRemaining(), std::memory_order_release);
+    g_runtime->nightBladeKills.store(g_runtime->controller.GetNightBladeKills(), std::memory_order_release);
     g_runtime->freeShroudReady.store(g_runtime->controller.HasFreeShroud(), std::memory_order_release);
     g_runtime->ambushWindowOpen.store(g_runtime->controller.IsAmbushWindowOpen(), std::memory_order_release);
     g_runtime->trackedEnemyCount.store(
@@ -265,17 +277,19 @@ namespace
         }
         case Domain::CommandType::EnterReflexWindow: {
           g_runtime->reflexSlowMoActive_ = true;
-          g_runtime->reflexTimeMult_     = std::clamp(cmd.reflexTimeMult, 0.10f, 0.90f);
+          g_runtime->reflexWorldScale_   = std::clamp(cmd.reflexWorldTimeScale, 0.05f, 0.90f);
+          g_runtime->reflexPlayerScale_  = std::clamp(cmd.reflexPlayerTimeScale, 0.20f, 1.50f);
           if (!g_runtime->dash.IsSlowMoActive()) {
             if (auto* vats = RE::VATS::GetSingleton(); vats && vats->mode == RE::VATS::VATS_MODE::kNone) {
-              vats->SetMagicTimeSlowdown(g_runtime->reflexTimeMult_, g_runtime->reflexTimeMult_);
+              vats->SetMagicTimeSlowdown(g_runtime->reflexWorldScale_, g_runtime->reflexPlayerScale_);
             }
           }
           g_runtime->audio.PlaySlowMoSound(player);
           logger::info(
-            "Reflex Window started (spotter=0x{:08X}, timeMult={:.2f})",
+            "Reflex Window started (spotter=0x{:08X}, world={:.2f}x, player={:.2f}x)",
             cmd.reflexSpotterFormId,
-            g_runtime->reflexTimeMult_);
+            g_runtime->reflexWorldScale_,
+            g_runtime->reflexPlayerScale_);
           break;
         }
         case Domain::CommandType::ExitReflexWindow: {
@@ -283,16 +297,25 @@ namespace
             g_runtime->reflexSlowMoActive_ = false;
             if (!g_runtime->dash.IsSlowMoActive()) {
               if (auto* vats = RE::VATS::GetSingleton(); vats && vats->mode == RE::VATS::VATS_MODE::kNone) {
-                if (std::fabs(vats->magicTimeSlowdown - g_runtime->reflexTimeMult_) < 0.05f) {
+                if (std::fabs(vats->magicTimeSlowdown - g_runtime->reflexWorldScale_) < 0.05f) {
                   vats->SetMagicTimeSlowdown(0.0f, 1.0f);
                 }
               }
             }
           }
           logger::info(
-            "Reflex Window ended (spotter=0x{:08X}, canceled={})",
+            "Reflex Window ended (spotter=0x{:08X}, canceled={}, outcome={})",
             cmd.reflexSpotterFormId,
-            cmd.reflexCanceled);
+            cmd.reflexCanceled,
+            static_cast<unsigned>(cmd.reflexOutcome));
+          break;
+        }
+        case Domain::CommandType::ActivateNightBlade: {
+          (void)g_runtime->nightBlade.Start(player, cmd, g_runtime->config, &g_runtime->audio);
+          break;
+        }
+        case Domain::CommandType::EndNightBlade: {
+          g_runtime->nightBlade.End(player);
           break;
         }
         case Domain::CommandType::SpawnDarkMist: {
@@ -327,12 +350,19 @@ namespace
     g_runtime->debuffs.Reset();
     g_runtime->dash.Reset(player, &g_runtime->audio);
     g_runtime->directionalDash.Reset(player);
+    g_runtime->nightBlade.Reset(player);
     if (g_runtime->reflexSlowMoActive_) {
       g_runtime->reflexSlowMoActive_ = false;
       if (auto* vats = RE::VATS::GetSingleton(); vats && vats->mode == RE::VATS::VATS_MODE::kNone) {
-        if (std::fabs(vats->magicTimeSlowdown - g_runtime->reflexTimeMult_) < 0.05f) {
+        if (std::fabs(vats->magicTimeSlowdown - g_runtime->reflexWorldScale_) < 0.05f) {
           vats->SetMagicTimeSlowdown(0.0f, 1.0f);
         }
+      }
+    }
+    if (auto* timer = RE::BSTimer::GetSingleton()) {
+      const float gt = RE::BSTimer::QGlobalTimeMultiplier();
+      if (std::isfinite(gt) && gt > 0.0f && gt < 0.99f && !g_runtime->dash.IsSlowMoActive()) {
+        timer->SetGlobalTimeMultiplier(1.0f, true);
       }
     }
     g_runtime->hasLastRealTick_ = false;
@@ -377,9 +407,10 @@ namespace
       &g_runtime->debuffs,
       g_runtime->controller.IsAmbushWindowOpen());
     g_runtime->directionalDash.Tick(player, dt, g_runtime->config, g_runtime->controller.IsActive());
+    g_runtime->nightBlade.Tick(player, dt, g_runtime->config, &g_runtime->debuffs, g_runtime->controller);
     if (g_runtime->reflexSlowMoActive_ && !g_runtime->dash.IsSlowMoActive()) {
       if (auto* vats = RE::VATS::GetSingleton(); vats && vats->mode == RE::VATS::VATS_MODE::kNone) {
-        vats->SetMagicTimeSlowdown(g_runtime->reflexTimeMult_, g_runtime->reflexTimeMult_);
+        vats->SetMagicTimeSlowdown(g_runtime->reflexWorldScale_, g_runtime->reflexPlayerScale_);
       }
     }
     g_runtime->debuffs.Tick(player, dt, g_runtime->dash.IsHitstopActive(), g_runtime->config);
@@ -406,8 +437,11 @@ namespace
       }
     }
 
+    const auto weaponProfile = Engine::GameEvents::GetEquippedStealthProfile(player, &g_runtime->config);
     const bool hasValidAmbushWeapon =
-      g_runtime->config.requireDagger ? Engine::GameEvents::HasValidDaggerLoadout(player) : true;
+      g_runtime->config.requireDagger
+        ? (weaponProfile != Domain::StealthWeaponProfile::None)
+        : true;
     Domain::CrosshairTargetSample liveCrosshair{};
     Domain::WorldDetectionSample  worldDetection{};
     if (g_runtime->controller.IsActive()) {
@@ -420,14 +454,21 @@ namespace
         player, dt, g_runtime->config.scanRadius, g_runtime->controller.GetRenderFrame().darkMistClouds);
     }
 
-    const bool allowBlinkQuery =
-      g_runtime->controller.IsActive() || g_runtime->config.shadowBlinkAllowOutOfShroud;
+    const bool isSwordProfile =
+      (weaponProfile == Domain::StealthWeaponProfile::Sword && g_runtime->config.enableSwordNightBlade);
+    const bool allowFocusQuery =
+      g_runtime->controller.IsActive() ||
+      (isSwordProfile ? g_runtime->config.nightBladeAllowOutOfShroud : g_runtime->config.shadowBlinkAllowOutOfShroud);
     const bool canQueryFocus =
-      !g_runtime->config.enableAutoFocus || g_runtime->controller.CanAffordShadowBlink();
-    if (allowBlinkQuery && hasValidAmbushWeapon && canQueryFocus && g_runtime->config.enableShadowDash &&
+      !g_runtime->config.enableAutoFocus || g_runtime->controller.CanAffordFocusAction(weaponProfile);
+    const bool focusFeatureEnabled =
+      isSwordProfile ? g_runtime->config.enableSwordNightBlade : g_runtime->config.enableShadowDash;
+    if (allowFocusQuery && hasValidAmbushWeapon && canQueryFocus && focusFeatureEnabled &&
         (g_runtime->config.enableAmbushMark || g_runtime->config.enableAutoFocus || g_runtime->config.shadowDashOnHoldHotkey)) {
-      const float queryMaxDist = Domain::ComputeMaxCrosshairQueryDistance(g_runtime->config, sneakVal);
-      liveCrosshair            = Engine::EnemySensor::QueryCrosshairTarget(
+      const float queryMaxDist = isSwordProfile
+                                   ? Domain::ComputeNightBladeStepRangeUnits(g_runtime->config)
+                                   : Domain::ComputeMaxCrosshairQueryDistance(g_runtime->config, sneakVal);
+      liveCrosshair = Engine::EnemySensor::QueryCrosshairTarget(
         player, queryMaxDist, g_runtime->config.shadowBlinkAllowPartialCover);
     }
 
@@ -442,6 +483,7 @@ namespace
     input.isPlayerInCombat     = player->IsInCombat();
     input.isHotkeyHeldForDash  = Engine::GameEvents::IsHotkeyHeldForDash();
     input.hasValidAmbushWeapon = hasValidAmbushWeapon;
+    input.weaponProfile        = weaponProfile;
     if (g_runtime->controller.IsReflexActive()) {
       auto* spotter = RE::TESForm::LookupByID<RE::Actor>(g_runtime->controller.GetReflexSpotterFormId());
       input.isReflexSpotterAlive     = (spotter != nullptr && !spotter->IsDead());
@@ -486,6 +528,8 @@ namespace
       g_runtime->scratchMarks.clear();
     }
     g_runtime->controller.SetMarkedEnemies(g_runtime->scratchMarks);
+    g_runtime->nightBlade.FillSlashVisuals(g_runtime->scratchSlashes);
+    g_runtime->controller.SetNightBladeSlashes(g_runtime->scratchSlashes);
 
     if (g_runtime->renderer) {
       g_runtime->renderer->UpdateFrame(g_runtime->controller.GetRenderFrame(), g_runtime->config, player, dt);
@@ -682,11 +726,14 @@ namespace
       a_intfc->WriteRecordData(activeSpeed);
     }
     if (g_runtime) {
-      const float weapSpdDelta = g_runtime->dash.AppliedWeaponSpeedDelta();
+      const float weapSpdDelta =
+        g_runtime->dash.AppliedWeaponSpeedDelta() + g_runtime->nightBlade.AppliedWeaponSpeedDelta();
       if (std::fabs(weapSpdDelta) > 1e-4f && a_intfc->OpenRecord(kSerWeaponSpdRec, kSerRecordVersion)) {
         a_intfc->WriteRecordData(weapSpdDelta);
       }
-      const float fovDelta = g_runtime->dash.AppliedFovOffset() + g_runtime->directionalDash.AppliedFovOffset();
+      const float fovDelta =
+        g_runtime->dash.AppliedFovOffset() + g_runtime->directionalDash.AppliedFovOffset() +
+        g_runtime->nightBlade.AppliedFovOffset();
       if (std::fabs(fovDelta) > 1e-4f && a_intfc->OpenRecord(kSerFovDeltaRecord, kSerRecordVersion)) {
         a_intfc->WriteRecordData(fovDelta);
       }
@@ -773,6 +820,21 @@ namespace
               .isSuppressingMidDashHit = []() -> bool {
                 return g_runtime && g_runtime->dash.IsSuppressingMidDashHit();
               },
+              .isNightBladeCleaveHit = []() -> bool {
+                return g_runtime && g_runtime->nightBlade.IsInCleaveHit();
+              },
+              .onNightBladePhysicalHit = [](RE::Actor* hitTarget, bool targetWasMarked) {
+                if (!g_runtime || !hitTarget || !g_runtime->nightBlade.IsActive()) return;
+                g_runtime->nightBlade.RecordPhysicalHit(hitTarget->GetFormID());
+                g_runtime->nightBlade.ApplyHitEffects(
+                  RE::PlayerCharacter::GetSingleton(),
+                  hitTarget,
+                  targetWasMarked,
+                  g_runtime->config,
+                  &g_runtime->debuffs,
+                  g_runtime->controller);
+                SyncMirrors();
+              },
               .tryConsumeAmbushHit = []() -> bool {
                 if (!g_runtime) return false;
                 std::vector<Domain::Command> cmds;
@@ -806,6 +868,24 @@ namespace
                   const bool appliedMark =
                     g_runtime->config.enableTurnSlowMark && (!g_runtime->config.markOnlyFromBehind || isBackstab);
                   g_runtime->controller.OnAmbushHit(impactTarget->GetFormID(), appliedMark);
+                  // Reflex Outcome 3: deferred 1-frame check for non-lethal hit on spotter -> local 1v1 duel.
+                  if (g_runtime->controller.IsReflexActive() &&
+                      impactTarget->GetFormID() == g_runtime->controller.GetReflexSpotterFormId()) {
+                    const std::uint32_t spotterId = impactTarget->GetFormID();
+                    if (auto* tasks = SKSE::GetTaskInterface()) {
+                      tasks->AddTask([spotterId]() {
+                        if (!g_runtime || !g_runtime->controller.IsReflexActive()) return;
+                        auto* spotter = RE::TESForm::LookupByID<RE::Actor>(spotterId);
+                        if (spotter && !spotter->IsDead()) {
+                          std::vector<Domain::Command> cmds;
+                          g_runtime->controller.OnSpotterNonLethalHit(spotterId, cmds);
+                          if (!cmds.empty()) {
+                            ExecuteCommands(cmds, RE::PlayerCharacter::GetSingleton());
+                          }
+                        }
+                      });
+                    }
+                  }
                 }
                 g_runtime->dash.OnAmbushImpact(
                   impactPlayer, impactTarget, g_runtime->config, &g_runtime->audio, &g_runtime->debuffs, isBackstab);
@@ -819,9 +899,25 @@ namespace
               .getTargetStaggerMult = [](std::uint32_t targetFormId) -> float {
                 return g_runtime ? g_runtime->debuffs.GetIncomingStaggerMult(targetFormId) : 1.0f;
               },
-              .onCombatMeleeHit = [](std::uint32_t, bool isBehind, bool isMarked) {
+              .onCombatMeleeHit = [](std::uint32_t targetFormId, bool isBehind, bool isMarked) {
                 if (!g_runtime) return;
                 const float gained = g_runtime->controller.OnCombatHit(isBehind, isMarked);
+                if (g_runtime->controller.IsReflexActive() && targetFormId != 0u &&
+                    targetFormId == g_runtime->controller.GetReflexSpotterFormId()) {
+                  if (auto* tasks = SKSE::GetTaskInterface()) {
+                    tasks->AddTask([targetFormId]() {
+                      if (!g_runtime || !g_runtime->controller.IsReflexActive()) return;
+                      auto* spotter = RE::TESForm::LookupByID<RE::Actor>(targetFormId);
+                      if (spotter && !spotter->IsDead()) {
+                        std::vector<Domain::Command> cmds;
+                        g_runtime->controller.OnSpotterNonLethalHit(targetFormId, cmds);
+                        if (!cmds.empty()) {
+                          ExecuteCommands(cmds, RE::PlayerCharacter::GetSingleton());
+                        }
+                      }
+                    });
+                  }
+                }
                 SyncMirrors();
                 if (gained > 0.01f) {
                   logger::debug("Shadow Points +{:.1f} from combat hit (behind={}, marked={})", gained, isBehind, isMarked);
@@ -891,8 +987,11 @@ namespace
               .reflexActive      = g_runtime->reflexActive.load(std::memory_order_acquire),
               .reflexCooldown    = g_runtime->reflexCooldown.load(std::memory_order_acquire),
               .activeMistCount   = g_runtime->activeMistCount.load(std::memory_order_acquire),
-              .trackedEnemyCount = g_runtime->trackedEnemyCount.load(std::memory_order_acquire),
-              .detectionEyeState = g_runtime->detectionEyeState.load(std::memory_order_acquire),
+              .trackedEnemyCount   = g_runtime->trackedEnemyCount.load(std::memory_order_acquire),
+              .detectionEyeState   = g_runtime->detectionEyeState.load(std::memory_order_acquire),
+              .nightBladeActive    = g_runtime->nightBladeActive.load(std::memory_order_acquire),
+              .nightBladeRemaining = g_runtime->nightBladeRemaining.load(std::memory_order_acquire),
+              .nightBladeKills     = g_runtime->nightBladeKills.load(std::memory_order_acquire),
             };
           });
 
@@ -985,18 +1084,28 @@ SKSEPluginLoad(const SKSE::LoadInterface* skse)
         auto* player = RE::PlayerCharacter::GetSingleton();
         if (!player || player->IsDead()) return;
 
-        const bool outOfShroudBlinkPossible =
-          g_runtime->config.shadowBlinkAllowOutOfShroud && g_runtime->controller.IsFocusReady();
+        const auto focusedProfile = g_runtime->controller.GetFocusedActionProfile();
+        const bool outOfShroudFocusPossible =
+          g_runtime->controller.IsFocusReady() &&
+          ((focusedProfile == Domain::StealthWeaponProfile::Sword && g_runtime->config.nightBladeAllowOutOfShroud) ||
+           (focusedProfile != Domain::StealthWeaponProfile::Sword && g_runtime->config.shadowBlinkAllowOutOfShroud));
         if (!g_runtime->controller.IsActive() && g_runtime->config.requireDaggerToEnter &&
-            !outOfShroudBlinkPossible && !Engine::GameEvents::HasValidDaggerLoadout(player)) {
-          RE::SendHUDMessage::ShowHUDMessage("Shroud of Shadow requires a dagger");
-          logger::debug("Shroud of Shadow entry rejected: non-dagger or no dagger equipped (RequireDaggerToEnter=1)");
+            !outOfShroudFocusPossible && !Engine::GameEvents::HasValidStealthLoadout(player, &g_runtime->config)) {
+          RE::SendHUDMessage::ShowHUDMessage(
+            g_runtime->config.enableSwordNightBlade && g_runtime->config.allowSwordsInShroud
+              ? "Shroud of Shadow requires a dagger or sword"
+              : "Shroud of Shadow requires a dagger");
+          logger::debug("Shroud of Shadow entry rejected: disallowed weapon equipped (RequireDaggerToEnter=1)");
           return;
         }
 
+        const auto weaponProfile = Engine::GameEvents::GetEquippedStealthProfile(player, &g_runtime->config);
         Domain::HotkeyPressContext ctx{};
         ctx.isInCombat           = player->IsInCombat();
-        ctx.hasValidAmbushWeapon = g_runtime->config.requireDagger ? Engine::GameEvents::HasValidDaggerLoadout(player) : true;
+        ctx.hasValidAmbushWeapon = g_runtime->config.requireDagger
+                                     ? (weaponProfile != Domain::StealthWeaponProfile::None)
+                                     : true;
+        ctx.weaponProfile        = weaponProfile;
         ctx.cameraYawRad         = ComputeLiveCameraYaw(player);
         if (const auto* av = player->AsActorValueOwner()) {
           ctx.currentStamina = av->GetActorValue(RE::ActorValue::kStamina);
@@ -1057,6 +1166,11 @@ SKSEPluginLoad(const SKSE::LoadInterface* skse)
           logger::debug("AmbushWindow opened ({:.2f}s)", g_runtime->config.ambushWindow);
         }
       },
+      .onNightBladeSwing = [](bool leftHand) {
+        if (!g_runtime || !g_runtime->nightBlade.IsActive()) return;
+        g_runtime->nightBlade.OnSwordSwing(
+          RE::PlayerCharacter::GetSingleton(), leftHand, g_runtime->config, &g_runtime->audio);
+      },
       .onSpellCast = []() {
         if (!g_runtime || !g_runtime->controller.IsActive()) return;
         std::vector<Domain::Command> cmds;
@@ -1094,22 +1208,34 @@ SKSEPluginLoad(const SKSE::LoadInterface* skse)
         auto*      player     = RE::PlayerCharacter::GetSingleton();
         const bool wasMarked  = g_runtime->debuffs.ConsumeMarkedForKill(victimFormId);
         const bool hadFree    = g_runtime->controller.HasFreeShroud();
+        const bool wasNightBladeActive = g_runtime->nightBlade.IsActive();
         std::vector<Domain::Command> killCmds;
         const bool clearedCd  = g_runtime->controller.OnPlayerKill(victimFormId, wasMarked, victimPos, true, &killCmds);
+        bool nightBladeEndedByKill = false;
+        for (const auto& cmd : killCmds) {
+          if (cmd.type == Domain::CommandType::EndNightBlade) {
+            nightBladeEndedByKill = true;
+          }
+        }
         if (!killCmds.empty()) {
           ExecuteCommands(killCmds, player);
         }
         const bool gainedFree = !hadFree && g_runtime->controller.HasFreeShroud();
 
+        const bool fromNightBladeVanish =
+          wasNightBladeActive && nightBladeEndedByKill && g_runtime->config.nightBladeAutoVanish;
+        const bool allowAutoEnter = g_runtime->config.autoEnterShroudOnMarkedKill || fromNightBladeVanish;
         bool autoEntered = false;
-        if (g_runtime->controller.HasFreeShroud() && g_runtime->config.autoEnterShroudOnMarkedKill &&
+        if (g_runtime->controller.HasFreeShroud() && allowAutoEnter &&
             !g_runtime->controller.IsActive()) {
           if (player && !player->IsDead()) {
             const bool loadoutOk =
-              !g_runtime->config.requireDaggerToEnter || Engine::GameEvents::HasValidDaggerLoadout(player);
+              !g_runtime->config.requireDaggerToEnter ||
+              Engine::GameEvents::HasValidStealthLoadout(player, &g_runtime->config);
             if (loadoutOk) {
               std::vector<Domain::Command> cmds;
-              if (g_runtime->controller.TryAutoEnterFreeShroud(player->IsInCombat(), cmds) && !cmds.empty()) {
+              if (g_runtime->controller.TryAutoEnterFreeShroud(player->IsInCombat(), cmds, fromNightBladeVanish) &&
+                  !cmds.empty()) {
                 Engine::GameEvents::BlockHoldUntilReleaseIfHeld();
                 ExecuteCommands(cmds, player);
                 autoEntered = true;
@@ -1145,6 +1271,9 @@ SKSEPluginLoad(const SKSE::LoadInterface* skse)
       },
       .isStealthActive = []() {
         return g_runtime && g_runtime->isActive.load(std::memory_order_acquire);
+      },
+      .isNightBladeActive = []() {
+        return g_runtime && g_runtime->nightBladeActive.load(std::memory_order_acquire);
       },
       .getActiveAnchor = []() {
         return g_runtime ? g_runtime->activeAnchor : Domain::AnchorPose{};
