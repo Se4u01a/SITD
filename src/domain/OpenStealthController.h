@@ -128,6 +128,7 @@ namespace SITD::Domain
     Vec3                         playerPosition{};
     float                        playerYawRad{0.0f};
     float                        playerSneak{15.0f};
+    float                        playerLightLevel{-1.0f};  // < 0 = unavailable (neutral 1.0x lighting)
     bool                         isPlayerSprinting{false};
     bool                         isPlayerInCombat{false};
     bool                         isHotkeyHeldForDash{false};
@@ -179,7 +180,8 @@ namespace SITD::Domain
     // Immediately activates a free Shroud of Shadow when AutoEnterShroudOnMarkedKill is enabled
     // and a free Shroud charge is ready (consumes the charge both in combat and out of combat).
     bool TryAutoEnterFreeShroud(bool isInCombat, std::vector<Command>& outCommands);
-    // Grants combat melee Shadow Points (backstab / Shadow Mark) and trims cooldown on marked backstab.
+    // Grants combat hit Shadow Points (any attack with ShadowGainOnHit, plus optional legacy bonuses) and trims CD on marked backstab.
+    float OnCombatHit(bool isBehind, bool isMarked) noexcept;
     float OnCombatMeleeHit(bool isBehind, bool isMarked) noexcept;
     // Grants Shadow Points on combat dodge (enforces internal cooldown).
     float OnPlayerDodge() noexcept;
@@ -191,8 +193,12 @@ namespace SITD::Domain
     [[nodiscard]] float       GetAutoShroudGraceRemaining() const noexcept { return autoShroudGraceRemaining_; }
     [[nodiscard]] float       GetAutoShroudAttackGraceRemaining() const noexcept { return autoShroudAttackGraceRemaining_; }
     [[nodiscard]] float       GetMaxThreatProgress() const noexcept { return maxThreatProgress_; }
-    [[nodiscard]] float       GetShadowPoints() const noexcept { return shadowPoints_.GetCurrent(); }
-    [[nodiscard]] float       GetMaxShadowPoints() const noexcept { return shadowPoints_.GetMax(); }
+    [[nodiscard]] float         GetShadowPoints() const noexcept { return shadowPoints_.GetCurrent(); }
+    [[nodiscard]] float         GetMaxShadowPoints() const noexcept { return shadowPoints_.GetMax(); }
+    [[nodiscard]] std::uint32_t GetShadowShardCount() const noexcept { return shadowPoints_.GetShardCount(); }
+    [[nodiscard]] float         GetLightRadiusMult() const noexcept { return lightRadiusMult_; }
+    [[nodiscard]] float         GetLightFillMult() const noexcept { return lightFillMult_; }
+    [[nodiscard]] float         GetSmoothedLightLevel() const noexcept { return smoothedLightLevel_; }
     [[nodiscard]] bool        HasFreeShroud() const noexcept { return shadowPoints_.HasFreeShroud(); }
     [[nodiscard]] bool        IsInCombat() const noexcept { return lastKnownInCombat_; }
     [[nodiscard]] bool        IsAmbushWindowOpen() const noexcept { return ambushAvailable_ && (active_ || ambushWindowRemaining_ > 0.0f); }
@@ -257,6 +263,10 @@ namespace SITD::Domain
     float         lastAmbushKillWindowRemaining_{0.0f};
     float         lastAmbushOneShotWindowRemaining_{0.0f};
     bool          lastAmbushAppliedMark_{false};
+    bool          hasSmoothedLight_{false};
+    float         smoothedLightLevel_{55.0f};
+    float         lightRadiusMult_{1.0f};
+    float         lightFillMult_{1.0f};
     BreakReason   lastBreakReason_{BreakReason::None};
 
     ShadowPointsTracker                                shadowPoints_{};

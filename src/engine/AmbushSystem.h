@@ -25,6 +25,8 @@ namespace SITD::Engine
     std::function<bool(const RE::Actor*)>                       isBehindDashTarget;
     std::function<void(RE::PlayerCharacter*, RE::Actor*, bool)> onAmbushImpact;
     std::function<bool(std::uint32_t)>                          isTargetMarked;
+    std::function<float(std::uint32_t)>                         getTargetArmorShred;
+    std::function<float(std::uint32_t)>                         getTargetStaggerMult;
     std::function<void(std::uint32_t, bool, bool)>              onCombatMeleeHit;
   };
 

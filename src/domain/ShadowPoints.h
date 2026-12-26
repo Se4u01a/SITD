@@ -11,13 +11,20 @@ namespace SITD::Domain
     float cooldownReduced{0.0f};
   };
 
-  // Pure domain tracker for the mixed Shadow Points economy (0..MaxShadowPoints, 5 shards).
-  // Passive regen runs while Shroud is inactive; active combat Shroud drains after a brief grace window.
+  // Computes dynamic Shadow Points pool and shard count scaled from PlayerSneak (3..8 shards by default).
+  [[nodiscard]] float ComputeDynamicShadowPool(
+    float                    playerSneak,
+    const OpenStealthConfig& config,
+    std::uint32_t&           outShardCount) noexcept;
+
+  // Pure domain tracker for the aggressive Shadow Points economy (dynamic 3..8 shards by default).
+  // Passive regen runs outside combat while Shroud is inactive; combat points come from hits & kills.
   class ShadowPointsTracker
   {
   public:
     void Reset(const OpenStealthConfig& config) noexcept;
     void OnConfigChanged(const OpenStealthConfig& config) noexcept;
+    void SyncMaxForSneak(float playerSneak, const OpenStealthConfig& config) noexcept;
 
     // Returns true if active combat Shroud depleted Shadow Points to 0 (should trigger BreakReason::OutOfShadowPoints).
     [[nodiscard]] bool Tick(
@@ -45,6 +52,7 @@ namespace SITD::Domain
 
     [[nodiscard]] float             GetCurrent() const noexcept { return current_; }
     [[nodiscard]] float             GetMax() const noexcept { return max_; }
+    [[nodiscard]] std::uint32_t     GetShardCount() const noexcept { return shardCount_; }
     [[nodiscard]] bool              HasFreeShroud() const noexcept { return freeShroudReady_; }
     [[nodiscard]] float             GetFreeShroudRemaining() const noexcept { return freeShroudRemaining_; }
     [[nodiscard]] ShadowPointsState BuildState(
@@ -57,8 +65,11 @@ namespace SITD::Domain
     static constexpr float kSpendFlashDurationSec        = 0.30f;
     static constexpr float kInsufficientFlashDurationSec = 0.45f;
 
-    float current_{100.0f};
-    float max_{100.0f};
+    float         current_{60.0f};
+    float         max_{60.0f};
+    std::uint32_t shardCount_{3u};
+    float         lastSyncedSneak_{0.0f};
+    bool          hasSyncedSneak_{false};
     float hitGainIcdRemaining_{0.0f};
     float dodgeGainIcdRemaining_{0.0f};
     float drainGraceRemaining_{0.0f};

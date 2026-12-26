@@ -68,8 +68,11 @@ namespace
     std::atomic<float>         remainingDuration{0.0f};
     std::atomic<float>         remainingCooldown{0.0f};
     std::atomic<float>         maxThreatProgress{0.0f};
-    std::atomic<float>         shadowPoints{100.0f};
-    std::atomic<float>         maxShadowPoints{100.0f};
+    std::atomic<float>         shadowPoints{60.0f};
+    std::atomic<float>         maxShadowPoints{60.0f};
+    std::atomic<std::uint32_t> shadowShardCount{3u};
+    std::atomic<float>         lightLevel{55.0f};
+    std::atomic<float>         lightRadiusMult{1.0f};
     std::atomic<bool>          freeShroudReady{false};
     std::atomic<bool>          ambushWindowOpen{false};
     std::atomic<std::uint32_t> trackedEnemyCount{0};
@@ -143,6 +146,9 @@ namespace
     g_runtime->maxThreatProgress.store(g_runtime->controller.GetMaxThreatProgress(), std::memory_order_release);
     g_runtime->shadowPoints.store(g_runtime->controller.GetShadowPoints(), std::memory_order_release);
     g_runtime->maxShadowPoints.store(g_runtime->controller.GetMaxShadowPoints(), std::memory_order_release);
+    g_runtime->shadowShardCount.store(g_runtime->controller.GetShadowShardCount(), std::memory_order_release);
+    g_runtime->lightLevel.store(g_runtime->controller.GetSmoothedLightLevel(), std::memory_order_release);
+    g_runtime->lightRadiusMult.store(g_runtime->controller.GetLightRadiusMult(), std::memory_order_release);
     g_runtime->freeShroudReady.store(g_runtime->controller.HasFreeShroud(), std::memory_order_release);
     g_runtime->ambushWindowOpen.store(g_runtime->controller.IsAmbushWindowOpen(), std::memory_order_release);
     g_runtime->trackedEnemyCount.store(
@@ -288,8 +294,14 @@ namespace
     const auto  pos       = player->GetPosition();
     const auto* avOwner   = player->AsActorValueOwner();
     const auto* state     = player->AsActorState();
-    const float sneakVal  = avOwner ? avOwner->GetActorValue(RE::ActorValue::kSneak) : 15.0f;
-    const bool  sprinting = state ? state->IsSprinting() : false;
+    const float sneakVal   = avOwner ? avOwner->GetActorValue(RE::ActorValue::kSneak) : 15.0f;
+    const bool  sprinting  = state ? state->IsSprinting() : false;
+    float       lightLevel = -1.0f;
+    if (const auto* high = player->GetHighProcess()) {
+      if (std::isfinite(high->lightLevel) && high->lightLevel >= 0.0f) {
+        lightLevel = high->lightLevel;
+      }
+    }
 
     Domain::CrosshairTargetSample liveCrosshair{};
     if (g_runtime->controller.IsActive()) {
@@ -311,6 +323,7 @@ namespace
     input.playerPosition       = Domain::Vec3{pos.x, pos.y, pos.z};
     input.playerYawRad         = player->GetAngleZ();
     input.playerSneak          = sneakVal;
+    input.playerLightLevel     = lightLevel;
     input.isPlayerSprinting    = sprinting;
     input.isPlayerInCombat     = player->IsInCombat();
     input.isHotkeyHeldForDash  = Engine::GameEvents::IsHotkeyHeldForDash();
@@ -667,9 +680,15 @@ namespace
               .isTargetMarked = [](std::uint32_t targetFormId) -> bool {
                 return g_runtime && g_runtime->debuffs.IsMarked(targetFormId);
               },
+              .getTargetArmorShred = [](std::uint32_t targetFormId) -> float {
+                return g_runtime ? g_runtime->debuffs.GetArmorShred(targetFormId) : 0.0f;
+              },
+              .getTargetStaggerMult = [](std::uint32_t targetFormId) -> float {
+                return g_runtime ? g_runtime->debuffs.GetIncomingStaggerMult(targetFormId) : 1.0f;
+              },
               .onCombatMeleeHit = [](std::uint32_t, bool isBehind, bool isMarked) {
                 if (!g_runtime) return;
-                const float gained = g_runtime->controller.OnCombatMeleeHit(isBehind, isMarked);
+                const float gained = g_runtime->controller.OnCombatHit(isBehind, isMarked);
                 SyncMirrors();
                 if (gained > 0.01f) {
                   logger::debug("Shadow Points +{:.1f} from combat hit (behind={}, marked={})", gained, isBehind, isMarked);
@@ -732,7 +751,10 @@ namespace
               .maxThreatProgress = g_runtime->maxThreatProgress.load(std::memory_order_acquire),
               .shadowPoints      = g_runtime->shadowPoints.load(std::memory_order_acquire),
               .maxShadowPoints   = g_runtime->maxShadowPoints.load(std::memory_order_acquire),
+              .shadowShardCount  = g_runtime->shadowShardCount.load(std::memory_order_acquire),
               .freeShroudReady   = g_runtime->freeShroudReady.load(std::memory_order_acquire),
+              .lightLevel        = g_runtime->lightLevel.load(std::memory_order_acquire),
+              .lightRadiusMult   = g_runtime->lightRadiusMult.load(std::memory_order_acquire),
               .trackedEnemyCount = g_runtime->trackedEnemyCount.load(std::memory_order_acquire),
             };
           });

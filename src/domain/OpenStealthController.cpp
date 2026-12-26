@@ -189,6 +189,10 @@ namespace SITD::Domain
     lastAmbushKillWindowRemaining_    = 0.0f;
     lastAmbushOneShotWindowRemaining_ = 0.0f;
     lastAmbushAppliedMark_            = false;
+    hasSmoothedLight_                 = false;
+    smoothedLightLevel_               = 55.0f;
+    lightRadiusMult_                  = 1.0f;
+    lightFillMult_                    = 1.0f;
     lastBreakReason_               = BreakReason::LifecycleReset;
     shadowPoints_.Reset(config_);
     tracks_.clear();
@@ -206,6 +210,23 @@ namespace SITD::Domain
   void OpenStealthController::Tick(const FrameInput& input, std::vector<Command>& outCommands)
   {
     const float dt = SanitizeDelta(input.deltaSeconds);
+    shadowPoints_.SyncMaxForSneak(input.playerSneak, config_);
+
+    if (config_.enableDynamicLighting && std::isfinite(input.playerLightLevel) && input.playerLightLevel >= 0.0f) {
+      if (!hasSmoothedLight_) {
+        smoothedLightLevel_ = input.playerLightLevel;
+        hasSmoothedLight_   = true;
+      } else {
+        const float alpha   = 1.0f - std::exp(-config_.lightSmoothSpeed * dt);
+        smoothedLightLevel_ += (input.playerLightLevel - smoothedLightLevel_) * alpha;
+      }
+      const auto lm    = ComputeLightMultipliers(smoothedLightLevel_, config_);
+      lightRadiusMult_ = lm.radiusMult;
+      lightFillMult_   = lm.fillSpeedMult;
+    } else {
+      lightRadiusMult_ = 1.0f;
+      lightFillMult_   = 1.0f;
+    }
 
     bool anyEnemyInCombat = false;
     for (const auto& enemy : input.enemies) {
@@ -349,7 +370,7 @@ namespace SITD::Domain
       if (runCloseCheck && canSeeZone && enemy.hasLOS && config_.highAlertDuration > 0.0f &&
           config_.closeActivationRatio > 0.0f) {
         const auto baseRadii = ComputeVisionDetectionRadius(
-          input.playerSneak, enemy.level, zone, track.highAlertRemaining > 0.0f, config_, enemy.isInCombat);
+          input.playerSneak, enemy.level, zone, track.highAlertRemaining > 0.0f, config_, enemy.isInCombat, lightRadiusMult_);
         const float closeRadius = baseRadii.effectiveRadius * config_.closeActivationRatio;
         if (closeRadius > 0.0f && dist2D <= closeRadius &&
             IsWithinVerticalRange(enemy.position.z, input.playerPosition.z, closeRadius, config_)) {
@@ -358,15 +379,15 @@ namespace SITD::Domain
       }
 
       const bool isHighAlert = track.highAlertRemaining > 0.0f;
-      const auto radii =
-        ComputeVisionDetectionRadius(input.playerSneak, enemy.level, zone, isHighAlert, config_, enemy.isInCombat);
+      const auto radii       = ComputeVisionDetectionRadius(
+        input.playerSneak, enemy.level, zone, isHighAlert, config_, enemy.isInCombat, lightRadiusMult_);
 
       if (detectDt > 0.0f && canSeeZone && radii.effectiveRadius > 0.0f && dist2D <= radii.effectiveRadius &&
           IsWithinVerticalRange(enemy.position.z, input.playerPosition.z, radii.effectiveRadius, config_) &&
           enemy.hasLOS) {
         track.coneYawRad = ComputeHeadingYaw(enemy.position, input.playerPosition);
         const float rate = ComputeVisionConeFillRate(
-          input.playerSneak, dist2D, radii.effectiveRadius, zone, isHighAlert, config_);
+          input.playerSneak, dist2D, radii.effectiveRadius, zone, isHighAlert, config_, lightFillMult_);
         track.coneProgress = std::min(1.0f, track.coneProgress + rate * detectDt);
         if (track.coneProgress >= 1.0f && !detector) {
           detector          = &enemy;
@@ -429,7 +450,8 @@ namespace SITD::Domain
                                false,
                                IsEnemyHighAlert(input.crosshairTarget.actorFormId),
                                config_,
-                               input.crosshairTarget.isInCombat)
+                               input.crosshairTarget.isInCombat,
+                               lightRadiusMult_)
                                .visualRadius;
       }
 
@@ -717,7 +739,7 @@ namespace SITD::Domain
     return true;
   }
 
-  float OpenStealthController::OnCombatMeleeHit(bool isBehind, bool isMarked) noexcept
+  float OpenStealthController::OnCombatHit(bool isBehind, bool isMarked) noexcept
   {
     lastAmbushOneShotWindowRemaining_ = 0.0f;
     const auto res = shadowPoints_.OnCombatMeleeHit(isBehind, isMarked, config_);
@@ -726,6 +748,11 @@ namespace SITD::Domain
     }
     SyncRenderFrameMetadata(renderFrame_.playerPosition, renderFrame_.playerYawRad);
     return res.pointsGranted;
+  }
+
+  float OpenStealthController::OnCombatMeleeHit(bool isBehind, bool isMarked) noexcept
+  {
+    return OnCombatHit(isBehind, isMarked);
   }
 
   float OpenStealthController::OnPlayerDodge() noexcept

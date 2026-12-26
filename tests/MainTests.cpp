@@ -123,16 +123,36 @@ namespace
     EXPECT(NearlyEqual(defaults.ambushDamageMult, 1.0f));
     EXPECT(NearlyEqual(defaults.immuneBackstabMult, 1.60f));
     EXPECT(NearlyEqual(defaults.markBackstabDamageMult, 1.20f));
+    EXPECT(defaults.enableDynamicLighting);
+    EXPECT(NearlyEqual(defaults.lightMinLevel, 15.0f));
+    EXPECT(NearlyEqual(defaults.lightMaxLevel, 95.0f));
+    EXPECT(NearlyEqual(defaults.lightSmoothSpeed, 4.0f));
+    EXPECT(NearlyEqual(defaults.lightRadiusMinMult, 0.80f));
+    EXPECT(NearlyEqual(defaults.lightRadiusMaxMult, 1.15f));
+    EXPECT(NearlyEqual(defaults.lightFillMinMult, 0.70f));
+    EXPECT(NearlyEqual(defaults.lightFillMaxMult, 1.25f));
+    EXPECT(defaults.markScaleWithSneak);
+    EXPECT(NearlyEqual(defaults.markDurationMin, 4.0f));
+    EXPECT(NearlyEqual(defaults.markDurationMax, 7.0f));
+    EXPECT(NearlyEqual(defaults.markArmorShredMin, 0.10f));
+    EXPECT(NearlyEqual(defaults.markArmorShredMax, 0.25f));
+    EXPECT(NearlyEqual(defaults.markIncomingStaggerMult, 1.35f));
     EXPECT(defaults.enableShadowPoints);
     EXPECT(NearlyEqual(defaults.maxShadowPoints, 100.0f));
+    EXPECT(defaults.shadowScaleMaxWithSneak);
+    EXPECT(NearlyEqual(defaults.shadowPointsPerShard, 20.0f));
+    EXPECT(defaults.shadowBaseShards == 3u);
+    EXPECT(defaults.shadowMaxShards == 8u);
+    EXPECT(NearlyEqual(defaults.shadowSneakPerShard, 20.0f));
     EXPECT(NearlyEqual(defaults.shadowRegenOutOfCombat, 2.0f));
-    EXPECT(NearlyEqual(defaults.shadowRegenInCombat, 3.0f));
+    EXPECT(NearlyEqual(defaults.shadowRegenInCombat, 0.0f));
     EXPECT(NearlyEqual(defaults.shroudEnterCostInCombat, 20.0f));
     EXPECT(NearlyEqual(defaults.shroudMinPointsInCombat, 20.0f));
     EXPECT(NearlyEqual(defaults.shroudDrainPerSecInCombat, 0.0f));
     EXPECT(NearlyEqual(defaults.shroudDrainGraceSec, 0.50f));
-    EXPECT(NearlyEqual(defaults.shadowBlinkCost, 60.0f));
-    EXPECT(NearlyEqual(defaults.shadowGainOnKill, 40.0f));
+    EXPECT(NearlyEqual(defaults.shadowBlinkCost, 80.0f));
+    EXPECT(NearlyEqual(defaults.shadowGainOnKill, 20.0f));
+    EXPECT(NearlyEqual(defaults.shadowGainOnHit, 3.0f));
     EXPECT(defaults.freeShroudOnMarkedKill);
     EXPECT(defaults.freeShroudOnAmbushOneShot);
     EXPECT(defaults.autoEnterShroudOnMarkedKill);
@@ -140,12 +160,12 @@ namespace
     EXPECT(NearlyEqual(defaults.autoShroudAttackGraceSec, 0.80f));
     EXPECT(NearlyEqual(defaults.freeShroudWindowSec, 12.0f));
     EXPECT(NearlyEqual(defaults.shadowGainAmbushKillBonus, 0.0f));
-    EXPECT(NearlyEqual(defaults.shadowGainOnBackstabHit, 10.0f));
-    EXPECT(NearlyEqual(defaults.shadowGainOnMarkedHit, 6.0f));
-    EXPECT(NearlyEqual(defaults.shadowGainOnMarkedBackstabHit, 14.0f));
+    EXPECT(NearlyEqual(defaults.shadowGainOnBackstabHit, 0.0f));
+    EXPECT(NearlyEqual(defaults.shadowGainOnMarkedHit, 0.0f));
+    EXPECT(NearlyEqual(defaults.shadowGainOnMarkedBackstabHit, 0.0f));
     EXPECT(NearlyEqual(defaults.markedBackstabCdReduceSec, 1.0f));
     EXPECT(NearlyEqual(defaults.shadowHitGainIcdSec, 0.35f));
-    EXPECT(NearlyEqual(defaults.shadowGainOnDodge, 15.0f));
+    EXPECT(NearlyEqual(defaults.shadowGainOnDodge, 0.0f));
     EXPECT(NearlyEqual(defaults.shadowDodgeEnemyRadius, 300.0f));
     EXPECT(NearlyEqual(defaults.shadowDodgeGainIcdSec, 1.80f));
     EXPECT(NearlyEqual(defaults.neutralNpcConeAlpha, 0.22f));
@@ -872,8 +892,9 @@ LogLevel=nonsense
     cfg.ambushWindow           = 0.45f;
     cfg.requireDagger          = true;
     cfg.breakOnNonDaggerAttack = true;
-    cfg.enableShadowDash       = true;
-    cfg.shadowDashOnAttack     = true;
+    cfg.enableShadowDash          = true;
+    cfg.shadowScaleMaxWithSneak   = false;
+    cfg.shadowDashOnAttack        = true;
     cfg.shadowDashMaxDistance     = 450.0f;
     cfg.shadowBlinkScaleWithSneak = false;
     cfg.shadowDashStopOffset      = 90.0f;
@@ -1418,6 +1439,7 @@ LogLevel=nonsense
 
     OpenStealthConfig cfg{};
     cfg.hotkeyCanCancelShroud  = false;
+    cfg.shadowScaleMaxWithSneak = false;
     cfg.shadowDashOnHoldHotkey = true;
     cfg.shadowDashHoldDuration = 0.50f;
     cfg.shadowDashOnAttack     = false;
@@ -1622,6 +1644,7 @@ ShadowWidgetScale=0.1
 
     OpenStealthConfig cfg{};
     cfg.enableShadowPoints        = true;
+    cfg.shadowScaleMaxWithSneak   = false;
     cfg.combatDuration            = 0.0f;
     cfg.cooldown                  = 0.0f;
     cfg.combatCooldown            = 4.0f;
@@ -1700,6 +1723,8 @@ ShadowWidgetScale=0.1
 
     OpenStealthConfig cfg{};
     cfg.enableShadowPoints            = true;
+    cfg.shadowScaleMaxWithSneak       = false;
+    cfg.shadowGainOnHit               = 0.0f;
     cfg.combatCooldown                = 4.0f;
     cfg.shadowRegenInCombat           = 0.0f;
     cfg.shadowRegenOutOfCombat        = 0.0f;
@@ -1800,6 +1825,7 @@ ShadowWidgetScale=0.1
 
     OpenStealthConfig cfg{};
     cfg.enableShadowPoints          = true;
+    cfg.shadowScaleMaxWithSneak     = false;
     cfg.hotkeyCanCancelShroud       = false;
     cfg.shadowDashOnHoldHotkey      = true;
     cfg.shadowDashHoldDuration      = 0.50f;
@@ -1905,6 +1931,7 @@ ShadowWidgetScale=0.1
 
     OpenStealthConfig cfg{};
     cfg.enableShadowPoints        = false;
+    cfg.shadowScaleMaxWithSneak   = false;
     cfg.shadowBlinkCost           = 80.0f;
     cfg.shroudEnterCostInCombat   = 50.0f;
     cfg.shroudMinPointsInCombat   = 50.0f;
@@ -1985,6 +2012,10 @@ ShadowBlinkCost=800.0
     //    - ShadowGainOnKill = 40.0 (2 shards), ShadowBlinkCost = 60.0 (3 shards)
     //    - Passive regen paused inside Shroud, regenerates cleanly up to 100.0 when inactive.
     OpenStealthConfig bal{};
+    bal.shadowScaleMaxWithSneak = false;
+    bal.shadowRegenInCombat     = 3.0f;
+    bal.shadowBlinkCost         = 60.0f;
+    bal.shadowGainOnKill        = 40.0f;
     OpenStealthController ctrl(bal);
     std::vector<Command>  cmds;
 
@@ -2118,9 +2149,12 @@ FreeShroudWindowSec=-5.0
     //    -> Combat Shroud (0 = 60, 20s) -> Blink (-60 = 0)  -> One-shot kill (+40 = 40, FREE)
     //    -> Combat Shroud (0 = 40, 20s).
     OpenStealthConfig cfg{};
-    cfg.shadowRegenOutOfCombat = 0.0f;
-    cfg.shadowRegenInCombat    = 0.0f;
-    cfg.hotkeyCanCancelShroud  = false;
+    cfg.shadowScaleMaxWithSneak = false;
+    cfg.shadowRegenOutOfCombat  = 0.0f;
+    cfg.shadowRegenInCombat     = 0.0f;
+    cfg.shadowBlinkCost         = 60.0f;
+    cfg.shadowGainOnKill        = 40.0f;
+    cfg.hotkeyCanCancelShroud   = false;
     OpenStealthController ctrl(cfg);
     std::vector<Command>  cmds;
 
@@ -2477,6 +2511,240 @@ FreeShroudWindowSec=-5.0
     EXPECT(!ctrl.IsActive());
     EXPECT(ctrl.GetLastBreakReason() == BreakReason::DaggerAttack);
   }
+
+  void TestDynamicShadowShardsAndAggressiveEconomy()
+  {
+    using namespace SITD::Domain;
+
+    // 1. INI parsing & sanitization for dynamic shard scaling & universal hit gain.
+    const auto parsed = ParseIniConfig(R"(
+[ShadowPoints]
+ShadowScaleMaxWithSneak=1
+ShadowPointsPerShard=25.0
+ShadowBaseShards=4
+ShadowMaxShards=9
+ShadowSneakPerShard=15.0
+ShadowGainOnHit=5.0
+)");
+    EXPECT(parsed.shadowScaleMaxWithSneak);
+    EXPECT(NearlyEqual(parsed.shadowPointsPerShard, 25.0f));
+    EXPECT(parsed.shadowBaseShards == 4u);
+    EXPECT(parsed.shadowMaxShards == 9u);
+    EXPECT(NearlyEqual(parsed.shadowSneakPerShard, 15.0f));
+    EXPECT(NearlyEqual(parsed.shadowGainOnHit, 5.0f));
+
+    const auto clamped = ParseIniConfig(R"(
+[ShadowPoints]
+ShadowBaseShards=10
+ShadowMaxShards=4
+ShadowPointsPerShard=1.0
+ShadowSneakPerShard=1.0
+ShadowGainOnHit=999.0
+)");
+    EXPECT(clamped.shadowBaseShards == 10u);
+    EXPECT(clamped.shadowMaxShards == 10u);
+    EXPECT(NearlyEqual(clamped.shadowPointsPerShard, 5.0f));
+    EXPECT(NearlyEqual(clamped.shadowSneakPerShard, 5.0f));
+    EXPECT(NearlyEqual(clamped.shadowGainOnHit, 50.0f));
+
+    // 2. Dynamic pool progression: Sneak 0->100 gives 3..8 shards (60..160 pts).
+    OpenStealthConfig cfg{};
+    std::uint32_t     shards = 0u;
+    EXPECT(NearlyEqual(ComputeDynamicShadowPool(0.0f, cfg, shards), 60.0f) && shards == 3u);
+    EXPECT(NearlyEqual(ComputeDynamicShadowPool(19.0f, cfg, shards), 60.0f) && shards == 3u);
+    EXPECT(NearlyEqual(ComputeDynamicShadowPool(20.0f, cfg, shards), 80.0f) && shards == 4u);
+    EXPECT(NearlyEqual(ComputeDynamicShadowPool(40.0f, cfg, shards), 100.0f) && shards == 5u);
+    EXPECT(NearlyEqual(ComputeDynamicShadowPool(60.0f, cfg, shards), 120.0f) && shards == 6u);
+    EXPECT(NearlyEqual(ComputeDynamicShadowPool(80.0f, cfg, shards), 140.0f) && shards == 7u);
+    EXPECT(NearlyEqual(ComputeDynamicShadowPool(100.0f, cfg, shards), 160.0f) && shards == 8u);
+    EXPECT(NearlyEqual(ComputeDynamicShadowPool(150.0f, cfg, shards), 160.0f) && shards == 8u);
+
+    // 3. First Tick at Sneak=60 snaps an untouched fresh controller full to 120/120 (6 shards).
+    OpenStealthController ctrl(cfg);
+    std::vector<Command>  cmds;
+    EXPECT(NearlyEqual(ctrl.GetMaxShadowPoints(), 60.0f));
+    EXPECT(ctrl.GetShadowShardCount() == 3u);
+
+    FrameInput in{};
+    in.deltaSeconds     = 0.10f;
+    in.playerSneak      = 60.0f;
+    in.isPlayerInCombat = true;
+    ctrl.Tick(in, cmds);
+    EXPECT(NearlyEqual(ctrl.GetMaxShadowPoints(), 120.0f));
+    EXPECT(NearlyEqual(ctrl.GetShadowPoints(), 120.0f));
+    EXPECT(ctrl.GetShadowShardCount() == 6u);
+    EXPECT(ctrl.GetRenderFrame().shadowPoints.shardCount == 6u);
+
+    // 4. Aggressive combat economy: Shroud (-20) -> 100, Shadow Blink (-80) -> 20, combat regen = 0/s!
+    EXPECT(ctrl.ToggleHotkey(cmds, true) == StartResult::Accepted);
+    EXPECT(NearlyEqual(ctrl.GetShadowPoints(), 100.0f));
+    in.deltaSeconds         = 0.55f;
+    in.isHotkeyHeldForDash  = true;
+    in.hasValidAmbushWeapon = true;
+    in.hasCrosshairTarget   = true;
+    in.crosshairTarget      = CrosshairTargetSample{501u, {0.0f, 500.0f, 0.0f}, {0.0f, 500.0f, 80.0f}, 0.0f, 10.0f, true, true, true};
+    ctrl.Tick(in, cmds);
+    EXPECT(!ctrl.IsActive());
+    EXPECT(NearlyEqual(ctrl.GetShadowPoints(), 20.0f));
+
+    // Zero passive regen in combat (even outside Shroud).
+    in.isHotkeyHeldForDash = false;
+    in.hasCrosshairTarget  = false;
+    in.deltaSeconds        = 1.0f;
+    for (int i = 0; i < 6; ++i) {
+      ctrl.Tick(in, cmds);
+    }
+    EXPECT(NearlyEqual(ctrl.GetShadowPoints(), 20.0f));
+
+    // Kill grants +20 (net -60 on Shadow Blink!).
+    (void)ctrl.OnPlayerKill(501u, false);
+    EXPECT(NearlyEqual(ctrl.GetShadowPoints(), 40.0f));
+
+    // Any combat hit grants +3 with 0.35s ICD (front/unmarked included).
+    EXPECT(NearlyEqual(ctrl.OnCombatHit(false, false), 3.0f));
+    EXPECT(NearlyEqual(ctrl.GetShadowPoints(), 43.0f));
+    EXPECT(NearlyEqual(ctrl.OnCombatHit(false, false), 0.0f));
+    in.deltaSeconds = 0.40f;
+    ctrl.Tick(in, cmds);
+    EXPECT(NearlyEqual(ctrl.OnCombatHit(false, false), 3.0f));
+    EXPECT(NearlyEqual(ctrl.GetShadowPoints(), 46.0f));
+
+    // Sneak leveling up expands max pool without snapping current up.
+    in.playerSneak = 100.0f;
+    ctrl.Tick(in, cmds);
+    EXPECT(NearlyEqual(ctrl.GetMaxShadowPoints(), 160.0f));
+    EXPECT(ctrl.GetShadowShardCount() == 8u);
+    EXPECT(NearlyEqual(ctrl.GetShadowPoints(), 46.0f));
+  }
+
+  void TestReworkedShadowMarkSneakScalingAndArmorShred()
+  {
+    using namespace SITD::Domain;
+
+    const auto parsed = ParseIniConfig(R"(
+[ShadowMark]
+MarkScaleWithSneak=1
+MarkDurationMin=3.5
+MarkDurationMax=8.0
+MarkArmorShredMin=0.12
+MarkArmorShredMax=0.30
+MarkIncomingStaggerMult=1.50
+)");
+    EXPECT(parsed.markScaleWithSneak);
+    EXPECT(NearlyEqual(parsed.markDurationMin, 3.5f));
+    EXPECT(NearlyEqual(parsed.markDurationMax, 8.0f));
+    EXPECT(NearlyEqual(parsed.markArmorShredMin, 0.12f));
+    EXPECT(NearlyEqual(parsed.markArmorShredMax, 0.30f));
+    EXPECT(NearlyEqual(parsed.markIncomingStaggerMult, 1.50f));
+
+    OpenStealthConfig cfg{};
+    EXPECT(NearlyEqual(ComputeScaledMarkDuration(0.0f, cfg), 4.0f));
+    EXPECT(NearlyEqual(ComputeScaledMarkDuration(50.0f, cfg), 5.5f));
+    EXPECT(NearlyEqual(ComputeScaledMarkDuration(100.0f, cfg), 7.0f));
+    EXPECT(NearlyEqual(ComputeScaledMarkArmorShred(0.0f, cfg), 0.10f));
+    EXPECT(NearlyEqual(ComputeScaledMarkArmorShred(50.0f, cfg), 0.175f));
+    EXPECT(NearlyEqual(ComputeScaledMarkArmorShred(100.0f, cfg), 0.25f));
+
+    cfg.markScaleWithSneak = false;
+    EXPECT(NearlyEqual(ComputeScaledMarkDuration(100.0f, cfg), 5.0f));
+    EXPECT(NearlyEqual(ComputeScaledMarkArmorShred(100.0f, cfg), 0.10f));
+
+    // Armor shred damage multiplier (save-safe, capped DR at 0.80).
+    EXPECT(NearlyEqual(ComputeArmorShredDamageMult(0.0f, 0.25f), 1.0f));
+    EXPECT(NearlyEqual(ComputeArmorShredDamageMult(200.0f, 0.0f), 1.0f));
+    EXPECT(NearlyEqual(ComputeArmorShredDamageMult(200.0f, 0.25f), (1.0f - 0.18f) / (1.0f - 0.24f)));
+    EXPECT(NearlyEqual(ComputeArmorShredDamageMult(600.0f, 0.25f), (1.0f - 0.54f) / (1.0f - 0.72f)));
+    // AR=1000 caps DR at 0.80 -> shredded DR 0.60 -> 0.40 / 0.20 = 2.0x.
+    EXPECT(NearlyEqual(ComputeArmorShredDamageMult(1000.0f, 0.25f), 2.0f));
+
+    TurnSlowMarkTracker tracker;
+    EXPECT(tracker.ApplyOrRefresh(777u, 7.0f, 0.70f, 0.0f, 0.25f, 1.35f));
+    const auto* m = tracker.Find(777u);
+    EXPECT(m != nullptr && NearlyEqual(m->armorShredFraction, 0.25f) && NearlyEqual(m->incomingStaggerMult, 1.35f));
+    tracker.UpdateLiveTuning(0.60f, 0.0f, 1.50f);
+    m = tracker.Find(777u);
+    EXPECT(m != nullptr && NearlyEqual(m->turnSpeedMult, 0.60f) && NearlyEqual(m->incomingStaggerMult, 1.50f));
+  }
+
+  void TestDynamicLightingScaling()
+  {
+    using namespace SITD::Domain;
+
+    const auto parsed = ParseIniConfig(R"(
+[Lighting]
+EnableDynamicLighting=1
+LightMinLevel=20.0
+LightMaxLevel=100.0
+LightSmoothSpeed=6.0
+LightRadiusMinMult=0.75
+LightRadiusMaxMult=1.20
+LightFillMinMult=0.65
+LightFillMaxMult=1.35
+)");
+    EXPECT(parsed.enableDynamicLighting);
+    EXPECT(NearlyEqual(parsed.lightMinLevel, 20.0f));
+    EXPECT(NearlyEqual(parsed.lightMaxLevel, 100.0f));
+    EXPECT(NearlyEqual(parsed.lightSmoothSpeed, 6.0f));
+    EXPECT(NearlyEqual(parsed.lightRadiusMinMult, 0.75f));
+    EXPECT(NearlyEqual(parsed.lightRadiusMaxMult, 1.20f));
+    EXPECT(NearlyEqual(parsed.lightFillMinMult, 0.65f));
+    EXPECT(NearlyEqual(parsed.lightFillMaxMult, 1.35f));
+
+    OpenStealthConfig cfg{};
+    const auto        dark = ComputeLightMultipliers(10.0f, cfg);
+    EXPECT(NearlyEqual(dark.normalizedLight, 0.0f));
+    EXPECT(NearlyEqual(dark.radiusMult, 0.80f));
+    EXPECT(NearlyEqual(dark.fillSpeedMult, 0.70f));
+
+    const auto mid = ComputeLightMultipliers(55.0f, cfg);
+    EXPECT(NearlyEqual(mid.normalizedLight, 0.5f));
+    EXPECT(NearlyEqual(mid.radiusMult, 0.975f));
+    EXPECT(NearlyEqual(mid.fillSpeedMult, 0.975f));
+
+    const auto bright = ComputeLightMultipliers(120.0f, cfg);
+    EXPECT(NearlyEqual(bright.normalizedLight, 1.0f));
+    EXPECT(NearlyEqual(bright.radiusMult, 1.15f));
+    EXPECT(NearlyEqual(bright.fillSpeedMult, 1.25f));
+
+    OpenStealthConfig offCfg     = cfg;
+    offCfg.enableDynamicLighting = false;
+    const auto offMul            = ComputeLightMultipliers(10.0f, offCfg);
+    EXPECT(NearlyEqual(offMul.radiusMult, 1.0f) && NearlyEqual(offMul.fillSpeedMult, 1.0f));
+
+    // Verify controller smoothing & real effect on enemy radius and cone progress.
+    OpenStealthController darkCtrl(cfg);
+    OpenStealthController brightCtrl(cfg);
+    std::vector<Command>  cmds;
+    std::vector<EnemySample> enemies{
+      EnemySample{601u, 0u, {0.0f, 200.0f, 0.0f}, std::numbers::pi_v<float>, 10.0f, true, true, false},
+    };
+    EXPECT(darkCtrl.ToggleHotkey(cmds, false) == StartResult::Accepted);
+    EXPECT(brightCtrl.ToggleHotkey(cmds, false) == StartResult::Accepted);
+
+    FrameInput dIn{};
+    dIn.deltaSeconds     = 0.20f;
+    dIn.playerPosition   = {0.0f, 0.0f, 0.0f};
+    dIn.playerSneak      = 20.0f;
+    dIn.playerLightLevel = 10.0f;
+    dIn.enemies          = enemies;
+    darkCtrl.Tick(dIn, cmds);
+
+    FrameInput bIn       = dIn;
+    bIn.playerLightLevel = 100.0f;
+    brightCtrl.Tick(bIn, cmds);
+
+    EXPECT(NearlyEqual(darkCtrl.GetLightRadiusMult(), 0.80f));
+    EXPECT(NearlyEqual(brightCtrl.GetLightRadiusMult(), 1.15f));
+    EXPECT(!darkCtrl.GetRenderFrame().enemies.empty() && !brightCtrl.GetRenderFrame().enemies.empty());
+    EXPECT(brightCtrl.GetRenderFrame().enemies[0].visualRadius > darkCtrl.GetRenderFrame().enemies[0].visualRadius);
+    EXPECT(brightCtrl.GetEnemyConeProgress(601u) > darkCtrl.GetEnemyConeProgress(601u));
+
+    // Exponential smoothing moves partway toward new bright light rather than snapping instantly.
+    dIn.playerLightLevel = 100.0f;
+    dIn.deltaSeconds     = 0.10f;
+    darkCtrl.Tick(dIn, cmds);
+    EXPECT(darkCtrl.GetSmoothedLightLevel() > 10.0f && darkCtrl.GetSmoothedLightLevel() < 100.0f);
+  }
 }  // namespace
 
 int main()
@@ -2505,6 +2773,9 @@ int main()
   TestSneakScaledBlinkAndCombatDurationBalance();
   TestFreeShroudOnMarkedKillAndChainOneShots();
   TestAutoShroudGraceWindows();
+  TestDynamicShadowShardsAndAggressiveEconomy();
+  TestReworkedShadowMarkSneakScalingAndArmorShred();
+  TestDynamicLightingScaling();
 
   std::cout << "ShadowsInTheDarkness.Tests: " << g_passed << " assertions passed, " << g_failed << " failed\n";
   return g_failed == 0 ? 0 : 1;

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "domain/OpenStealthConfig.h"
 #include "domain/OpenStealthRenderData.h"
 
 #include <cstddef>
@@ -18,7 +19,17 @@ namespace SITD::Domain
     float         maxDuration{0.0f};
     float         turnSpeedMult{0.70f};
     float         maxTurnDegPerSec{0.0f};
+    float         armorShredFraction{0.0f};
+    float         incomingStaggerMult{1.0f};
   };
+
+  [[nodiscard]] float ComputeScaledMarkDuration(float playerSneak, const OpenStealthConfig& cfg) noexcept;
+  [[nodiscard]] float ComputeScaledMarkArmorShred(float playerSneak, const OpenStealthConfig& cfg) noexcept;
+  [[nodiscard]] float ComputeArmorShredDamageMult(
+    float targetArmorRating,
+    float shredFraction,
+    float armorToDrScale = 0.0012f,
+    float maxDrCap       = 0.80f) noexcept;
 
   // Scales a frame's yaw delta (radians) by turnSpeedMult [0..1] and optionally clamps angular velocity (deg/s).
   [[nodiscard]] float ComputeClampedTurnDeltaRad(
@@ -51,12 +62,17 @@ namespace SITD::Domain
       std::uint32_t actorFormId,
       float         duration,
       float         turnSpeedMult,
-      float         maxTurnDegPerSec) noexcept;
+      float         maxTurnDegPerSec,
+      float         armorShredFraction  = 0.0f,
+      float         incomingStaggerMult = 1.0f) noexcept;
 
     void Tick(float dt) noexcept;
     void Remove(std::uint32_t actorFormId) noexcept;
     void Clear() noexcept;
-    void UpdateLiveTuning(float turnSpeedMult, float maxTurnDegPerSec) noexcept;
+    void UpdateLiveTuning(
+      float turnSpeedMult,
+      float maxTurnDegPerSec,
+      float incomingStaggerMult = -1.0f) noexcept;
 
     [[nodiscard]] bool                          IsMarked(std::uint32_t actorFormId) const noexcept;
     [[nodiscard]] const ActiveTurnSlowMark*     Find(std::uint32_t actorFormId) const noexcept;

@@ -22,11 +22,14 @@ namespace SITD::Engine
       if (g_getStatus) {
         const auto st = g_getStatus();
         api.text(
-          "Status: %s%s | Shadow: %.0f/%.0f | Remaining: %.1fs | Cooldown: %.1fs | Threat: %.0f%% | Tracked NPCs: %u",
+          "Status: %s%s | Shadow: %.0f/%.0f (%u shards) | Light: %.0f (%.2fx) | Rem: %.1fs | CD: %.1fs | Threat: %.0f%% | NPCs: %u",
           st.isActive ? "ACTIVE" : "Inactive",
           st.freeShroudReady ? " [FREE SHROUD]" : "",
           st.shadowPoints,
           st.maxShadowPoints,
+          st.shadowShardCount,
+          st.lightLevel,
+          st.lightRadiusMult,
           st.remainingDuration,
           st.remainingCooldown,
           st.maxThreatProgress * 100.0f,
@@ -141,11 +144,21 @@ namespace SITD::Engine
         }
       }
 
-      if (api.collapsingHeader("Shadow Mark (Turn-Slow Debuff)", SMF::kTreeNodeDefaultOpen)) {
-        changed |= api.checkbox("Enable Turn-Slow Mark", &g_uiConfig.enableTurnSlowMark);
+      if (api.collapsingHeader("Shadow Mark (Combat Debuff)", SMF::kTreeNodeDefaultOpen)) {
+        changed |= api.checkbox("Enable Shadow Mark", &g_uiConfig.enableTurnSlowMark);
         if (g_uiConfig.enableTurnSlowMark) {
           changed |= api.checkbox("Only On Backstab (From Behind)", &g_uiConfig.markOnlyFromBehind);
-          changed |= api.sliderFloat("Mark Duration (s)", &g_uiConfig.markDuration, 0.5f, 30.0f, "%.1f", 0);
+          changed |= api.checkbox("Scale Duration & Shred With Sneak", &g_uiConfig.markScaleWithSneak);
+          if (g_uiConfig.markScaleWithSneak) {
+            changed |= api.sliderFloat("Mark Duration Min (s)", &g_uiConfig.markDurationMin, 0.5f, 30.0f, "%.1f", 0);
+            changed |= api.sliderFloat("Mark Duration Max (s)", &g_uiConfig.markDurationMax, g_uiConfig.markDurationMin, 30.0f, "%.1f", 0);
+            changed |= api.sliderFloat("Armor Shred Min", &g_uiConfig.markArmorShredMin, 0.0f, 0.80f, "%.2f", 0);
+            changed |= api.sliderFloat("Armor Shred Max", &g_uiConfig.markArmorShredMax, g_uiConfig.markArmorShredMin, 0.80f, "%.2f", 0);
+          } else {
+            changed |= api.sliderFloat("Mark Duration (s)", &g_uiConfig.markDuration, 0.5f, 30.0f, "%.1f", 0);
+            changed |= api.sliderFloat("Armor Shred", &g_uiConfig.markArmorShredMin, 0.0f, 0.80f, "%.2f", 0);
+          }
+          changed |= api.sliderFloat("Incoming Stagger Mult", &g_uiConfig.markIncomingStaggerMult, 1.0f, 3.0f, "%.2fx", 0);
           changed |= api.sliderFloat("Turn Speed Mult", &g_uiConfig.markTurnSpeedMult, 0.05f, 1.00f, "%.2fx", 0);
           changed |= api.sliderFloat("Max Turn Speed (deg/s)", &g_uiConfig.markMaxTurnDegPerSec, 0.0f, 180.0f, "%.0f", 0);
           changed |= api.sliderFloat("Marked Backstab Damage Mult", &g_uiConfig.markBackstabDamageMult, 1.0f, 3.0f, "%.2fx", 0);
@@ -156,7 +169,23 @@ namespace SITD::Engine
       if (api.collapsingHeader("Shadow Points & Combat Loop", 0)) {
         changed |= api.checkbox("Enable Shadow Points Economy", &g_uiConfig.enableShadowPoints);
         if (g_uiConfig.enableShadowPoints) {
-          changed |= api.sliderFloat("Max Shadow Points", &g_uiConfig.maxShadowPoints, 20.0f, 300.0f, "%.0f", 0);
+          changed |= api.checkbox("Scale Max Shards With Sneak", &g_uiConfig.shadowScaleMaxWithSneak);
+          if (g_uiConfig.shadowScaleMaxWithSneak) {
+            int baseShards = static_cast<int>(g_uiConfig.shadowBaseShards);
+            if (api.sliderInt("Base Shards (Sneak 0)", &baseShards, 1, 12, "%d", 0)) {
+              g_uiConfig.shadowBaseShards = static_cast<std::uint32_t>(baseShards);
+              changed                     = true;
+            }
+            int maxShards = static_cast<int>(g_uiConfig.shadowMaxShards);
+            if (api.sliderInt("Max Shards", &maxShards, baseShards, 12, "%d", 0)) {
+              g_uiConfig.shadowMaxShards = static_cast<std::uint32_t>(maxShards);
+              changed                    = true;
+            }
+            changed |= api.sliderFloat("Sneak Per +1 Shard", &g_uiConfig.shadowSneakPerShard, 5.0f, 100.0f, "%.0f", 0);
+            changed |= api.sliderFloat("Points Per Shard", &g_uiConfig.shadowPointsPerShard, 5.0f, 100.0f, "%.0f", 0);
+          } else {
+            changed |= api.sliderFloat("Max Shadow Points", &g_uiConfig.maxShadowPoints, 20.0f, 300.0f, "%.0f", 0);
+          }
           changed |= api.sliderFloat("Regen Out of Combat (/s)", &g_uiConfig.shadowRegenOutOfCombat, 0.0f, 60.0f, "%.1f", 0);
           changed |= api.sliderFloat("Regen In Combat (/s)", &g_uiConfig.shadowRegenInCombat, 0.0f, 30.0f, "%.1f", 0);
           changed |= api.sliderFloat("Combat Entry Cost", &g_uiConfig.shroudEnterCostInCombat, 0.0f, 100.0f, "%.0f", 0);
@@ -165,6 +194,7 @@ namespace SITD::Engine
           changed |= api.sliderFloat("Combat Drain Grace (s)", &g_uiConfig.shroudDrainGraceSec, 0.0f, 3.0f, "%.2f", 0);
           changed |= api.sliderFloat("Shadow Blink Cost", &g_uiConfig.shadowBlinkCost, 0.0f, 200.0f, "%.0f", 0);
           api.separator();
+          changed |= api.sliderFloat("Gain On Hit (Any Attack)", &g_uiConfig.shadowGainOnHit, 0.0f, 50.0f, "%.0f", 0);
           changed |= api.sliderFloat("Gain On Kill", &g_uiConfig.shadowGainOnKill, 0.0f, 100.0f, "%.0f", 0);
           changed |= api.checkbox("Free Shroud On Marked Kill", &g_uiConfig.freeShroudOnMarkedKill);
           changed |= api.checkbox("Free Shroud On Ambush One-Shot", &g_uiConfig.freeShroudOnAmbushOneShot);
@@ -176,13 +206,15 @@ namespace SITD::Engine
             }
             changed |= api.sliderFloat("Free Shroud Window (s, 0 = No Expiry)", &g_uiConfig.freeShroudWindowSec, 0.0f, 60.0f, "%.1f", 0);
           }
-          changed |= api.sliderFloat("Ambush Kill Bonus", &g_uiConfig.shadowGainAmbushKillBonus, 0.0f, 100.0f, "%.0f", 0);
-          changed |= api.sliderFloat("Gain On Backstab Hit", &g_uiConfig.shadowGainOnBackstabHit, 0.0f, 50.0f, "%.0f", 0);
-          changed |= api.sliderFloat("Gain On Marked Hit", &g_uiConfig.shadowGainOnMarkedHit, 0.0f, 50.0f, "%.0f", 0);
-          changed |= api.sliderFloat("Gain On Marked Backstab", &g_uiConfig.shadowGainOnMarkedBackstabHit, 0.0f, 50.0f, "%.0f", 0);
           changed |= api.sliderFloat("Marked Backstab CD Trim (s)", &g_uiConfig.markedBackstabCdReduceSec, 0.0f, 5.0f, "%.2f", 0);
-          changed |= api.sliderFloat("Melee Hit Gain ICD (s)", &g_uiConfig.shadowHitGainIcdSec, 0.0f, 2.0f, "%.2f", 0);
-          changed |= api.sliderFloat("Gain On Combat Dodge", &g_uiConfig.shadowGainOnDodge, 0.0f, 50.0f, "%.0f", 0);
+          changed |= api.sliderFloat("Hit Gain ICD (s)", &g_uiConfig.shadowHitGainIcdSec, 0.0f, 2.0f, "%.2f", 0);
+          api.separator();
+          api.text("Legacy / Reserved Gains:");
+          changed |= api.sliderFloat("Ambush Kill Bonus", &g_uiConfig.shadowGainAmbushKillBonus, 0.0f, 100.0f, "%.0f", 0);
+          changed |= api.sliderFloat("Extra On Backstab Hit", &g_uiConfig.shadowGainOnBackstabHit, 0.0f, 50.0f, "%.0f", 0);
+          changed |= api.sliderFloat("Extra On Marked Hit", &g_uiConfig.shadowGainOnMarkedHit, 0.0f, 50.0f, "%.0f", 0);
+          changed |= api.sliderFloat("Extra On Marked Backstab", &g_uiConfig.shadowGainOnMarkedBackstabHit, 0.0f, 50.0f, "%.0f", 0);
+          changed |= api.sliderFloat("Gain On Combat Dodge (Reserved)", &g_uiConfig.shadowGainOnDodge, 0.0f, 50.0f, "%.0f", 0);
           changed |= api.sliderFloat("Dodge Enemy Radius", &g_uiConfig.shadowDodgeEnemyRadius, 50.0f, 1000.0f, "%.0f", 0);
           changed |= api.sliderFloat("Dodge Gain ICD (s)", &g_uiConfig.shadowDodgeGainIcdSec, 0.1f, 5.0f, "%.2f", 0);
         }
@@ -293,6 +325,17 @@ namespace SITD::Engine
         }
         changed |= api.sliderFloat("Sneak Slowdown Factor", &g_uiConfig.sneakSlowdownFactor, 0.0f, 0.75f, "%.2f", 0);
         changed |= api.sliderFloat("Max Proximity Speed Mult", &g_uiConfig.maxProximityMult, 1.0f, 3.0f, "%.2f", 0);
+        api.separator();
+        changed |= api.checkbox("Enable Dynamic Lighting", &g_uiConfig.enableDynamicLighting);
+        if (g_uiConfig.enableDynamicLighting) {
+          changed |= api.sliderFloat("Light Min Level (Dark)", &g_uiConfig.lightMinLevel, 0.0f, 150.0f, "%.0f", 0);
+          changed |= api.sliderFloat("Light Max Level (Bright)", &g_uiConfig.lightMaxLevel, g_uiConfig.lightMinLevel + 1.0f, 200.0f, "%.0f", 0);
+          changed |= api.sliderFloat("Light Smooth Speed (/s)", &g_uiConfig.lightSmoothSpeed, 0.5f, 30.0f, "%.1f", 0);
+          changed |= api.sliderFloat("Light Radius Min Mult", &g_uiConfig.lightRadiusMinMult, 0.40f, 1.0f, "%.2fx", 0);
+          changed |= api.sliderFloat("Light Radius Max Mult", &g_uiConfig.lightRadiusMaxMult, g_uiConfig.lightRadiusMinMult, 2.0f, "%.2fx", 0);
+          changed |= api.sliderFloat("Light Fill Min Mult", &g_uiConfig.lightFillMinMult, 0.30f, 1.0f, "%.2fx", 0);
+          changed |= api.sliderFloat("Light Fill Max Mult", &g_uiConfig.lightFillMaxMult, g_uiConfig.lightFillMinMult, 2.5f, "%.2fx", 0);
+        }
       }
 
       if (api.collapsingHeader("GhostTrails (Optional)", 0)) {

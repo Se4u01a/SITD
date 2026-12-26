@@ -693,8 +693,10 @@ namespace SITD::Engine
       ForceExitPairedIdle(player, victim);
       ownsPlayerKillMove_ = false;
       if (debuffs) {
+        const auto* avOwner = player->AsActorValueOwner();
+        const float sneak   = avOwner ? avOwner->GetActorValue(RE::ActorValue::kSneak) : 0.0f;
         debuffs->QueueBackstabStagger(player, victim, cfgCopy, /*forceBehindDir=*/true, /*waitForHitstop=*/false, 1);
-        debuffs->ApplyTurnSlowMark(victim, cfgCopy);
+        debuffs->ApplyTurnSlowMark(victim, cfgCopy, sneak);
       }
       logger::info(
         "Paired backstab NON-LETHAL on '{}' (0x{:08X}): HP {:.0f} -> {:.0f} (dealt {:.1f}, stbStealthPts={:.1f}->{:.1f})",
@@ -1133,9 +1135,11 @@ namespace SITD::Engine
     if (!pairedActive_) {
       recoveryExitTimer_ = kRecoveryExitDelaySec;
       if (debuffs && isBackstab && !target->IsDead()) {
-        const bool waitForHitstop = (config.ambushHitstop > 0.005f);
+        const auto* avOwner        = player ? player->AsActorValueOwner() : nullptr;
+        const float sneak          = avOwner ? avOwner->GetActorValue(RE::ActorValue::kSneak) : 0.0f;
+        const bool  waitForHitstop = (config.ambushHitstop > 0.005f);
         debuffs->QueueBackstabStagger(player, target, config, /*forceBehindDir=*/lastDashWasBehind_, waitForHitstop, 1);
-        debuffs->ApplyTurnSlowMark(target, config);
+        debuffs->ApplyTurnSlowMark(target, config, sneak);
       }
     }
   }
@@ -1185,8 +1189,10 @@ namespace SITD::Engine
           TriggerRealMeleeHit(player, target);
           pairedDamageDealt_ = true;
         } else if (target && !target->IsDead() && debuffs && (pairedDamageDealt_ || impactLanded_)) {
+          const auto* avOwner = player ? player->AsActorValueOwner() : nullptr;
+          const float sneak   = avOwner ? avOwner->GetActorValue(RE::ActorValue::kSneak) : 0.0f;
           debuffs->QueueBackstabStagger(player, target, config, /*forceBehindDir=*/true, /*waitForHitstop=*/false, 1);
-          debuffs->ApplyTurnSlowMark(target, config);
+          debuffs->ApplyTurnSlowMark(target, config, sneak);
         }
       }
     }

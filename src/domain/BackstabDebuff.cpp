@@ -28,7 +28,61 @@ namespace SITD::Domain
       }
       return std::clamp(maxDeg, 0.0f, 360.0f);
     }
+
+    float SanitizeShred(float shred) noexcept
+    {
+      if (!std::isfinite(shred) || shred <= 0.0f) {
+        return 0.0f;
+      }
+      return std::clamp(shred, 0.0f, 0.80f);
+    }
+
+    float SanitizeStaggerMult(float mult) noexcept
+    {
+      if (!std::isfinite(mult) || mult < 1.0f) {
+        return 1.0f;
+      }
+      return std::clamp(mult, 1.0f, 3.0f);
+    }
   }  // namespace
+
+  float ComputeScaledMarkDuration(float playerSneak, const OpenStealthConfig& cfg) noexcept
+  {
+    if (!cfg.markScaleWithSneak) {
+      return std::clamp(cfg.markDuration, 0.5f, 30.0f);
+    }
+    const float t = std::isfinite(playerSneak) ? std::clamp(playerSneak / 100.0f, 0.0f, 1.0f) : 0.0f;
+    return cfg.markDurationMin + (cfg.markDurationMax - cfg.markDurationMin) * t;
+  }
+
+  float ComputeScaledMarkArmorShred(float playerSneak, const OpenStealthConfig& cfg) noexcept
+  {
+    if (!cfg.markScaleWithSneak) {
+      return SanitizeShred(cfg.markArmorShredMin);
+    }
+    const float t = std::isfinite(playerSneak) ? std::clamp(playerSneak / 100.0f, 0.0f, 1.0f) : 0.0f;
+    return SanitizeShred(cfg.markArmorShredMin + (cfg.markArmorShredMax - cfg.markArmorShredMin) * t);
+  }
+
+  float ComputeArmorShredDamageMult(
+    float targetArmorRating,
+    float shredFraction,
+    float armorToDrScale,
+    float maxDrCap) noexcept
+  {
+    if (!std::isfinite(targetArmorRating) || !std::isfinite(shredFraction) ||
+        targetArmorRating <= 0.0f || shredFraction <= 0.0f) {
+      return 1.0f;
+    }
+    const float safeCap   = std::isfinite(maxDrCap) ? std::clamp(maxDrCap, 0.05f, 0.90f) : 0.80f;
+    const float safeScale = (std::isfinite(armorToDrScale) && armorToDrScale > 0.0f) ? armorToDrScale : 0.0012f;
+    const float dr        = std::clamp(targetArmorRating * safeScale, 0.0f, safeCap);
+    if (dr <= 1e-4f) {
+      return 1.0f;
+    }
+    const float drShred = dr * (1.0f - std::clamp(shredFraction, 0.0f, 0.95f));
+    return std::clamp((1.0f - drShred) / std::max(0.05f, 1.0f - dr), 1.0f, 2.5f);
+  }
 
   float ComputeClampedTurnDeltaRad(
     float rawDeltaAngleRad,
@@ -92,32 +146,40 @@ namespace SITD::Domain
     std::uint32_t actorFormId,
     float         duration,
     float         turnSpeedMult,
-    float         maxTurnDegPerSec) noexcept
+    float         maxTurnDegPerSec,
+    float         armorShredFraction,
+    float         incomingStaggerMult) noexcept
   {
     if (actorFormId == 0u || !std::isfinite(duration) || duration <= 0.0f) {
       return false;
     }
 
-    const float safeDur  = std::clamp(duration, 0.1f, 60.0f);
-    const float safeMult = SanitizeTurnMult(turnSpeedMult);
-    const float safeDeg  = SanitizeMaxDeg(maxTurnDegPerSec);
+    const float safeDur     = std::clamp(duration, 0.1f, 60.0f);
+    const float safeMult    = SanitizeTurnMult(turnSpeedMult);
+    const float safeDeg     = SanitizeMaxDeg(maxTurnDegPerSec);
+    const float safeShred   = SanitizeShred(armorShredFraction);
+    const float safeStagger = SanitizeStaggerMult(incomingStaggerMult);
 
     for (auto& mark : marks_) {
       if (mark.actorFormId == actorFormId) {
-        mark.remainingSeconds = safeDur;
-        mark.maxDuration      = safeDur;
-        mark.turnSpeedMult    = safeMult;
-        mark.maxTurnDegPerSec = safeDeg;
+        mark.remainingSeconds    = safeDur;
+        mark.maxDuration         = safeDur;
+        mark.turnSpeedMult       = safeMult;
+        mark.maxTurnDegPerSec    = safeDeg;
+        mark.armorShredFraction  = safeShred;
+        mark.incomingStaggerMult = safeStagger;
         return true;
       }
     }
 
     const ActiveTurnSlowMark entry{
-      .actorFormId      = actorFormId,
-      .remainingSeconds = safeDur,
-      .maxDuration      = safeDur,
-      .turnSpeedMult    = safeMult,
-      .maxTurnDegPerSec = safeDeg,
+      .actorFormId         = actorFormId,
+      .remainingSeconds    = safeDur,
+      .maxDuration         = safeDur,
+      .turnSpeedMult       = safeMult,
+      .maxTurnDegPerSec    = safeDeg,
+      .armorShredFraction  = safeShred,
+      .incomingStaggerMult = safeStagger,
     };
 
     if (marks_.size() >= kMaxActiveTurnSlowMarks) {
@@ -157,13 +219,21 @@ namespace SITD::Domain
     marks_.clear();
   }
 
-  void TurnSlowMarkTracker::UpdateLiveTuning(float turnSpeedMult, float maxTurnDegPerSec) noexcept
+  void TurnSlowMarkTracker::UpdateLiveTuning(
+    float turnSpeedMult,
+    float maxTurnDegPerSec,
+    float incomingStaggerMult) noexcept
   {
     const float safeMult = SanitizeTurnMult(turnSpeedMult);
     const float safeDeg  = SanitizeMaxDeg(maxTurnDegPerSec);
+    const bool  setStag  = std::isfinite(incomingStaggerMult) && incomingStaggerMult >= 1.0f;
+    const float safeStag = setStag ? SanitizeStaggerMult(incomingStaggerMult) : 1.0f;
     for (auto& mark : marks_) {
       mark.turnSpeedMult    = safeMult;
       mark.maxTurnDegPerSec = safeDeg;
+      if (setStag) {
+        mark.incomingStaggerMult = safeStag;
+      }
     }
   }
 

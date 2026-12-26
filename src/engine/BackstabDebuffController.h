@@ -31,7 +31,7 @@ namespace SITD::Engine
       bool                             waitForHitstop,
       int                              minFrames = 1);
 
-    void ApplyTurnSlowMark(RE::Actor* victim, const Domain::OpenStealthConfig& config);
+    void ApplyTurnSlowMark(RE::Actor* victim, const Domain::OpenStealthConfig& config, float playerSneak = 0.0f);
     void OnConfigChanged(const Domain::OpenStealthConfig& config) noexcept;
 
     void Tick(
@@ -43,8 +43,10 @@ namespace SITD::Engine
     void FillRenderMarks(std::vector<Domain::TurnSlowMarkVisual>& outMarks) const;
     void Reset() noexcept;
 
-    [[nodiscard]] bool IsMarked(std::uint32_t actorFormId) const noexcept { return tracker_.IsMarked(actorFormId); }
-    [[nodiscard]] bool ConsumeMarkedForKill(std::uint32_t actorFormId) noexcept;
+    [[nodiscard]] bool  IsMarked(std::uint32_t actorFormId) const noexcept { return tracker_.IsMarked(actorFormId); }
+    [[nodiscard]] float GetArmorShred(std::uint32_t actorFormId) const noexcept;
+    [[nodiscard]] float GetIncomingStaggerMult(std::uint32_t actorFormId) const noexcept;
+    [[nodiscard]] bool  ConsumeMarkedForKill(std::uint32_t actorFormId) noexcept;
 
   private:
     struct PendingStagger

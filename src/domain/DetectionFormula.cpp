@@ -107,16 +107,34 @@ namespace SITD::Domain
     return VisionZone::Outside;
   }
 
+  LightMultipliers ComputeLightMultipliers(
+    float                    smoothedLightLevel,
+    const OpenStealthConfig& cfg) noexcept
+  {
+    if (!cfg.enableDynamicLighting || !std::isfinite(smoothedLightLevel) || smoothedLightLevel < 0.0f) {
+      return LightMultipliers{};
+    }
+    const float span = std::max(1.0f, cfg.lightMaxLevel - cfg.lightMinLevel);
+    const float t    = std::clamp((smoothedLightLevel - cfg.lightMinLevel) / span, 0.0f, 1.0f);
+    return LightMultipliers{
+      .normalizedLight = t,
+      .radiusMult      = cfg.lightRadiusMinMult + (cfg.lightRadiusMaxMult - cfg.lightRadiusMinMult) * t,
+      .fillSpeedMult   = cfg.lightFillMinMult + (cfg.lightFillMaxMult - cfg.lightFillMinMult) * t,
+    };
+  }
+
   DetectionRadiusResult ComputeDetectionRadius(
     float                    playerSneak,
     float                    enemyLevel,
     bool                     isBehindEnemy,
     bool                     isHighAlert,
     const OpenStealthConfig& cfg,
-    bool                     isInCombat) noexcept
+    bool                     isInCombat,
+    float                    lightRadiusMult) noexcept
   {
     const float safeSneak = std::isfinite(playerSneak) ? std::max(0.0f, playerSneak) : 0.0f;
     const float safeLevel = std::isfinite(enemyLevel) ? std::max(0.0f, enemyLevel) : 0.0f;
+    const float safeLight = (std::isfinite(lightRadiusMult) && lightRadiusMult > 0.05f) ? lightRadiusMult : 1.0f;
 
     const float rawRadius     = cfg.baseRadius + (safeLevel * cfg.levelWeight) - (safeSneak * cfg.sneakWeight);
     const float clampedRadius = std::clamp(rawRadius, cfg.minRadius, cfg.maxRadius);
@@ -126,10 +144,12 @@ namespace SITD::Domain
     const float mAlert      = isHighAlert ? cfg.highAlertRadiusMult : 1.0f;
     const float mCombat     = isInCombat ? cfg.combatRadiusMult : 1.0f;
     const float hardMax     = cfg.maxRadius * cfg.hardMaxMultiplier * mCombat;
+    const float minBound    = cfg.minRadius * std::min(1.0f, safeLight);
+    const float maxBound    = hardMax * std::max(1.0f, safeLight);
 
-    const float visualRadius    = std::clamp(clampedRadius * mHighLevel * mAlert * mCombat, cfg.minRadius, hardMax);
+    const float visualRadius    = std::clamp(clampedRadius * mHighLevel * mAlert * mCombat * safeLight, minBound, maxBound);
     const float mFacing         = isBehindEnemy ? cfg.backRadiusMult : 1.0f;
-    const float effectiveRadius = std::clamp(visualRadius * mFacing, cfg.minRadius, hardMax);
+    const float effectiveRadius = std::clamp(visualRadius * mFacing, minBound, maxBound);
 
     return DetectionRadiusResult{
       .visualRadius    = visualRadius,
@@ -144,22 +164,26 @@ namespace SITD::Domain
     VisionZone               zone,
     bool                     isHighAlert,
     const OpenStealthConfig& cfg,
-    bool                     isInCombat) noexcept
+    bool                     isInCombat,
+    float                    lightRadiusMult) noexcept
   {
-    auto        result  = ComputeDetectionRadius(playerSneak, enemyLevel, false, isHighAlert, cfg, isInCombat);
-    const float mCombat = isInCombat ? cfg.combatRadiusMult : 1.0f;
-    const float hardMax = cfg.maxRadius * cfg.hardMaxMultiplier * mCombat;
+    auto        result    = ComputeDetectionRadius(playerSneak, enemyLevel, false, isHighAlert, cfg, isInCombat, lightRadiusMult);
+    const float safeLight = (std::isfinite(lightRadiusMult) && lightRadiusMult > 0.05f) ? lightRadiusMult : 1.0f;
+    const float mCombat   = isInCombat ? cfg.combatRadiusMult : 1.0f;
+    const float hardMax   = cfg.maxRadius * cfg.hardMaxMultiplier * mCombat;
+    const float minBound  = cfg.minRadius * std::min(1.0f, safeLight);
+    const float maxBound  = hardMax * std::max(1.0f, safeLight);
 
     switch (zone) {
       case VisionZone::Main:
         result.effectiveRadius = result.visualRadius;
         break;
       case VisionZone::Peripheral:
-        result.effectiveRadius = std::clamp(result.visualRadius * cfg.peripheralRadiusMult, cfg.minRadius, hardMax);
+        result.effectiveRadius = std::clamp(result.visualRadius * cfg.peripheralRadiusMult, minBound, maxBound);
         break;
       case VisionZone::Outside:
         result.effectiveRadius =
-          cfg.visionConeOnly ? 0.0f : std::clamp(result.visualRadius * cfg.backRadiusMult, cfg.minRadius, hardMax);
+          cfg.visionConeOnly ? 0.0f : std::clamp(result.visualRadius * cfg.backRadiusMult, minBound, maxBound);
         break;
     }
     return result;
@@ -171,7 +195,8 @@ namespace SITD::Domain
     float                    effectiveRadius,
     bool                     isBehindEnemy,
     bool                     isHighAlert,
-    const OpenStealthConfig& cfg) noexcept
+    const OpenStealthConfig& cfg,
+    float                    lightFillMult) noexcept
   {
     const float clampedSneak = std::isfinite(playerSneak) ? std::clamp(playerSneak, 0.0f, 100.0f) : 0.0f;
     const float sneakFactor  = std::clamp(1.0f - (clampedSneak / 100.0f) * cfg.sneakSlowdownFactor, 0.35f, 1.25f);
@@ -184,8 +209,9 @@ namespace SITD::Domain
 
     const float mAlertSpeed = isHighAlert ? cfg.highAlertSpeedMult : 1.0f;
     const float mBackSpeed  = isBehindEnemy ? cfg.backSpeedMult : 1.0f;
+    const float safeFill    = (std::isfinite(lightFillMult) && lightFillMult > 0.0f) ? lightFillMult : 1.0f;
 
-    return cfg.baseFillSpeed * mAlertSpeed * mBackSpeed * sneakFactor * proximityFactor;
+    return cfg.baseFillSpeed * mAlertSpeed * mBackSpeed * sneakFactor * proximityFactor * safeFill;
   }
 
   float ComputeVisionConeFillRate(
@@ -194,7 +220,8 @@ namespace SITD::Domain
     float                    effectiveRadius,
     VisionZone               zone,
     bool                     isHighAlert,
-    const OpenStealthConfig& cfg) noexcept
+    const OpenStealthConfig& cfg,
+    float                    lightFillMult) noexcept
   {
     if (zone == VisionZone::Outside && cfg.visionConeOnly) {
       return 0.0f;
@@ -216,8 +243,9 @@ namespace SITD::Domain
     } else if (zone == VisionZone::Outside) {
       mZoneSpeed = cfg.backSpeedMult;
     }
+    const float safeFill = (std::isfinite(lightFillMult) && lightFillMult > 0.0f) ? lightFillMult : 1.0f;
 
-    return cfg.baseFillSpeed * mAlertSpeed * mZoneSpeed * sneakFactor * proximityFactor;
+    return cfg.baseFillSpeed * mAlertSpeed * mZoneSpeed * sneakFactor * proximityFactor * safeFill;
   }
 
   float ComputeEffectiveShadowDashRange(float playerSneak, const OpenStealthConfig& cfg) noexcept

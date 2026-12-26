@@ -1053,32 +1053,42 @@ namespace SITD::Engine
       }
     }
 
-    // 3. "5 Shadow Shards" vector HUD widget (mixed Shadow Points economy).
+    // 3. Dynamic "Shadow Shards" vector HUD widget (3..8 shards scaled with Sneak by default).
     const bool showShards =
       snap.config.enableShadowPointsWidget && snap.shadowPoints.enabled && snap.shadowWidgetAlpha > 0.01f;
-    const float wScale  = std::clamp(snap.config.shadowWidgetScale, 0.5f, 2.0f);
+    const float wScale   = std::clamp(snap.config.shadowWidgetScale, 0.5f, 2.0f);
     const float wCenterX = vpPos.x + vpSize.x * std::clamp(snap.config.shadowWidgetPosX, 0.05f, 0.95f);
     const float wCenterY = vpPos.y + vpSize.y * std::clamp(snap.config.shadowWidgetPosY, 0.05f, 0.95f);
 
     if (showShards) {
-      constexpr int   kShardCount = 5;
-      constexpr std::array<float, kShardCount> kYOff{2.5f, 0.6f, -1.5f, 0.6f, 2.5f};
-      constexpr std::array<float, kShardCount> kHalfW{8.5f, 9.2f, 10.6f, 9.2f, 8.5f};
-      constexpr std::array<float, kShardCount> kHalfH{13.5f, 15.0f, 17.5f, 15.0f, 13.5f};
-      const float spacing = 30.0f * wScale;
-      const float alpha   = std::clamp(snap.shadowWidgetAlpha, 0.0f, 1.0f);
+      const auto& sp         = snap.shadowPoints;
+      const int   shardCount = static_cast<int>(std::clamp(sp.shardCount, 1u, 12u));
+      const float baseStep   = (shardCount <= 5) ? 30.0f : ((shardCount == 6) ? 27.5f : ((shardCount == 7) ? 25.0f : 23.0f));
+      const float spacing    = baseStep * wScale;
+      const float halfIdx    = (static_cast<float>(shardCount) - 1.0f) * 0.5f;
+      const float halfSpan   = halfIdx * spacing;
+      const float endCapX    = halfSpan + 28.0f * wScale;
+      const float alpha      = std::clamp(snap.shadowWidgetAlpha, 0.0f, 1.0f);
 
-      const auto& sp      = snap.shadowPoints;
-      const float maxPts  = std::max(1.0f, sp.maxPoints);
-      const float perShard = maxPts / static_cast<float>(kShardCount);
-      const float gainF   = std::clamp(sp.gainFlash, 0.0f, 1.0f);
-      const float spendF  = std::clamp(sp.spendFlash, 0.0f, 1.0f);
-      const float insF    = std::clamp(sp.insufficientFlash, 0.0f, 1.0f);
+      auto shardLayout = [&](int i, float& outPx, float& outPy, float& outHw, float& outHh) {
+        const float u  = (shardCount > 1) ? ((static_cast<float>(i) - halfIdx) / halfIdx) : 0.0f;
+        const float au = std::fabs(u);
+        outPx          = wCenterX + (static_cast<float>(i) - halfIdx) * spacing;
+        outPy          = wCenterY + (-1.5f + 4.0f * u * u) * wScale;
+        outHw          = (10.4f - 1.9f * au) * wScale;
+        outHh          = (17.2f - 3.7f * au) * wScale;
+      };
+
+      const float maxPts     = std::max(1.0f, sp.maxPoints);
+      const float perShard   = maxPts / static_cast<float>(shardCount);
+      const float gainF      = std::clamp(sp.gainFlash, 0.0f, 1.0f);
+      const float spendF     = std::clamp(sp.spendFlash, 0.0f, 1.0f);
+      const float insF       = std::clamp(sp.insufficientFlash, 0.0f, 1.0f);
       const float drainPulse = sp.isDraining ? (0.5f + 0.5f * std::sin(snap.timeSeconds * 7.5f)) : 0.0f;
       const bool  freeReady  = !snap.isActive && sp.freeShroudReady;
       const float freePulse  = freeReady ? (0.5f + 0.5f * std::sin(snap.timeSeconds * 5.2f)) : 0.0f;
 
-      // Obsidian-silver filigree rail connecting the 5 shards.
+      // Obsidian-silver filigree rail connecting the shards (stack buffer, zero heap allocation).
       const SMF::ImU32 railShadow = SMF::PackRGBA(0.01f, 0.01f, 0.03f, 0.62f * alpha);
       const SMF::ImU32 railCol    = SMF::PackRGBA(
         std::clamp(0.58f + 0.36f * insF + 0.22f * gainF + 0.26f * freePulse, 0.0f, 1.0f),
@@ -1086,31 +1096,29 @@ namespace SITD::Engine
         std::clamp(0.82f * (1.0f - insF) + 0.18f * insF + 0.14f * gainF + 0.18f * freePulse, 0.0f, 1.0f),
         std::clamp((0.55f + 0.30f * freePulse) * alpha, 0.0f, 1.0f));
 
-      std::array<SMF::ImVec2, 7> railPts{
-        SMF::ImVec2{wCenterX - 88.0f * wScale, wCenterY + 3.0f * wScale},
-        SMF::ImVec2{wCenterX - 2.0f * spacing, wCenterY + kYOff[0] * wScale},
-        SMF::ImVec2{wCenterX - 1.0f * spacing, wCenterY + kYOff[1] * wScale},
-        SMF::ImVec2{wCenterX,                  wCenterY + kYOff[2] * wScale},
-        SMF::ImVec2{wCenterX + 1.0f * spacing, wCenterY + kYOff[3] * wScale},
-        SMF::ImVec2{wCenterX + 2.0f * spacing, wCenterY + kYOff[4] * wScale},
-        SMF::ImVec2{wCenterX + 88.0f * wScale, wCenterY + 3.0f * wScale},
-      };
-      api.addPolyline(fg, railPts.data(), 7, railShadow, SMF::kDrawFlagsNone, 3.8f * wScale);
-      api.addPolyline(fg, railPts.data(), 7, railCol, SMF::kDrawFlagsNone, 1.3f * wScale);
+      std::array<SMF::ImVec2, 14> railPts{};
+      const int                   railCount = shardCount + 2;
+      railPts[0]                            = SMF::ImVec2{wCenterX - endCapX, wCenterY + 3.0f * wScale};
+      for (int i = 0; i < shardCount; ++i) {
+        float px = 0.0f, py = 0.0f, hw = 0.0f, hh = 0.0f;
+        shardLayout(i, px, py, hw, hh);
+        railPts[static_cast<std::size_t>(i + 1)] = SMF::ImVec2{px, py};
+      }
+      railPts[static_cast<std::size_t>(shardCount + 1)] = SMF::ImVec2{wCenterX + endCapX, wCenterY + 3.0f * wScale};
+      api.addPolyline(fg, railPts.data(), railCount, railShadow, SMF::kDrawFlagsNone, 3.8f * wScale);
+      api.addPolyline(fg, railPts.data(), railCount, railCol, SMF::kDrawFlagsNone, 1.3f * wScale);
 
       // Tiny diamond end-caps on the rail.
       for (float side : {-1.0f, 1.0f}) {
-        const float ex = wCenterX + side * 88.0f * wScale;
+        const float ex = wCenterX + side * endCapX;
         const float ey = wCenterY + 3.0f * wScale;
         DrawShardFilled(api, fg, ex, ey, 3.2f * wScale, 3.2f * wScale, 1.0f, railCol);
       }
 
-      for (int i = 0; i < kShardCount; ++i) {
+      for (int i = 0; i < shardCount; ++i) {
         const float idxF = static_cast<float>(i);
-        const float px   = wCenterX + (idxF - 2.0f) * spacing;
-        const float py   = wCenterY + kYOff[static_cast<std::size_t>(i)] * wScale;
-        const float hw   = kHalfW[static_cast<std::size_t>(i)] * wScale;
-        const float hh   = kHalfH[static_cast<std::size_t>(i)] * wScale;
+        float       px = 0.0f, py = 0.0f, hw = 0.0f, hh = 0.0f;
+        shardLayout(i, px, py, hw, hh);
 
         const float frac   = std::clamp((sp.currentPoints - idxF * perShard) / perShard, 0.0f, 1.0f);
         const float breath = 0.5f + 0.5f * std::sin(snap.timeSeconds * 2.4f + idxF * 0.65f);
@@ -1165,7 +1173,10 @@ namespace SITD::Engine
                             : SMF::PackRGBA(0.76f, 0.42f, 1.00f, 0.38f * gainF * alpha);
           api.addPolyline(fg, outline.data(), 5, bloomCol, SMF::kDrawFlagsNone, 4.4f * wScale);
         }
-        if (freeReady && i == 2) {
+        const bool isCenterShard = (shardCount % 2 == 1)
+                                     ? (i == shardCount / 2)
+                                     : (i == shardCount / 2 - 1 || i == shardCount / 2);
+        if (freeReady && isCenterShard) {
           const SMF::ImU32 haloCol = SMF::PackRGBA(0.82f, 0.90f, 1.00f, (0.34f + 0.32f * freePulse) * alpha);
           api.addPolyline(fg, outline.data(), 5, haloCol, SMF::kDrawFlagsNone, (5.2f + 2.2f * freePulse) * wScale);
         }

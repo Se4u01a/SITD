@@ -157,22 +157,30 @@ namespace SITD::Engine
     pendingStaggers_.push_back(req);
   }
 
-  void BackstabDebuffController::ApplyTurnSlowMark(RE::Actor* victim, const Domain::OpenStealthConfig& config)
+  void BackstabDebuffController::ApplyTurnSlowMark(
+    RE::Actor*                       victim,
+    const Domain::OpenStealthConfig& config,
+    float                            playerSneak)
   {
     if (!config.enableTurnSlowMark || !victim || victim->IsDead()) {
       return;
     }
 
-    const RE::FormID vid = victim->GetFormID();
-    if (tracker_.ApplyOrRefresh(vid, config.markDuration, config.markTurnSpeedMult, config.markMaxTurnDegPerSec)) {
+    const RE::FormID vid   = victim->GetFormID();
+    const float      dur   = Domain::ComputeScaledMarkDuration(playerSneak, config);
+    const float      shred = Domain::ComputeScaledMarkArmorShred(playerSneak, config);
+    if (tracker_.ApplyOrRefresh(
+          vid, dur, config.markTurnSpeedMult, config.markMaxTurnDegPerSec, shred, config.markIncomingStaggerMult)) {
       SyncAtomicMarks();
       logger::info(
-        "Applied Shadow Turn-Slow Mark on '{}' (0x{:08X}): dur={:.1f}s, mult={:.2f}x, maxDeg={:.0f}/s",
+        "Applied Shadow Mark on '{}' (0x{:08X}): dur={:.1f}s, turn={:.2f}x, maxDeg={:.0f}/s, shred={:.0f}%, stagger={:.2f}x",
         victim->GetName(),
         vid,
-        config.markDuration,
+        dur,
         config.markTurnSpeedMult,
-        config.markMaxTurnDegPerSec);
+        config.markMaxTurnDegPerSec,
+        shred * 100.0f,
+        config.markIncomingStaggerMult);
     }
   }
 
@@ -181,7 +189,7 @@ namespace SITD::Engine
     if (!config.enableTurnSlowMark) {
       tracker_.Clear();
     } else {
-      tracker_.UpdateLiveTuning(config.markTurnSpeedMult, config.markMaxTurnDegPerSec);
+      tracker_.UpdateLiveTuning(config.markTurnSpeedMult, config.markMaxTurnDegPerSec, config.markIncomingStaggerMult);
     }
     SyncAtomicMarks();
   }
@@ -402,6 +410,18 @@ namespace SITD::Engine
         .maxDuration      = mark.maxDuration,
       });
     }
+  }
+
+  float BackstabDebuffController::GetArmorShred(std::uint32_t actorFormId) const noexcept
+  {
+    const auto* mark = tracker_.Find(actorFormId);
+    return mark ? mark->armorShredFraction : 0.0f;
+  }
+
+  float BackstabDebuffController::GetIncomingStaggerMult(std::uint32_t actorFormId) const noexcept
+  {
+    const auto* mark = tracker_.Find(actorFormId);
+    return mark ? mark->incomingStaggerMult : 1.0f;
   }
 
   bool BackstabDebuffController::ConsumeMarkedForKill(std::uint32_t actorFormId) noexcept

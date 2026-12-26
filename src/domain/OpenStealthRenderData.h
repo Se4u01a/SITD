@@ -50,8 +50,9 @@ namespace SITD::Domain
     bool  isRegenerating{false};
     bool  freeShroudReady{false};
     float freeShroudRemaining{0.0f};
-    float currentPoints{100.0f};
-    float maxPoints{100.0f};
+    float         currentPoints{100.0f};
+    float         maxPoints{100.0f};
+    std::uint32_t shardCount{5u};
     float gainFlash{0.0f};
     float spendFlash{0.0f};
     float insufficientFlash{0.0f};

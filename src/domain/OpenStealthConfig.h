@@ -73,6 +73,16 @@ namespace SITD::Domain
     float verticalDownRatio{0.35f};
     float scanRadius{2600.0f};
 
+    // [Lighting]
+    bool  enableDynamicLighting{true};
+    float lightMinLevel{15.0f};
+    float lightMaxLevel{95.0f};
+    float lightSmoothSpeed{4.0f};
+    float lightRadiusMinMult{0.80f};
+    float lightRadiusMaxMult{1.15f};
+    float lightFillMinMult{0.70f};
+    float lightFillMaxMult{1.25f};
+
     // [AlertCone]
     float coneHalfAngleDeg{22.0f};
     float baseFillSpeed{0.85f};
@@ -131,35 +141,47 @@ namespace SITD::Domain
     bool  enableTurnSlowMark{true};
     bool  markOnlyFromBehind{true};
     float markDuration{5.0f};
+    bool  markScaleWithSneak{true};
+    float markDurationMin{4.0f};
+    float markDurationMax{7.0f};
+    float markArmorShredMin{0.10f};
+    float markArmorShredMax{0.25f};
+    float markIncomingStaggerMult{1.35f};
     float markTurnSpeedMult{0.70f};
     float markMaxTurnDegPerSec{0.0f};
     float markBackstabDamageMult{1.20f};
     bool  enableMarkVisual{true};
 
     // [ShadowPoints]
-    bool  enableShadowPoints{true};
-    float maxShadowPoints{100.0f};
-    float shadowRegenOutOfCombat{2.0f};
-    float shadowRegenInCombat{3.0f};
-    float shroudEnterCostInCombat{20.0f};
-    float shroudMinPointsInCombat{20.0f};
-    float shroudDrainPerSecInCombat{0.0f};
-    float shroudDrainGraceSec{0.50f};
-    float shadowBlinkCost{60.0f};
-    float shadowGainOnKill{40.0f};
-    bool  freeShroudOnMarkedKill{true};
-    bool  freeShroudOnAmbushOneShot{true};
-    bool  autoEnterShroudOnMarkedKill{true};
-    float autoShroudGraceSec{1.50f};
-    float autoShroudAttackGraceSec{0.80f};
-    float freeShroudWindowSec{12.0f};
-    float shadowGainAmbushKillBonus{0.0f};
-    float shadowGainOnBackstabHit{10.0f};
-    float shadowGainOnMarkedHit{6.0f};
-    float shadowGainOnMarkedBackstabHit{14.0f};
-    float markedBackstabCdReduceSec{1.0f};
-    float shadowHitGainIcdSec{0.35f};
-    float shadowGainOnDodge{15.0f};
+    bool          enableShadowPoints{true};
+    float         maxShadowPoints{100.0f};
+    bool          shadowScaleMaxWithSneak{true};
+    float         shadowPointsPerShard{20.0f};
+    std::uint32_t shadowBaseShards{3u};
+    std::uint32_t shadowMaxShards{8u};
+    float         shadowSneakPerShard{20.0f};
+    float         shadowRegenOutOfCombat{2.0f};
+    float         shadowRegenInCombat{0.0f};
+    float         shroudEnterCostInCombat{20.0f};
+    float         shroudMinPointsInCombat{20.0f};
+    float         shroudDrainPerSecInCombat{0.0f};
+    float         shroudDrainGraceSec{0.50f};
+    float         shadowBlinkCost{80.0f};
+    float         shadowGainOnKill{20.0f};
+    float         shadowGainOnHit{3.0f};
+    bool          freeShroudOnMarkedKill{true};
+    bool          freeShroudOnAmbushOneShot{true};
+    bool          autoEnterShroudOnMarkedKill{true};
+    float         autoShroudGraceSec{1.50f};
+    float         autoShroudAttackGraceSec{0.80f};
+    float         freeShroudWindowSec{12.0f};
+    float         shadowGainAmbushKillBonus{0.0f};
+    float         shadowGainOnBackstabHit{0.0f};
+    float         shadowGainOnMarkedHit{0.0f};
+    float         shadowGainOnMarkedBackstabHit{0.0f};
+    float         markedBackstabCdReduceSec{1.0f};
+    float         shadowHitGainIcdSec{0.35f};
+    float         shadowGainOnDodge{0.0f};
     float shadowDodgeEnemyRadius{300.0f};
     float shadowDodgeGainIcdSec{1.80f};
 

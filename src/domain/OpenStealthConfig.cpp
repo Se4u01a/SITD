@@ -143,6 +143,14 @@ namespace SITD::Domain
     config.verticalDownRatio           = ClampFinite(config.verticalDownRatio, 0.05f, 2.0f, 0.35f);
     config.scanRadius                  = ClampFinite(config.scanRadius, 500.0f, 6000.0f, 2600.0f);
 
+    config.lightMinLevel      = ClampFinite(config.lightMinLevel, 0.0f, 150.0f, 15.0f);
+    config.lightMaxLevel      = ClampFinite(config.lightMaxLevel, config.lightMinLevel + 1.0f, 200.0f, 95.0f);
+    config.lightSmoothSpeed   = ClampFinite(config.lightSmoothSpeed, 0.5f, 30.0f, 4.0f);
+    config.lightRadiusMinMult = ClampFinite(config.lightRadiusMinMult, 0.40f, 1.0f, 0.80f);
+    config.lightRadiusMaxMult = ClampFinite(config.lightRadiusMaxMult, config.lightRadiusMinMult, 2.0f, 1.15f);
+    config.lightFillMinMult   = ClampFinite(config.lightFillMinMult, 0.30f, 1.0f, 0.70f);
+    config.lightFillMaxMult   = ClampFinite(config.lightFillMaxMult, config.lightFillMinMult, 2.5f, 1.25f);
+
     config.coneHalfAngleDeg    = ClampFinite(config.coneHalfAngleDeg, 5.0f, 60.0f, 22.0f);
     config.baseFillSpeed       = ClampFinite(config.baseFillSpeed, 0.1f, 5.0f, 0.85f);
     config.decaySpeed          = ClampFinite(config.decaySpeed, 0.1f, 5.0f, 1.40f);
@@ -178,30 +186,40 @@ namespace SITD::Domain
     config.ambushHitstop          = ClampFinite(config.ambushHitstop, 0.0f, 0.25f, 0.06f);
     config.ambushStaggerMagnitude = ClampFinite(config.ambushStaggerMagnitude, 0.10f, 1.00f, 0.85f);
 
-    config.markDuration           = ClampFinite(config.markDuration, 0.5f, 30.0f, 5.0f);
-    config.markTurnSpeedMult      = ClampFinite(config.markTurnSpeedMult, 0.05f, 1.00f, 0.70f);
-    config.markMaxTurnDegPerSec   = ClampFinite(config.markMaxTurnDegPerSec, 0.0f, 360.0f, 0.0f);
-    config.markBackstabDamageMult = ClampFinite(config.markBackstabDamageMult, 1.0f, 3.0f, 1.20f);
+    config.markDuration            = ClampFinite(config.markDuration, 0.5f, 30.0f, 5.0f);
+    config.markDurationMin         = ClampFinite(config.markDurationMin, 0.5f, 30.0f, 4.0f);
+    config.markDurationMax         = ClampFinite(config.markDurationMax, config.markDurationMin, 30.0f, 7.0f);
+    config.markArmorShredMin       = ClampFinite(config.markArmorShredMin, 0.0f, 0.80f, 0.10f);
+    config.markArmorShredMax       = ClampFinite(config.markArmorShredMax, config.markArmorShredMin, 0.80f, 0.25f);
+    config.markIncomingStaggerMult = ClampFinite(config.markIncomingStaggerMult, 1.0f, 3.0f, 1.35f);
+    config.markTurnSpeedMult       = ClampFinite(config.markTurnSpeedMult, 0.05f, 1.00f, 0.70f);
+    config.markMaxTurnDegPerSec    = ClampFinite(config.markMaxTurnDegPerSec, 0.0f, 360.0f, 0.0f);
+    config.markBackstabDamageMult  = ClampFinite(config.markBackstabDamageMult, 1.0f, 3.0f, 1.20f);
 
     config.maxShadowPoints             = ClampFinite(config.maxShadowPoints, 20.0f, 500.0f, 100.0f);
+    config.shadowPointsPerShard        = ClampFinite(config.shadowPointsPerShard, 5.0f, 100.0f, 20.0f);
+    config.shadowBaseShards            = std::clamp(config.shadowBaseShards, 1u, 12u);
+    config.shadowMaxShards             = std::clamp(config.shadowMaxShards, config.shadowBaseShards, 12u);
+    config.shadowSneakPerShard         = ClampFinite(config.shadowSneakPerShard, 5.0f, 100.0f, 20.0f);
     config.shadowRegenOutOfCombat      = ClampFinite(config.shadowRegenOutOfCombat, 0.0f, 100.0f, 2.0f);
-    config.shadowRegenInCombat         = ClampFinite(config.shadowRegenInCombat, 0.0f, 100.0f, 3.0f);
+    config.shadowRegenInCombat         = ClampFinite(config.shadowRegenInCombat, 0.0f, 100.0f, 0.0f);
     config.shroudEnterCostInCombat     = ClampFinite(config.shroudEnterCostInCombat, 0.0f, 100.0f, 20.0f);
     config.shroudMinPointsInCombat     = ClampFinite(config.shroudMinPointsInCombat, 0.0f, 100.0f, 20.0f);
     config.shroudDrainPerSecInCombat   = ClampFinite(config.shroudDrainPerSecInCombat, 0.0f, 50.0f, 0.0f);
     config.shroudDrainGraceSec         = ClampFinite(config.shroudDrainGraceSec, 0.0f, 5.0f, 0.50f);
-    config.shadowBlinkCost             = ClampFinite(config.shadowBlinkCost, 0.0f, 500.0f, 60.0f);
-    config.shadowGainOnKill            = ClampFinite(config.shadowGainOnKill, 0.0f, 100.0f, 40.0f);
+    config.shadowBlinkCost             = ClampFinite(config.shadowBlinkCost, 0.0f, 500.0f, 80.0f);
+    config.shadowGainOnKill            = ClampFinite(config.shadowGainOnKill, 0.0f, 100.0f, 20.0f);
+    config.shadowGainOnHit             = ClampFinite(config.shadowGainOnHit, 0.0f, 50.0f, 3.0f);
     config.autoShroudGraceSec          = ClampFinite(config.autoShroudGraceSec, 0.0f, 5.0f, 1.50f);
     config.autoShroudAttackGraceSec    = ClampFinite(config.autoShroudAttackGraceSec, 0.0f, 2.0f, 0.80f);
     config.freeShroudWindowSec         = ClampFinite(config.freeShroudWindowSec, 0.0f, 60.0f, 12.0f);
     config.shadowGainAmbushKillBonus   = ClampFinite(config.shadowGainAmbushKillBonus, 0.0f, 100.0f, 0.0f);
-    config.shadowGainOnBackstabHit     = ClampFinite(config.shadowGainOnBackstabHit, 0.0f, 50.0f, 10.0f);
-    config.shadowGainOnMarkedHit       = ClampFinite(config.shadowGainOnMarkedHit, 0.0f, 50.0f, 6.0f);
-    config.shadowGainOnMarkedBackstabHit = ClampFinite(config.shadowGainOnMarkedBackstabHit, 0.0f, 50.0f, 14.0f);
+    config.shadowGainOnBackstabHit     = ClampFinite(config.shadowGainOnBackstabHit, 0.0f, 50.0f, 0.0f);
+    config.shadowGainOnMarkedHit       = ClampFinite(config.shadowGainOnMarkedHit, 0.0f, 50.0f, 0.0f);
+    config.shadowGainOnMarkedBackstabHit = ClampFinite(config.shadowGainOnMarkedBackstabHit, 0.0f, 50.0f, 0.0f);
     config.markedBackstabCdReduceSec   = ClampFinite(config.markedBackstabCdReduceSec, 0.0f, 10.0f, 1.0f);
     config.shadowHitGainIcdSec         = ClampFinite(config.shadowHitGainIcdSec, 0.0f, 5.0f, 0.35f);
-    config.shadowGainOnDodge           = ClampFinite(config.shadowGainOnDodge, 0.0f, 50.0f, 15.0f);
+    config.shadowGainOnDodge           = ClampFinite(config.shadowGainOnDodge, 0.0f, 50.0f, 0.0f);
     config.shadowDodgeEnemyRadius      = ClampFinite(config.shadowDodgeEnemyRadius, 50.0f, 1500.0f, 300.0f);
     config.shadowDodgeGainIcdSec       = ClampFinite(config.shadowDodgeGainIcdSec, 0.1f, 10.0f, 1.80f);
 
@@ -325,6 +343,15 @@ namespace SITD::Domain
         else if (key == "verticalupratio") cfg.verticalUpRatio = ParseFloat(val, cfg.verticalUpRatio);
         else if (key == "verticaldownratio") cfg.verticalDownRatio = ParseFloat(val, cfg.verticalDownRatio);
         else if (key == "scanradius") cfg.scanRadius = ParseFloat(val, cfg.scanRadius);
+      } else if (section == "lighting") {
+        if (key == "enabledynamiclighting") cfg.enableDynamicLighting = ParseBool(val, cfg.enableDynamicLighting);
+        else if (key == "lightminlevel") cfg.lightMinLevel = ParseFloat(val, cfg.lightMinLevel);
+        else if (key == "lightmaxlevel") cfg.lightMaxLevel = ParseFloat(val, cfg.lightMaxLevel);
+        else if (key == "lightsmoothspeed") cfg.lightSmoothSpeed = ParseFloat(val, cfg.lightSmoothSpeed);
+        else if (key == "lightradiusminmult") cfg.lightRadiusMinMult = ParseFloat(val, cfg.lightRadiusMinMult);
+        else if (key == "lightradiusmaxmult") cfg.lightRadiusMaxMult = ParseFloat(val, cfg.lightRadiusMaxMult);
+        else if (key == "lightfillminmult") cfg.lightFillMinMult = ParseFloat(val, cfg.lightFillMinMult);
+        else if (key == "lightfillmaxmult") cfg.lightFillMaxMult = ParseFloat(val, cfg.lightFillMaxMult);
       } else if (section == "alertcone") {
         if (key == "conehalfangledeg") cfg.coneHalfAngleDeg = ParseFloat(val, cfg.coneHalfAngleDeg);
         else if (key == "basefillspeed") cfg.baseFillSpeed = ParseFloat(val, cfg.baseFillSpeed);
@@ -381,6 +408,12 @@ namespace SITD::Domain
         if (key == "enableturnslowmark") cfg.enableTurnSlowMark = ParseBool(val, cfg.enableTurnSlowMark);
         else if (key == "markonlyfrombehind") cfg.markOnlyFromBehind = ParseBool(val, cfg.markOnlyFromBehind);
         else if (key == "markduration") cfg.markDuration = ParseFloat(val, cfg.markDuration);
+        else if (key == "markscalewithsneak") cfg.markScaleWithSneak = ParseBool(val, cfg.markScaleWithSneak);
+        else if (key == "markdurationmin") cfg.markDurationMin = ParseFloat(val, cfg.markDurationMin);
+        else if (key == "markdurationmax") cfg.markDurationMax = ParseFloat(val, cfg.markDurationMax);
+        else if (key == "markarmorshredmin") cfg.markArmorShredMin = ParseFloat(val, cfg.markArmorShredMin);
+        else if (key == "markarmorshredmax") cfg.markArmorShredMax = ParseFloat(val, cfg.markArmorShredMax);
+        else if (key == "markincomingstaggermult") cfg.markIncomingStaggerMult = ParseFloat(val, cfg.markIncomingStaggerMult);
         else if (key == "markturnspeedmult") cfg.markTurnSpeedMult = ParseFloat(val, cfg.markTurnSpeedMult);
         else if (key == "markmaxturndegpersec") cfg.markMaxTurnDegPerSec = ParseFloat(val, cfg.markMaxTurnDegPerSec);
         else if (key == "markbackstabdamagemult") cfg.markBackstabDamageMult = ParseFloat(val, cfg.markBackstabDamageMult);
@@ -388,6 +421,11 @@ namespace SITD::Domain
       } else if (section == "shadowpoints") {
         if (key == "enableshadowpoints") cfg.enableShadowPoints = ParseBool(val, cfg.enableShadowPoints);
         else if (key == "maxshadowpoints") cfg.maxShadowPoints = ParseFloat(val, cfg.maxShadowPoints);
+        else if (key == "shadowscalemaxwithsneak") cfg.shadowScaleMaxWithSneak = ParseBool(val, cfg.shadowScaleMaxWithSneak);
+        else if (key == "shadowpointspershard") cfg.shadowPointsPerShard = ParseFloat(val, cfg.shadowPointsPerShard);
+        else if (key == "shadowbaseshards") cfg.shadowBaseShards = ParseUInt(val, cfg.shadowBaseShards);
+        else if (key == "shadowmaxshards") cfg.shadowMaxShards = ParseUInt(val, cfg.shadowMaxShards);
+        else if (key == "shadowsneakpershard") cfg.shadowSneakPerShard = ParseFloat(val, cfg.shadowSneakPerShard);
         else if (key == "shadowregenoutofcombat") cfg.shadowRegenOutOfCombat = ParseFloat(val, cfg.shadowRegenOutOfCombat);
         else if (key == "shadowregenincombat") cfg.shadowRegenInCombat = ParseFloat(val, cfg.shadowRegenInCombat);
         else if (key == "shroudentercostincombat") cfg.shroudEnterCostInCombat = ParseFloat(val, cfg.shroudEnterCostInCombat);
@@ -396,6 +434,7 @@ namespace SITD::Domain
         else if (key == "shrouddraingracesec") cfg.shroudDrainGraceSec = ParseFloat(val, cfg.shroudDrainGraceSec);
         else if (key == "shadowblinkcost") cfg.shadowBlinkCost = ParseFloat(val, cfg.shadowBlinkCost);
         else if (key == "shadowgainonkill") cfg.shadowGainOnKill = ParseFloat(val, cfg.shadowGainOnKill);
+        else if (key == "shadowgainonhit") cfg.shadowGainOnHit = ParseFloat(val, cfg.shadowGainOnHit);
         else if (key == "freeshroudonmarkedkill") cfg.freeShroudOnMarkedKill = ParseBool(val, cfg.freeShroudOnMarkedKill);
         else if (key == "freeshroudonambushoneshot") cfg.freeShroudOnAmbushOneShot = ParseBool(val, cfg.freeShroudOnAmbushOneShot);
         else if (key == "autoentershroudonmarkedkill") cfg.autoEnterShroudOnMarkedKill = ParseBool(val, cfg.autoEnterShroudOnMarkedKill);

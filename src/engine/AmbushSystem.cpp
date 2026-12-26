@@ -260,18 +260,28 @@ namespace SITD::Engine
         return;
       }
 
-      auto* weapon = hitData->weapon;
-      if (weapon && weapon->IsRanged()) {
-        return;
-      }
+      auto*      weapon                 = hitData->weapon;
+      const bool isRanged               = (weapon && weapon->IsRanged());
+      const bool weaponQualifiesAmbush  = weapon && !isRanged &&
+                                          (g_hooks.config->requireDagger ? weapon->IsOneHandedDagger() : weapon->IsMelee());
 
-      if (g_hooks.config->requireDagger) {
-        if (!weapon || !weapon->IsOneHandedDagger()) {
-          return;
+      const std::uint32_t targetId     = target->GetFormID();
+      const bool          targetMarked = g_hooks.isTargetMarked && g_hooks.isTargetMarked(targetId);
+
+      // 1. Universal Shadow Mark debuff (save-safe armor shred & incoming stagger boost for all weapons).
+      if (targetMarked) {
+        const float armorShred = g_hooks.getTargetArmorShred ? g_hooks.getTargetArmorShred(targetId) : 0.0f;
+        if (armorShred > 0.001f) {
+          const auto* avOwner = target->AsActorValueOwner();
+          const float armor   = avOwner ? avOwner->GetActorValue(RE::ActorValue::kDamageResist) : 0.0f;
+          const float mult    = Domain::ComputeArmorShredDamageMult(armor, armorShred);
+          if (mult > 1.001f) {
+            hitData->totalDamage *= mult;
+          }
         }
-      } else {
-        if (!weapon || !weapon->IsMelee()) {
-          return;
+        const float stagMult = g_hooks.getTargetStaggerMult ? g_hooks.getTargetStaggerMult(targetId) : 1.0f;
+        if (stagMult > 1.001f && hitData->stagger > 0.0f) {
+          hitData->stagger *= stagMult;
         }
       }
 
@@ -282,19 +292,20 @@ namespace SITD::Engine
       const Domain::Vec3 targetVec{targetPos.x, targetPos.y, targetPos.z};
       const Domain::Vec3 playerVec{playerPos.x, playerPos.y, playerPos.z};
 
+      // 2. Non-Ambush hits (including arrows/swords): grant universal combat Shadow Points (+3, ICD 0.35s)
+      //    and optional dagger/melee mark backstab multiplier without consuming Ambush.
       const bool ambushOpen = g_hooks.isAmbushWindowOpen && g_hooks.isAmbushWindowOpen();
-      if (!ambushOpen) {
+      if (!ambushOpen || !weaponQualifiesAmbush) {
         const bool isCombatTarget = target->IsInCombat() || target->IsHostileToActor(player);
         if (!isCombatTarget) {
           return;
         }
-        const bool targetMarked = g_hooks.isTargetMarked && g_hooks.isTargetMarked(target->GetFormID());
-        const bool isBehind     = Domain::IsPlayerBehindEnemy(targetVec, targetYaw, playerVec);
-        if (targetMarked && isBehind && g_hooks.config->markBackstabDamageMult > 1.0f) {
+        const bool isBehind = Domain::IsPlayerBehindEnemy(targetVec, targetYaw, playerVec);
+        if (weaponQualifiesAmbush && targetMarked && isBehind && g_hooks.config->markBackstabDamageMult > 1.0f) {
           hitData->totalDamage *= g_hooks.config->markBackstabDamageMult;
         }
-        if ((isBehind || targetMarked) && g_hooks.onCombatMeleeHit) {
-          g_hooks.onCombatMeleeHit(target->GetFormID(), isBehind, targetMarked);
+        if (g_hooks.onCombatMeleeHit) {
+          g_hooks.onCombatMeleeHit(targetId, isBehind, targetMarked);
         }
         return;
       }

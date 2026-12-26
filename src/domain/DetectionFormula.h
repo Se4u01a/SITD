@@ -12,6 +12,13 @@ namespace SITD::Domain
     Peripheral = 2
   };
 
+  struct LightMultipliers
+  {
+    float normalizedLight{0.5f};
+    float radiusMult{1.0f};
+    float fillSpeedMult{1.0f};
+  };
+
   struct DetectionRadiusResult
   {
     float visualRadius{0.0f};
@@ -49,13 +56,18 @@ namespace SITD::Domain
     Vec3                     playerPos,
     const OpenStealthConfig& cfg) noexcept;
 
+  [[nodiscard]] LightMultipliers ComputeLightMultipliers(
+    float                    smoothedLightLevel,
+    const OpenStealthConfig& cfg) noexcept;
+
   [[nodiscard]] DetectionRadiusResult ComputeDetectionRadius(
     float                    playerSneak,
     float                    enemyLevel,
     bool                     isBehindEnemy,
     bool                     isHighAlert,
     const OpenStealthConfig& cfg,
-    bool                     isInCombat = false) noexcept;
+    bool                     isInCombat      = false,
+    float                    lightRadiusMult = 1.0f) noexcept;
 
   [[nodiscard]] DetectionRadiusResult ComputeVisionDetectionRadius(
     float                    playerSneak,
@@ -63,7 +75,8 @@ namespace SITD::Domain
     VisionZone               zone,
     bool                     isHighAlert,
     const OpenStealthConfig& cfg,
-    bool                     isInCombat = false) noexcept;
+    bool                     isInCombat      = false,
+    float                    lightRadiusMult = 1.0f) noexcept;
 
   [[nodiscard]] float ComputeConeFillRate(
     float                    playerSneak,
@@ -71,7 +84,8 @@ namespace SITD::Domain
     float                    effectiveRadius,
     bool                     isBehindEnemy,
     bool                     isHighAlert,
-    const OpenStealthConfig& cfg) noexcept;
+    const OpenStealthConfig& cfg,
+    float                    lightFillMult = 1.0f) noexcept;
 
   [[nodiscard]] float ComputeVisionConeFillRate(
     float                    playerSneak,
@@ -79,7 +93,8 @@ namespace SITD::Domain
     float                    effectiveRadius,
     VisionZone               zone,
     bool                     isHighAlert,
-    const OpenStealthConfig& cfg) noexcept;
+    const OpenStealthConfig& cfg,
+    float                    lightFillMult = 1.0f) noexcept;
 
   inline constexpr float kSkyrimUnitsPerMeter = 70.0f;
 

@@ -18,9 +18,36 @@ namespace SITD::Domain
     }
   }  // namespace
 
+  float ComputeDynamicShadowPool(
+    float                    playerSneak,
+    const OpenStealthConfig& config,
+    std::uint32_t&           outShardCount) noexcept
+  {
+    const float perShard =
+      (std::isfinite(config.shadowPointsPerShard) && config.shadowPointsPerShard >= 5.0f)
+        ? config.shadowPointsPerShard
+        : 20.0f;
+    if (!config.shadowScaleMaxWithSneak) {
+      const float maxPts = SanitizeMax(config.maxShadowPoints);
+      const long  raw    = std::lround(maxPts / perShard);
+      outShardCount      = static_cast<std::uint32_t>(std::clamp<long>(raw, 1, 12));
+      return maxPts;
+    }
+
+    const float         safeSneak = std::isfinite(playerSneak) ? std::max(0.0f, playerSneak) : 0.0f;
+    const float         step      = std::max(5.0f, SanitizePositive(config.shadowSneakPerShard));
+    const std::uint32_t base      = std::clamp(config.shadowBaseShards, 1u, 12u);
+    const std::uint32_t cap       = std::clamp(config.shadowMaxShards, base, 12u);
+    const std::uint32_t extra     = static_cast<std::uint32_t>(std::floor(safeSneak / step));
+    outShardCount                 = std::clamp(base + extra, base, cap);
+    return static_cast<float>(outShardCount) * perShard;
+  }
+
   void ShadowPointsTracker::Reset(const OpenStealthConfig& config) noexcept
   {
-    max_                   = SanitizeMax(config.maxShadowPoints);
+    lastSyncedSneak_       = 0.0f;
+    hasSyncedSneak_        = false;
+    max_                   = ComputeDynamicShadowPool(0.0f, config, shardCount_);
     current_               = max_;
     hitGainIcdRemaining_   = 0.0f;
     dodgeGainIcdRemaining_ = 0.0f;
@@ -32,9 +59,25 @@ namespace SITD::Domain
     freeShroudRemaining_   = 0.0f;
   }
 
+  void ShadowPointsTracker::SyncMaxForSneak(float playerSneak, const OpenStealthConfig& config) noexcept
+  {
+    const float   safeSneak = std::isfinite(playerSneak) ? std::max(0.0f, playerSneak) : 0.0f;
+    std::uint32_t newShards = shardCount_;
+    const float   newMax    = ComputeDynamicShadowPool(safeSneak, config, newShards);
+    if (!hasSyncedSneak_ && std::fabs(current_ - max_) < 1e-3f) {
+      current_ = newMax;
+    } else {
+      current_ = std::clamp(current_, 0.0f, newMax);
+    }
+    max_             = newMax;
+    shardCount_      = newShards;
+    lastSyncedSneak_ = safeSneak;
+    hasSyncedSneak_  = true;
+  }
+
   void ShadowPointsTracker::OnConfigChanged(const OpenStealthConfig& config) noexcept
   {
-    max_     = SanitizeMax(config.maxShadowPoints);
+    max_     = ComputeDynamicShadowPool(lastSyncedSneak_, config, shardCount_);
     current_ = std::clamp(current_, 0.0f, max_);
     if (!config.enableShadowPoints || (!config.freeShroudOnMarkedKill && !config.freeShroudOnAmbushOneShot)) {
       freeShroudReady_     = false;
@@ -214,22 +257,31 @@ namespace SITD::Domain
     const OpenStealthConfig& config) noexcept
   {
     MeleeShadowGainResult result{};
-    if (!config.enableShadowPoints || (!isBehind && !isMarked)) {
+    if (!config.enableShadowPoints || (config.shadowGainOnHit <= 0.0f && !isBehind && !isMarked)) {
       return result;
     }
     if (hitGainIcdRemaining_ > 0.0f) {
       return result;
     }
 
-    hitGainIcdRemaining_ = SanitizePositive(config.shadowHitGainIcdSec);
+    float amount = SanitizePositive(config.shadowGainOnHit);
+    float cdTrim = 0.0f;
     if (isBehind && isMarked) {
-      result.pointsGranted   = Grant(config.shadowGainOnMarkedBackstabHit);
-      result.cooldownReduced = SanitizePositive(config.markedBackstabCdReduceSec);
+      amount += SanitizePositive(config.shadowGainOnMarkedBackstabHit);
+      cdTrim = SanitizePositive(config.markedBackstabCdReduceSec);
     } else if (isBehind) {
-      result.pointsGranted = Grant(config.shadowGainOnBackstabHit);
-    } else {
-      result.pointsGranted = Grant(config.shadowGainOnMarkedHit);
+      amount += SanitizePositive(config.shadowGainOnBackstabHit);
+    } else if (isMarked) {
+      amount += SanitizePositive(config.shadowGainOnMarkedHit);
     }
+
+    if (amount <= 0.0f && cdTrim <= 0.0f) {
+      return result;
+    }
+
+    hitGainIcdRemaining_   = SanitizePositive(config.shadowHitGainIcdSec);
+    result.pointsGranted   = Grant(amount);
+    result.cooldownReduced = cdTrim;
     return result;
   }
 
@@ -274,6 +326,7 @@ namespace SITD::Domain
       .freeShroudRemaining = freeShroudRemaining_,
       .currentPoints       = current_,
       .maxPoints         = max_,
+      .shardCount        = shardCount_,
       .gainFlash         = gainFlash_,
       .spendFlash        = spendFlash_,
       .insufficientFlash = insufficientFlash_,
