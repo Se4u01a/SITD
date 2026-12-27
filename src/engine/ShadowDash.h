@@ -50,6 +50,7 @@ namespace SITD::Engine
     void Tick(
       RE::PlayerCharacter*             player,
       float                            dt,
+      float                            realDt,
       const Domain::OpenStealthConfig& config,
       PhantomVisualAdapter*            phantom,
       StealthAudio*                    audio,
@@ -61,8 +62,10 @@ namespace SITD::Engine
 
     [[nodiscard]] bool IsActive() const noexcept { return active_ || blinkDelayActive_; }
     [[nodiscard]] bool IsInPreStrikeTransit() const noexcept { return blinkDelayActive_ || active_ || pendingArrivalStrike_; }
-    [[nodiscard]] bool IsBusyWithAmbush() const noexcept { return IsInPreStrikeTransit() || pairedActive_; }
-    [[nodiscard]] bool IsPairedOrPendingStrike() const noexcept { return pairedActive_ || pendingArrivalStrike_; }
+    [[nodiscard]] bool          IsBusyWithAmbush() const noexcept { return IsInPreStrikeTransit() || pairedActive_; }
+    [[nodiscard]] bool          IsPairedOrPendingStrike() const noexcept { return pairedActive_ || pendingArrivalStrike_; }
+    [[nodiscard]] bool          NeedsVatsClearedForPaired() const noexcept { return pendingArrivalStrike_ || pairedActive_; }
+    [[nodiscard]] std::uint32_t TargetFormId() const noexcept { return targetFormId_; }
     [[nodiscard]] bool IsHitstopActive() const noexcept { return hitstopActive_; }
     [[nodiscard]] bool IsSlowMoActive() const noexcept { return slowActive_ || hitstopUsesVats_; }
     [[nodiscard]] bool IsBehindDashTarget(const RE::Actor* target) const noexcept
@@ -118,6 +121,7 @@ namespace SITD::Engine
     BlinkVfx      blinkVfx_{};
     bool          active_{false};
     bool          blinkDelayActive_{false};
+    bool          waitingForWeaponDraw_{false};
     float         blinkDelayElapsed_{0.0f};
     float         blinkDelayDuration_{0.22f};
     bool          suppressMidDashHit_{false};

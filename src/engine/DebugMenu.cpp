@@ -22,26 +22,46 @@ namespace SITD::Engine
       if (g_getStatus) {
         const auto  st       = g_getStatus();
         const char* eyeLabel = (st.detectionEyeState == 2u) ? "DETECTED" : ((st.detectionEyeState == 1u) ? "LOST" : "HIDDEN");
-        api.text(
-          "Status: %s%s%s%s | Eye: %s | Shadow: %.0f/%.0f (%u) | Light: %.0f (%.2fx) | Rem: %.1fs | CD: %.1fs | NB: %.1fs (%u) | ReflexCD: %.1fs | Mist: %u | Threat: %.0f%% | NPCs: %u",
-          st.isActive ? "ACTIVE" : "Inactive",
-          st.freeShroudReady ? " [FREE]" : "",
-          st.reflexActive ? " [REFLEX]" : "",
-          st.nightBladeActive ? " [NIGHTBLADE]" : "",
-          eyeLabel,
-          st.shadowPoints,
-          st.maxShadowPoints,
-          st.shadowShardCount,
-          st.lightLevel,
-          st.lightRadiusMult,
-          st.remainingDuration,
-          st.remainingCooldown,
-          st.nightBladeRemaining,
-          st.nightBladeKills,
-          st.reflexCooldown,
-          st.activeMistCount,
-          st.maxThreatProgress * 100.0f,
-          st.trackedEnemyCount);
+        if (g_uiConfig.enableSwordNightBlade || st.nightBladeActive) {
+          api.text(
+            "Status: %s%s%s%s | Eye: %s | Shadow: %.0f/%.0f (%u) | Light: %.0f (%.2fx) | Rem: %.1fs | CD: %.1fs | NB: %.1fs (%u) | ReflexCD: %.1fs | Mist: %u | Threat: %.0f%% | NPCs: %u",
+            st.isActive ? "ACTIVE" : "Inactive",
+            st.freeShroudReady ? " [FREE]" : "",
+            st.reflexActive ? " [REFLEX]" : "",
+            st.nightBladeActive ? " [NIGHTBLADE]" : "",
+            eyeLabel,
+            st.shadowPoints,
+            st.maxShadowPoints,
+            st.shadowShardCount,
+            st.lightLevel,
+            st.lightRadiusMult,
+            st.remainingDuration,
+            st.remainingCooldown,
+            st.nightBladeRemaining,
+            st.nightBladeKills,
+            st.reflexCooldown,
+            st.activeMistCount,
+            st.maxThreatProgress * 100.0f,
+            st.trackedEnemyCount);
+        } else {
+          api.text(
+            "Status: %s%s%s | Eye: %s | Shadow: %.0f/%.0f (%u) | Light: %.0f (%.2fx) | Rem: %.1fs | CD: %.1fs | ReflexCD: %.1fs | Mist: %u | Threat: %.0f%% | NPCs: %u",
+            st.isActive ? "ACTIVE" : "Inactive",
+            st.freeShroudReady ? " [FREE]" : "",
+            st.reflexActive ? " [REFLEX]" : "",
+            eyeLabel,
+            st.shadowPoints,
+            st.maxShadowPoints,
+            st.shadowShardCount,
+            st.lightLevel,
+            st.lightRadiusMult,
+            st.remainingDuration,
+            st.remainingCooldown,
+            st.reflexCooldown,
+            st.activeMistCount,
+            st.maxThreatProgress * 100.0f,
+            st.trackedEnemyCount);
+        }
       }
       api.separator();
 
@@ -189,6 +209,7 @@ namespace SITD::Engine
       if (api.collapsingHeader("Reflex Window (Last Chance)", 0)) {
         changed |= api.checkbox("Enable Reflex Window", &g_uiConfig.enableReflexWindow);
         if (g_uiConfig.enableReflexWindow) {
+          changed |= api.checkbox("Allow In Combat (Searching)", &g_uiConfig.reflexAllowInCombat);
           changed |= api.sliderFloat("Reflex Duration (s, Real-Time)", &g_uiConfig.reflexDurationRealSec, 0.20f, 5.0f, "%.2f", 0);
           changed |= api.sliderFloat("World Time Scale", &g_uiConfig.reflexWorldTimeScale, 0.05f, 0.90f, "%.2fx", 0);
           changed |= api.sliderFloat("Player Time Scale", &g_uiConfig.reflexPlayerTimeScale, 0.20f, 1.50f, "%.2fx", 0);
@@ -200,7 +221,7 @@ namespace SITD::Engine
         }
       }
 
-      if (api.collapsingHeader("NightBlade (Sword Archetype)", 0)) {
+      if (api.collapsingHeader("NightBlade (Sword Archetype - Shelved)", 0)) {
         changed |= api.checkbox("Enable Sword NightBlade", &g_uiConfig.enableSwordNightBlade);
         if (g_uiConfig.enableSwordNightBlade) {
           changed |= api.checkbox("Allow Swords In Shroud", &g_uiConfig.allowSwordsInShroud);

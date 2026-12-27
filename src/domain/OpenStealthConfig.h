@@ -159,6 +159,7 @@ namespace SITD::Domain
 
     // [ReflexWindow]
     bool  enableReflexWindow{true};
+    bool  reflexAllowInCombat{true};
     float reflexDurationRealSec{1.80f};
     float reflexWorldTimeScale{0.28f};
     float reflexPlayerTimeScale{0.75f};
@@ -169,8 +170,8 @@ namespace SITD::Domain
     bool  reflexLocalDuelOnNonLethalHit{true};
 
     // [NightBlade]
-    bool          enableSwordNightBlade{true};
-    bool          allowSwordsInShroud{true};
+    bool          enableSwordNightBlade{false};
+    bool          allowSwordsInShroud{false};
     bool          allowTwoHandedSwords{true};
     bool          nightBladeAllowOutOfShroud{true};
     float         nightBladeCost{40.0f};

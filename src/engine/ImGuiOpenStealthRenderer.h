@@ -25,7 +25,8 @@ namespace SITD::Engine
       const Domain::OpenStealthRenderFrame& frame,
       const Domain::OpenStealthConfig&      config,
       RE::PlayerCharacter*                  player,
-      float                                 dt) override;
+      float                                 dt,
+      float                                 realDt = -1.0f) override;
 
     void Reset() override;
 

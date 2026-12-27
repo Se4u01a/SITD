@@ -25,7 +25,8 @@ namespace SITD::Engine
       const Domain::OpenStealthRenderFrame& frame,
       const Domain::OpenStealthConfig&      config,
       RE::PlayerCharacter*                  player,
-      float                                 dt) = 0;
+      float                                 dt,
+      float                                 realDt = -1.0f) = 0;
 
     // Clears cached ground samples and render state on load / cell change / death.
     virtual void Reset() = 0;

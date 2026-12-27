@@ -47,9 +47,22 @@ namespace SITD::Engine
     bool                                g_animSpeedHooksInstalled{false};
     std::atomic<RE::FormID>             g_speedBoostVictimFormId{0u};
     std::atomic<float>                  g_speedBoostMult{1.0f};
+    std::atomic<bool>                   g_speedBoostCompensateTimeScale{false};
     std::atomic<float>                  g_playerAttackSpeedMult{1.0f};
     std::atomic<bool>                   g_localHitstopActive{false};
     std::atomic<RE::FormID>             g_localHitstopTargetId{0u};
+
+    float ComputeEffectivePairedSpeedMult() noexcept
+    {
+      float mult = g_speedBoostMult.load(std::memory_order_relaxed);
+      if (g_speedBoostCompensateTimeScale.load(std::memory_order_relaxed)) {
+        const float gtm = RE::BSTimer::QGlobalTimeMultiplier();
+        if (std::isfinite(gtm) && gtm > 0.05f && gtm < 0.99f) {
+          mult = std::clamp(mult / std::max(0.20f, gtm), 0.5f, 10.0f);
+        }
+      }
+      return mult;
+    }
 
     void PlayerModifyAnimUpdateThunk(RE::Actor* self, RE::BSAnimationUpdateData& data)
     {
@@ -59,7 +72,7 @@ namespace SITD::Engine
         return;
       }
       if (g_speedBoostVictimFormId.load(std::memory_order_acquire) != 0u) {
-        const float mult = g_speedBoostMult.load(std::memory_order_relaxed);
+        const float mult = ComputeEffectivePairedSpeedMult();
         if (std::isfinite(mult) && std::fabs(mult - 1.0f) > 1e-2f) {
           data.deltaTime *= mult;
         }
@@ -85,7 +98,7 @@ namespace SITD::Engine
       }
       const RE::FormID targetId = g_speedBoostVictimFormId.load(std::memory_order_acquire);
       if (targetId != 0u && self && self->GetFormID() == targetId) {
-        const float mult = g_speedBoostMult.load(std::memory_order_relaxed);
+        const float mult = ComputeEffectivePairedSpeedMult();
         if (std::isfinite(mult) && std::fabs(mult - 1.0f) > 1e-2f) {
           data.deltaTime *= mult;
         }
@@ -583,6 +596,7 @@ namespace SITD::Engine
 
     g_speedBoostVictimFormId.store(0u, std::memory_order_release);
     g_speedBoostMult.store(1.0f, std::memory_order_relaxed);
+    g_speedBoostCompensateTimeScale.store(false, std::memory_order_release);
     g_pairedGeneration.fetch_add(1u, std::memory_order_acq_rel);
     const RE::FormID prevPaired = g_pairedVictimFormId.exchange(0u, std::memory_order_acq_rel);
     if (prevPaired != 0u) {
@@ -600,6 +614,7 @@ namespace SITD::Engine
 
     active_               = false;
     blinkDelayActive_     = false;
+    waitingForWeaponDraw_ = false;
     blinkDelayElapsed_    = 0.0f;
     blinkDelayDuration_   = 0.22f;
     suppressMidDashHit_   = false;
@@ -659,6 +674,7 @@ namespace SITD::Engine
     auto*                           victim  = vicPtr.get();
 
     g_speedBoostVictimFormId.store(0u, std::memory_order_release);
+    g_speedBoostCompensateTimeScale.store(false, std::memory_order_release);
     pairedActive_      = false;
     pairedDamageDealt_ = true;
     pendingBackstab_   = false;
@@ -783,8 +799,25 @@ namespace SITD::Engine
     activePairedGen_    = gen;
     g_pairedVictimFormId.store(target->GetFormID(), std::memory_order_release);
 
+    // SE 1.5.97 ID 32029 (+0x4EAB68): BGSSynchronizedAnimationInstance::AddActor rejects the player whenever
+    // VATS+0x80 (magicTimeSlowdown) != 0.0f. Temporarily move slowdown to BSTimer alone so both paired actors stay in lockstep.
+    float savedVatsWorld  = 0.0f;
+    float savedVatsPlayer = 1.0f;
+    auto* vats            = RE::VATS::GetSingleton();
+    if (vats && vats->mode == RE::VATS::VATS_MODE::kNone && vats->magicTimeSlowdown > 0.0f) {
+      savedVatsWorld  = vats->magicTimeSlowdown;
+      savedVatsPlayer = vats->playerMagicTimeSlowdown;
+      vats->SetMagicTimeSlowdown(0.0f, 1.0f);
+      if (auto* timer = RE::BSTimer::GetSingleton()) {
+        timer->SetGlobalTimeMultiplier(savedVatsWorld, false);
+      }
+    }
+
     const bool started = proc->PlayIdle(player, idle, target);
     if (!started) {
+      if (savedVatsWorld > 0.0f && vats && vats->mode == RE::VATS::VATS_MODE::kNone) {
+        vats->SetMagicTimeSlowdown(savedVatsWorld, savedVatsPlayer);
+      }
       g_pairedVictimFormId.store(0u, std::memory_order_release);
       activePairedGen_ = 0u;
       logger::debug(
@@ -814,6 +847,7 @@ namespace SITD::Engine
     target->GetActorRuntimeData().boolFlags.reset(RE::Actor::BOOL_FLAGS::kIsInKillMove);
 
     g_speedBoostMult.store(std::clamp(config.ambushPairedSpeed, 0.5f, 4.0f), std::memory_order_relaxed);
+    g_speedBoostCompensateTimeScale.store(true, std::memory_order_release);
     g_speedBoostVictimFormId.store(target->GetFormID(), std::memory_order_release);
 
     if (config.ambushSlowMo) {
@@ -1031,6 +1065,9 @@ namespace SITD::Engine
 
     if (const auto* playerState = player->AsActorState(); playerState && !playerState->IsWeaponDrawn()) {
       player->DrawWeaponMagicHands(true);
+      if (config.shadowBlink && config.shadowBlinkDelay > 0.01f) {
+        waitingForWeaponDraw_ = true;
+      }
     }
 
     (void)player->SetGraphVariableBool(kShadowAmbushGraphVar, true);
@@ -1161,13 +1198,15 @@ namespace SITD::Engine
   void ShadowDash::Tick(
     RE::PlayerCharacter*             player,
     float                            dt,
+    float                            realDt,
     const Domain::OpenStealthConfig& config,
     PhantomVisualAdapter*            /*phantom*/,
     StealthAudio*                    audio,
     BackstabDebuffController*        debuffs,
     bool                             isAmbushWindowOpen)
   {
-    const auto now = Clock::now();
+    const auto  now      = Clock::now();
+    const float unscaled = (std::isfinite(realDt) && realDt > 0.0f) ? realDt : dt;
 
     // Failsafe watchdog for active paired backstab (checks graph sync state before declaring early exit).
     if (pairedActive_) {
@@ -1186,6 +1225,7 @@ namespace SITD::Engine
 
       if (timedOut || exitedEarly || !target) {
         g_speedBoostVictimFormId.store(0u, std::memory_order_release);
+        g_speedBoostCompensateTimeScale.store(false, std::memory_order_release);
         g_pairedGeneration.fetch_add(1u, std::memory_order_acq_rel);
         const RE::FormID prev = g_pairedVictimFormId.exchange(0u, std::memory_order_acq_rel);
         pairedActive_         = false;
@@ -1226,7 +1266,7 @@ namespace SITD::Engine
         postLethalKillMoveWatchdog_ = -1.0f;
         ownsPlayerKillMove_         = false;
       } else {
-        postLethalKillMoveWatchdog_ -= dt;
+        postLethalKillMoveWatchdog_ -= unscaled;
         if (postLethalKillMoveWatchdog_ <= 0.0f) {
           postLethalKillMoveWatchdog_ = -1.0f;
           ForceExitPairedIdle(player, nullptr);
@@ -1254,7 +1294,7 @@ namespace SITD::Engine
         return;
       }
 
-      blinkDelayElapsed_ += dt;
+      blinkDelayElapsed_ += unscaled;
       const float u = std::clamp(blinkDelayElapsed_ / std::max(0.02f, blinkDelayDuration_), 0.0f, 1.0f);
 
       if (fovPeak_ > 0.01f) {
@@ -1266,7 +1306,18 @@ namespace SITD::Engine
         SetFade(player, config.shadowDashDissolveAlpha <= 0.05f ? 0.0f : config.shadowDashDissolveAlpha);
       }
 
-      if (u >= 1.0f) {
+      bool weaponReady = true;
+      if (waitingForWeaponDraw_) {
+        const auto* st    = player->AsActorState();
+        const bool  drawn = st && st->IsWeaponDrawn();
+        if (drawn || blinkDelayElapsed_ >= blinkDelayDuration_ + 0.55f) {
+          waitingForWeaponDraw_ = false;
+        } else {
+          weaponReady = false;
+        }
+      }
+
+      if (u >= 1.0f && weaponReady) {
         blinkDelayActive_ = false;
 
         const RE::NiPoint3 livePlayerPos = player->GetPosition();
@@ -1350,7 +1401,7 @@ namespace SITD::Engine
     }
 
     if (guaranteedHitTimer_ >= 0.0f) {
-      guaranteedHitTimer_ -= dt;
+      guaranteedHitTimer_ -= unscaled;
       if (guaranteedHitTimer_ <= 0.0f) {
         guaranteedHitTimer_ = -1.0f;
         if (!impactLanded_ && player) {
@@ -1375,14 +1426,14 @@ namespace SITD::Engine
     }
 
     if (weaponSpeedTimer_ > 0.0f) {
-      weaponSpeedTimer_ -= dt;
+      weaponSpeedTimer_ -= unscaled;
       if (weaponSpeedTimer_ <= 0.0f) {
         RestoreWeaponSpeed(player);
       }
     }
 
     if (faceTrackTimer_ > 0.0f && player && !active_ && !pairedActive_) {
-      faceTrackTimer_ -= dt;
+      faceTrackTimer_ -= unscaled;
       if (auto* target = RE::TESForm::LookupByID<RE::Actor>(targetFormId_);
           target && !target->IsDead() && target->Is3DLoaded()) {
         const auto p = player->GetPosition();
@@ -1393,7 +1444,7 @@ namespace SITD::Engine
     }
 
     if (recoveryExitTimer_ >= 0.0f) {
-      recoveryExitTimer_ -= dt;
+      recoveryExitTimer_ -= unscaled;
       if (recoveryExitTimer_ <= 0.0f) {
         recoveryExitTimer_ = -1.0f;
         RestoreWeaponSpeed(player);
@@ -1409,7 +1460,7 @@ namespace SITD::Engine
 
     if (!active_) {
       if (fovDecaying_) {
-        fovDecayElapsed_ += dt;
+        fovDecayElapsed_ += unscaled;
         const float u     = std::clamp(fovDecayElapsed_ / kFovDecayDurationSec, 0.0f, 1.0f);
         const float inv   = 1.0f - u;
         const float eased = inv * inv * inv;
@@ -1443,7 +1494,7 @@ namespace SITD::Engine
       return;
     }
 
-    elapsed_ += dt;
+    elapsed_ += unscaled;
     const float t     = std::clamp(elapsed_ / std::max(0.05f, duration_), 0.0f, 1.0f);
     const float inv   = 1.0f - t;
     const float eased = 1.0f - (inv * inv * inv);

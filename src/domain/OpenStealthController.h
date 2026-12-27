@@ -61,6 +61,16 @@ namespace SITD::Domain
     Timeout   = 4
   };
 
+  enum class ReflexSkipReason : std::uint8_t
+  {
+    None       = 0,
+    Disabled   = 1,
+    NeutralNpc = 2,
+    InCombat   = 3,
+    HighAlert  = 4,
+    OnCooldown = 5
+  };
+
   enum class CommandType : std::uint8_t
   {
     EnableStealth          = 0,
@@ -102,8 +112,9 @@ namespace SITD::Domain
     float         detectorLevel{0.0f};
     float         playerSneak{0.0f};
     bool          wasHighAlert{false};
-    bool          wasBehindEnemy{false};
-    bool          localDuelOnly{false};
+    bool             wasBehindEnemy{false};
+    bool             localDuelOnly{false};
+    ReflexSkipReason reflexSkipReason{ReflexSkipReason::None};
 
     // ExecuteShadowDash payload
     std::uint32_t  dashTargetFormId{0};
@@ -193,6 +204,7 @@ namespace SITD::Domain
     StealthWeaponProfile         weaponProfile{StealthWeaponProfile::Dagger};
     bool                         isReflexSpotterAlive{true};
     bool                         isReflexSpotterStaggered{false};
+    bool                         isExecutingReflexStrike{false};
     bool                         hasReflexSpotterPosition{false};
     Vec3                         reflexSpotterPosition{};
     bool                         hasCrosshairTarget{false};
@@ -269,6 +281,8 @@ namespace SITD::Domain
     float OnCombatMeleeHit(bool isBehind, bool isMarked) noexcept;
     // Resolves Reflex Outcome 3 (non-lethal hit on spotter -> local 1v1 duel without alerting CombatGroup).
     void OnSpotterNonLethalHit(std::uint32_t targetFormId, std::vector<Command>& outCommands);
+    // Rolls back a Shadow Blink whose engine-side launch failed (e.g. blocked path): refunds spent points and restores Shroud state.
+    bool AbortFailedShadowBlink() noexcept;
 
     struct NightBladeHitResult
     {
@@ -332,7 +346,21 @@ namespace SITD::Domain
       float coneProgress{0.0f};
       float coneYawRad{0.0f};
       float highAlertRemaining{0.0f};
+      bool  highAlertFromCloseActivation{false};
       bool  seenThisTick{false};
+    };
+
+    struct PreBlinkSnapshot
+    {
+      bool  valid{false};
+      bool  hadShroudActive{false};
+      bool  hadUnlimited{false};
+      bool  hadExplicitApiDur{false};
+      float remDur{0.0f};
+      float maxDur{0.0f};
+      float remCd{0.0f};
+      float maxCd{0.0f};
+      float spentCost{0.0f};
     };
 
     float EmitShadowDashCommand(
@@ -355,6 +383,7 @@ namespace SITD::Domain
     void        UpdateCrosshairFocusAndBlink(
       const FrameInput&     input,
       float                 dt,
+      float                 realDt,
       bool                  effectiveInCombat,
       std::vector<Command>& outCommands);
     void        UpdateDetectionEye(
@@ -364,6 +393,7 @@ namespace SITD::Domain
       bool              playerInMist) noexcept;
     void        ClearAutoFocusState() noexcept;
     void        CancelReflexWindow(std::vector<Command>* outCommands, ReflexOutcome outcome = ReflexOutcome::Killed) noexcept;
+    [[nodiscard]] bool IsEnemyAlarmHighAlert(std::uint32_t actorFormId) const noexcept;
     void        ApplyGroupHighAlert(
       std::uint32_t                detectorFormId,
       std::uint32_t                combatGroupId,
@@ -422,13 +452,15 @@ namespace SITD::Domain
     float         nightBladeHitIcdRemaining_{0.0f};
     std::uint32_t nightBladeKills_{0u};
     // Reflex Window & Dark Mist state.
-    bool          reflexActive_{false};
-    float         reflexRemaining_{0.0f};
-    float         reflexMaxDuration_{0.0f};
-    float         reflexCooldownRemaining_{0.0f};
-    std::uint32_t reflexSpotterFormId_{0u};
-    Vec3          reflexSpotterPos_{};
-    Command       reflexRevealCmd_{};
+    bool             reflexActive_{false};
+    float            reflexRemaining_{0.0f};
+    float            reflexElapsed_{0.0f};
+    float            reflexMaxDuration_{0.0f};
+    float            reflexCooldownRemaining_{0.0f};
+    std::uint32_t    reflexSpotterFormId_{0u};
+    Vec3             reflexSpotterPos_{};
+    Command          reflexRevealCmd_{};
+    PreBlinkSnapshot lastBlinkRollback_{};
     bool          ambushAvailable_{false};
     float         ambushWindowRemaining_{0.0f};
     std::uint32_t lastAmbushTargetFormId_{0u};

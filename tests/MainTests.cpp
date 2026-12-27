@@ -128,6 +128,7 @@ namespace
     EXPECT(NearlyEqual(defaults.immuneBackstabMult, 1.60f));
     EXPECT(NearlyEqual(defaults.markBackstabDamageMult, 1.20f));
     EXPECT(defaults.enableReflexWindow);
+    EXPECT(defaults.reflexAllowInCombat);
     EXPECT(NearlyEqual(defaults.reflexDurationRealSec, 1.80f));
     EXPECT(NearlyEqual(defaults.reflexWorldTimeScale, 0.28f));
     EXPECT(NearlyEqual(defaults.reflexPlayerTimeScale, 0.75f));
@@ -136,8 +137,8 @@ namespace
     EXPECT(defaults.reflexFreezeOtherCones);
     EXPECT(defaults.reflexEscapePersonalHighAlert);
     EXPECT(defaults.reflexLocalDuelOnNonLethalHit);
-    EXPECT(defaults.enableSwordNightBlade);
-    EXPECT(defaults.allowSwordsInShroud);
+    EXPECT(!defaults.enableSwordNightBlade);
+    EXPECT(!defaults.allowSwordsInShroud);
     EXPECT(defaults.allowTwoHandedSwords);
     EXPECT(defaults.nightBladeAllowOutOfShroud);
     EXPECT(NearlyEqual(defaults.nightBladeCost, 40.0f));
@@ -3190,6 +3191,7 @@ DashDissolveAlpha=0.0
     const auto parsed = ParseIniConfig(R"(
 [ReflexWindow]
 EnableReflexWindow=0
+ReflexAllowInCombat=0
 ReflexDurationRealSec=2.10
 ReflexWorldTimeScale=0.25
 ReflexPlayerTimeScale=0.80
@@ -3200,6 +3202,7 @@ ReflexEscapePersonalHighAlert=0
 ReflexLocalDuelOnNonLethalHit=0
 )");
     EXPECT(!parsed.enableReflexWindow);
+    EXPECT(!parsed.reflexAllowInCombat);
     EXPECT(NearlyEqual(parsed.reflexDurationRealSec, 2.10f));
     EXPECT(NearlyEqual(parsed.reflexWorldTimeScale, 0.25f));
     EXPECT(NearlyEqual(parsed.reflexPlayerTimeScale, 0.80f));
@@ -3221,7 +3224,7 @@ ReflexCooldownSec=-5.0
     EXPECT(NearlyEqual(clamped.reflexPlayerTimeScale, 0.20f));
     EXPECT(NearlyEqual(clamped.reflexCooldownSec, 0.0f));
 
-    // 2. Hostile non-combat non-HighAlert gate: neutral or already-in-combat NPC skips Reflex.
+    // 2. Hostile non-HighAlert gate: neutral skips Reflex; ReflexAllowInCombat toggles searching combat NPCs.
     OpenStealthConfig cfg{};
     cfg.shadowScaleMaxWithSneak       = false;
     cfg.cooldown                      = 0.0f;
@@ -3230,6 +3233,7 @@ ReflexCooldownSec=-5.0
     cfg.closeActivationRatio          = 0.0f;
     cfg.highAlertDuration             = 7.0f;
     cfg.enableReflexWindow            = true;
+    cfg.reflexAllowInCombat           = true;
     cfg.reflexDurationRealSec         = 1.20f;
     cfg.reflexWorldTimeScale          = 0.28f;
     cfg.reflexPlayerTimeScale         = 0.75f;
@@ -3250,12 +3254,20 @@ ReflexCooldownSec=-5.0
       nIn.realDeltaSeconds = 0.80f;
       nIn.enemies          = neutral;
       EXPECT(neutCtrl.ToggleHotkey(cmds, false) == StartResult::Accepted);
+      cmds.clear();
       neutCtrl.Tick(nIn, cmds);
       EXPECT(!neutCtrl.IsReflexActive());
       EXPECT(!neutCtrl.IsActive());
+      bool sawNeutralSkip = false;
+      for (const auto& c : cmds) {
+        if (c.type == CommandType::RevealToEnemy && c.reflexSkipReason == ReflexSkipReason::NeutralNpc) sawNeutralSkip = true;
+      }
+      EXPECT(sawNeutralSkip);
     }
     {
-      OpenStealthController combatCtrl(cfg);
+      auto noCombatCfg                = cfg;
+      noCombatCfg.reflexAllowInCombat = false;
+      OpenStealthController combatCtrl(noCombatCfg);
       std::vector<EnemySample> inCombat{
         EnemySample{398u, 77u, {0.0f, 200.0f, 0.0f}, std::numbers::pi_v<float>, 10.0f, true, true, true},
       };
@@ -3265,9 +3277,32 @@ ReflexCooldownSec=-5.0
       cIn.enemies          = inCombat;
       cmds.clear();
       EXPECT(combatCtrl.ToggleHotkey(cmds, false) == StartResult::Accepted);
+      cmds.clear();
       combatCtrl.Tick(cIn, cmds);
       EXPECT(!combatCtrl.IsReflexActive());
       EXPECT(!combatCtrl.IsActive());
+      bool sawCombatSkip = false;
+      for (const auto& c : cmds) {
+        if (c.type == CommandType::RevealToEnemy && c.reflexSkipReason == ReflexSkipReason::InCombat) sawCombatSkip = true;
+      }
+      EXPECT(sawCombatSkip);
+    }
+    {
+      // Default ReflexAllowInCombat=1: searching in-combat hostile enemy (no alarm HighAlert) OPENS Reflex Window!
+      OpenStealthController combatOkCtrl(cfg);
+      std::vector<EnemySample> inCombat{
+        EnemySample{397u, 77u, {0.0f, 200.0f, 0.0f}, std::numbers::pi_v<float>, 10.0f, true, true, true},
+      };
+      FrameInput cIn{};
+      cIn.deltaSeconds     = 0.80f;
+      cIn.realDeltaSeconds = 0.80f;
+      cIn.enemies          = inCombat;
+      cmds.clear();
+      EXPECT(combatOkCtrl.ToggleHotkey(cmds, false) == StartResult::Accepted);
+      cmds.clear();
+      combatOkCtrl.Tick(cIn, cmds);
+      EXPECT(combatOkCtrl.IsReflexActive());
+      EXPECT(combatOkCtrl.GetReflexSpotterFormId() == 397u);
     }
 
     // 3. Full cone opens Reflex Window (asymmetric time scales, freezes other cones, instant Focus on detector).
@@ -3446,6 +3481,140 @@ ReflexCooldownSec=-5.0
       if (c.type == CommandType::ExitReflexWindow && c.reflexCanceled && c.reflexOutcome == ReflexOutcome::Killed) sawKilled = true;
     }
     EXPECT(sawKilled);
+
+    // 7. Close-activation HighAlert does NOT block Reflex Window, while alarm HighAlert DOES (ReflexSkipReason::HighAlert).
+    {
+      auto closeCfg                        = cfg;
+      closeCfg.closeActivationRatio        = 0.80f;
+      closeCfg.closeActivationGraceSeconds = 0.0f;
+      closeCfg.baseFillSpeed               = 0.5f;
+      OpenStealthController closeCtrl(closeCfg);
+      cmds.clear();
+      EXPECT(closeCtrl.ToggleHotkey(cmds, false) == StartResult::Accepted);
+      FrameInput clIn{};
+      clIn.deltaSeconds     = 0.10f;
+      clIn.realDeltaSeconds = 0.10f;
+      clIn.playerPosition   = {0.0f, 0.0f, 0.0f};
+      clIn.enemies          = enemies;
+      closeCtrl.Tick(clIn, cmds);
+      EXPECT(closeCtrl.IsEnemyHighAlert(401u));  // close activation armed HighAlert
+      EXPECT(!closeCtrl.IsReflexActive());
+      for (int s = 0; s < 25 && !closeCtrl.IsReflexActive(); ++s) {
+        cmds.clear();
+        closeCtrl.Tick(clIn, cmds);
+      }
+      EXPECT(closeCtrl.IsReflexActive());  // still opened Reflex!
+
+      // Timeout raises alarm HighAlert; re-entering Shroud & filling cone skips with HighAlert.
+      closeCfg.reflexCooldownSec = 0.0f;
+      closeCtrl.SetConfig(closeCfg);
+      clIn.realDeltaSeconds = 0.80f;
+      for (int i = 0; i < 3 && closeCtrl.IsReflexActive(); ++i) {
+        cmds.clear();
+        closeCtrl.Tick(clIn, cmds);
+      }
+      EXPECT(!closeCtrl.IsReflexActive());
+      EXPECT(!closeCtrl.IsActive());
+      EXPECT(closeCtrl.IsEnemyHighAlert(401u));
+      cmds.clear();
+      EXPECT(closeCtrl.ToggleHotkey(cmds, false) == StartResult::Accepted);
+      clIn.deltaSeconds     = 0.80f;
+      clIn.realDeltaSeconds = 0.80f;
+      bool sawHighAlertSkip = false;
+      for (int s = 0; s < 10 && closeCtrl.IsActive(); ++s) {
+        cmds.clear();
+        closeCtrl.Tick(clIn, cmds);
+        for (const auto& c : cmds) {
+          if (c.type == CommandType::RevealToEnemy && c.reflexSkipReason == ReflexSkipReason::HighAlert) {
+            sawHighAlertSkip = true;
+          }
+        }
+      }
+      EXPECT(!closeCtrl.IsReflexActive());
+      EXPECT(sawHighAlertSkip);
+    }
+
+    // 8. isExecutingReflexStrike pauses Reflex timeout so Shadow Blink + paired backstab never times out mid-stab.
+    {
+      OpenStealthController strikeCtrl(cfg);
+      cmds.clear();
+      EXPECT(strikeCtrl.ToggleHotkey(cmds, false) == StartResult::Accepted);
+      FrameInput sIn{};
+      sIn.deltaSeconds     = 0.80f;
+      sIn.realDeltaSeconds = 0.80f;
+      sIn.enemies          = enemies;
+      strikeCtrl.Tick(sIn, cmds);
+      EXPECT(strikeCtrl.IsReflexActive());
+      const float remBefore = strikeCtrl.GetReflexRemaining();
+      sIn.isExecutingReflexStrike = true;
+      sIn.deltaSeconds            = 0.25f;
+      sIn.realDeltaSeconds        = 0.90f;
+      for (int i = 0; i < 3; ++i) {
+        cmds.clear();
+        strikeCtrl.Tick(sIn, cmds);
+      }
+      EXPECT(strikeCtrl.IsReflexActive());
+      EXPECT(NearlyEqual(strikeCtrl.GetReflexRemaining(), remBefore));
+      cmds.clear();
+      (void)strikeCtrl.OnPlayerKill(401u, false, {0.0f, 200.0f, 0.0f}, true, &cmds);
+      EXPECT(!strikeCtrl.IsReflexActive());
+    }
+
+    // 9. AbortFailedShadowBlink refunds Shadow Points & restores Shroud (in-Shroud) or clears Ambush (out-of-Shroud).
+    {
+      OpenStealthConfig rbCfg     = cfg;
+      rbCfg.maxShadowPoints       = 100.0f;
+      rbCfg.shadowBlinkCost       = 80.0f;
+      rbCfg.shadowRegenOutOfCombat = 0.0f;
+      rbCfg.shadowRegenInCombat   = 0.0f;
+      rbCfg.combatCooldown        = 4.0f;
+      rbCfg.enableAutoFocus       = true;
+      rbCfg.autoFocusDuration     = 0.50f;
+      OpenStealthController rbCtrl(rbCfg);
+      cmds.clear();
+      EXPECT(rbCtrl.ToggleHotkey(cmds, true) == StartResult::Accepted);  // 100 -> 80
+      EXPECT(NearlyEqual(rbCtrl.GetShadowPoints(), 80.0f));
+      FrameInput rbIn{};
+      rbIn.deltaSeconds         = 0.10f;
+      rbIn.realDeltaSeconds     = 0.60f;
+      rbIn.isPlayerInCombat     = true;
+      rbIn.hasValidAmbushWeapon = true;
+      rbIn.weaponProfile        = StealthWeaponProfile::Dagger;
+      rbIn.hasCrosshairTarget   = true;
+      rbIn.crosshairTarget      = CrosshairTargetSample{401u, {0.0f, 300.0f, 0.0f}, {0.0f, 300.0f, 80.0f}, std::numbers::pi_v<float>, 10.0f, true, true, true};
+      rbCtrl.Tick(rbIn, cmds);
+      EXPECT(rbCtrl.IsFocusReady());
+
+      HotkeyPressContext hk{};
+      hk.isInCombat           = true;
+      hk.hasValidAmbushWeapon = true;
+      hk.weaponProfile        = StealthWeaponProfile::Dagger;
+      cmds.clear();
+      EXPECT(rbCtrl.OnHotkeyPress(hk, cmds) == StartResult::Accepted);
+      EXPECT(!rbCtrl.IsActive());
+      EXPECT(NearlyEqual(rbCtrl.GetShadowPoints(), 0.0f));
+      EXPECT(rbCtrl.AbortFailedShadowBlink());
+      EXPECT(rbCtrl.IsActive());
+      EXPECT(NearlyEqual(rbCtrl.GetShadowPoints(), 80.0f));
+      EXPECT(NearlyEqual(rbCtrl.GetRemainingCooldown(), 0.0f));
+      EXPECT(!rbCtrl.AbortFailedShadowBlink());  // idempotent
+
+      // Out-of-Shroud blink rollback.
+      cmds.clear();
+      rbCtrl.Stop(BreakReason::ManualToggle, cmds);
+      EXPECT(!rbCtrl.IsActive());
+      rbIn.crosshairTarget.position = {0.0f, 300.0f, 0.0f};
+      rbCtrl.Tick(rbIn, cmds);
+      EXPECT(rbCtrl.IsFocusReady());
+      cmds.clear();
+      EXPECT(rbCtrl.OnHotkeyPress(hk, cmds) == StartResult::Accepted);
+      EXPECT(NearlyEqual(rbCtrl.GetShadowPoints(), 0.0f));
+      EXPECT(rbCtrl.IsAmbushWindowOpen());
+      EXPECT(rbCtrl.AbortFailedShadowBlink());
+      EXPECT(!rbCtrl.IsActive());
+      EXPECT(!rbCtrl.IsAmbushWindowOpen());
+      EXPECT(NearlyEqual(rbCtrl.GetShadowPoints(), 80.0f));
+    }
   }
 
   void TestSwordNightBladeArchetypeAndCleave()

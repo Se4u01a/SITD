@@ -37,6 +37,7 @@ namespace
   constexpr std::uint32_t kSerWeaponSpdRec   = 0x57535044;  // 'WSPD'
   constexpr std::uint32_t kSerFovDeltaRecord = 0x464F5644;  // 'FOVD'
   constexpr std::uint32_t kSerShadowShaderRc = 0x53484457;  // 'SHDW'
+  constexpr std::uint32_t kSerReflexSlowRec  = 0x52464C58;  // 'RFLX'
   constexpr std::uint32_t kSerRecordVersion  = 1;
 
   struct RegisteredAmbushHandler
@@ -62,6 +63,8 @@ namespace
     std::chrono::steady_clock::time_point         lastRealTick_{};
     bool                                          hasLastRealTick_{false};
     bool                                          reflexSlowMoActive_{false};
+    bool                                          reflexUsedSymmetricTimer_{false};
+    bool                                          pendingTimeScaleCleanup{false};
     float                                         reflexWorldScale_{0.28f};
     float                                         reflexPlayerScale_{0.75f};
     std::unique_ptr<Engine::IOpenStealthRenderer> renderer{};
@@ -212,7 +215,8 @@ namespace
   {
     if (!g_runtime) return;
 
-    auto& visuals = Engine::GetPlayerVisualController();
+    auto& visuals           = Engine::GetPlayerVisualController();
+    bool  abortedFailedBlink = false;
 
     for (const auto& cmd : commands) {
       switch (cmd.type) {
@@ -253,9 +257,13 @@ namespace
           break;
         }
         case Domain::CommandType::DisableStealth: {
-          // Keep DetectionSnapshot suppression alive across ShadowBlinkDelay/transit so enemies don't spot or
-          // stagger the player and drain STB Stealth Points before teleport arrival!
-          if (cmd.breakReason == Domain::BreakReason::DaggerAttack && g_runtime->dash.IsInPreStrikeTransit()) {
+          if (abortedFailedBlink && cmd.breakReason == Domain::BreakReason::DaggerAttack) {
+            break;
+          }
+          // Keep DetectionSnapshot suppression alive across ShadowBlinkDelay/transit and active Reflex Window
+          // so enemies don't spot or stagger the player and drain STB Stealth Points before arrival or resolution!
+          if ((cmd.breakReason == Domain::BreakReason::DaggerAttack && g_runtime->dash.IsInPreStrikeTransit()) ||
+              g_runtime->controller.IsReflexActive()) {
             g_runtime->pendingSnapshotClear = true;
           } else {
             g_runtime->pendingSnapshotClear = false;
@@ -267,8 +275,14 @@ namespace
           break;
         }
         case Domain::CommandType::ExecuteShadowDash: {
-          (void)g_runtime->dash.Start(
-            player, cmd, g_runtime->config, &g_runtime->phantom, &g_runtime->audio, &g_runtime->debuffs);
+          if (!g_runtime->dash.Start(
+                player, cmd, g_runtime->config, &g_runtime->phantom, &g_runtime->audio, &g_runtime->debuffs)) {
+            if (g_runtime->controller.AbortFailedShadowBlink()) {
+              abortedFailedBlink = true;
+              RE::SendHUDMessage::ShowHUDMessage("Shadow Blink path blocked");
+              logger::debug("ShadowBlink failed to start; refunded points and preserved Shroud state");
+            }
+          }
           break;
         }
         case Domain::CommandType::ExecuteDirectionalDash: {
@@ -276,29 +290,39 @@ namespace
           break;
         }
         case Domain::CommandType::EnterReflexWindow: {
-          g_runtime->reflexSlowMoActive_ = true;
-          g_runtime->reflexWorldScale_   = std::clamp(cmd.reflexWorldTimeScale, 0.05f, 0.90f);
-          g_runtime->reflexPlayerScale_  = std::clamp(cmd.reflexPlayerTimeScale, 0.20f, 1.50f);
-          if (!g_runtime->dash.IsSlowMoActive()) {
+          g_runtime->reflexSlowMoActive_       = true;
+          g_runtime->reflexUsedSymmetricTimer_ = false;
+          g_runtime->reflexWorldScale_         = std::clamp(cmd.reflexWorldTimeScale, 0.05f, 0.90f);
+          g_runtime->reflexPlayerScale_        = std::clamp(cmd.reflexPlayerTimeScale, 0.20f, 1.50f);
+          if (!g_runtime->dash.IsSlowMoActive() && !g_runtime->dash.NeedsVatsClearedForPaired()) {
             if (auto* vats = RE::VATS::GetSingleton(); vats && vats->mode == RE::VATS::VATS_MODE::kNone) {
               vats->SetMagicTimeSlowdown(g_runtime->reflexWorldScale_, g_runtime->reflexPlayerScale_);
             }
           }
           g_runtime->audio.PlaySlowMoSound(player);
           logger::info(
-            "Reflex Window started (spotter=0x{:08X}, world={:.2f}x, player={:.2f}x)",
+            "Reflex Window started (spotter=0x{:08X}, world={:.2f}x, player={:.2f}x, dur={:.2f}s)",
             cmd.reflexSpotterFormId,
             g_runtime->reflexWorldScale_,
-            g_runtime->reflexPlayerScale_);
+            g_runtime->reflexPlayerScale_,
+            g_runtime->config.reflexDurationRealSec);
           break;
         }
         case Domain::CommandType::ExitReflexWindow: {
           if (g_runtime->reflexSlowMoActive_) {
-            g_runtime->reflexSlowMoActive_ = false;
+            g_runtime->reflexSlowMoActive_       = false;
+            const bool usedSym                   = g_runtime->reflexUsedSymmetricTimer_;
+            g_runtime->reflexUsedSymmetricTimer_ = false;
             if (!g_runtime->dash.IsSlowMoActive()) {
               if (auto* vats = RE::VATS::GetSingleton(); vats && vats->mode == RE::VATS::VATS_MODE::kNone) {
-                if (std::fabs(vats->magicTimeSlowdown - g_runtime->reflexWorldScale_) < 0.05f) {
+                if (vats->magicTimeSlowdown > 0.0f &&
+                    std::fabs(vats->magicTimeSlowdown - g_runtime->reflexWorldScale_) < 0.05f) {
                   vats->SetMagicTimeSlowdown(0.0f, 1.0f);
+                }
+              }
+              if (usedSym) {
+                if (auto* timer = RE::BSTimer::GetSingleton()) {
+                  timer->SetGlobalTimeMultiplier(1.0f, false);
                 }
               }
             }
@@ -352,9 +376,11 @@ namespace
     g_runtime->directionalDash.Reset(player);
     g_runtime->nightBlade.Reset(player);
     if (g_runtime->reflexSlowMoActive_) {
-      g_runtime->reflexSlowMoActive_ = false;
+      g_runtime->reflexSlowMoActive_       = false;
+      g_runtime->reflexUsedSymmetricTimer_ = false;
       if (auto* vats = RE::VATS::GetSingleton(); vats && vats->mode == RE::VATS::VATS_MODE::kNone) {
-        if (std::fabs(vats->magicTimeSlowdown - g_runtime->reflexWorldScale_) < 0.05f) {
+        if (vats->magicTimeSlowdown > 0.0f &&
+            std::fabs(vats->magicTimeSlowdown - g_runtime->reflexWorldScale_) < 0.05f) {
           vats->SetMagicTimeSlowdown(0.0f, 1.0f);
         }
       }
@@ -401,20 +427,31 @@ namespace
     g_runtime->dash.Tick(
       player,
       dt,
+      realDt,
       g_runtime->config,
       &g_runtime->phantom,
       &g_runtime->audio,
       &g_runtime->debuffs,
       g_runtime->controller.IsAmbushWindowOpen());
-    g_runtime->directionalDash.Tick(player, dt, g_runtime->config, g_runtime->controller.IsActive());
+    g_runtime->directionalDash.Tick(player, realDt, g_runtime->config, g_runtime->controller.IsActive());
     g_runtime->nightBlade.Tick(player, dt, g_runtime->config, &g_runtime->debuffs, g_runtime->controller);
     if (g_runtime->reflexSlowMoActive_ && !g_runtime->dash.IsSlowMoActive()) {
-      if (auto* vats = RE::VATS::GetSingleton(); vats && vats->mode == RE::VATS::VATS_MODE::kNone) {
+      if (g_runtime->dash.NeedsVatsClearedForPaired()) {
+        if (auto* vats = RE::VATS::GetSingleton(); vats && vats->mode == RE::VATS::VATS_MODE::kNone &&
+            vats->magicTimeSlowdown > 0.0f) {
+          vats->SetMagicTimeSlowdown(0.0f, 1.0f);
+        }
+        if (auto* timer = RE::BSTimer::GetSingleton()) {
+          timer->SetGlobalTimeMultiplier(g_runtime->reflexWorldScale_, false);
+        }
+        g_runtime->reflexUsedSymmetricTimer_ = true;
+      } else if (auto* vats = RE::VATS::GetSingleton(); vats && vats->mode == RE::VATS::VATS_MODE::kNone) {
         vats->SetMagicTimeSlowdown(g_runtime->reflexWorldScale_, g_runtime->reflexPlayerScale_);
       }
     }
     g_runtime->debuffs.Tick(player, dt, g_runtime->dash.IsHitstopActive(), g_runtime->config);
-    if (g_runtime->pendingSnapshotClear && !g_runtime->dash.IsInPreStrikeTransit()) {
+    if (g_runtime->pendingSnapshotClear && !g_runtime->controller.IsActive() &&
+        !g_runtime->controller.IsReflexActive() && !g_runtime->dash.IsInPreStrikeTransit()) {
       g_runtime->pendingSnapshotClear = false;
       g_runtime->snapshot.Clear();
     }
@@ -444,9 +481,11 @@ namespace
         : true;
     Domain::CrosshairTargetSample liveCrosshair{};
     Domain::WorldDetectionSample  worldDetection{};
-    if (g_runtime->controller.IsActive()) {
+    if (g_runtime->controller.IsActive() || g_runtime->controller.IsReflexActive()) {
       Engine::DetectionOverrides::SuppressNearbyDetection(
         player, g_runtime->activeAnchor, g_runtime->config.scanRadius);
+    }
+    if (g_runtime->controller.IsActive()) {
       g_runtime->sensor.Scan(player, dt, g_runtime->config.scanRadius, g_runtime->scratchSamples);
     } else {
       g_runtime->scratchSamples.clear();
@@ -488,6 +527,8 @@ namespace
       auto* spotter = RE::TESForm::LookupByID<RE::Actor>(g_runtime->controller.GetReflexSpotterFormId());
       input.isReflexSpotterAlive     = (spotter != nullptr && !spotter->IsDead());
       input.isReflexSpotterStaggered = (spotter != nullptr && spotter->IsStaggering());
+      input.isExecutingReflexStrike  = g_runtime->dash.IsBusyWithAmbush() &&
+                                       (g_runtime->dash.TargetFormId() == g_runtime->controller.GetReflexSpotterFormId());
       if (spotter) {
         const auto sPos                = spotter->GetPosition();
         input.hasReflexSpotterPosition = true;
@@ -532,7 +573,7 @@ namespace
     g_runtime->controller.SetNightBladeSlashes(g_runtime->scratchSlashes);
 
     if (g_runtime->renderer) {
-      g_runtime->renderer->UpdateFrame(g_runtime->controller.GetRenderFrame(), g_runtime->config, player, dt);
+      g_runtime->renderer->UpdateFrame(g_runtime->controller.GetRenderFrame(), g_runtime->config, player, dt, realDt);
     }
   }
 
@@ -742,6 +783,11 @@ namespace
       const std::uint32_t shaderId = visuals.TrackedShadowShaderId();
       a_intfc->WriteRecordData(shaderId);
     }
+    if (g_runtime && (g_runtime->reflexSlowMoActive_ || g_runtime->dash.IsSlowMoActive()) &&
+        a_intfc->OpenRecord(kSerReflexSlowRec, kSerRecordVersion)) {
+      const std::uint8_t flag = 1u;
+      a_intfc->WriteRecordData(flag);
+    }
   }
 
   void OnLoad(SKSE::SerializationInterface* a_intfc)
@@ -778,6 +824,11 @@ namespace
             g_runtime->pendingShaderCleanupId = savedShaderId;
           }
           Engine::PlayerVisualController::CleanupLeakedShadowShader(player, savedShaderId);
+        }
+      } else if (type == kSerReflexSlowRec && length == sizeof(std::uint8_t)) {
+        std::uint8_t flag = 0u;
+        if (a_intfc->ReadRecordData(flag) && flag != 0u && g_runtime) {
+          g_runtime->pendingTimeScaleCleanup = true;
         }
       }
     }
@@ -1029,6 +1080,16 @@ namespace
             Engine::PlayerVisualController::CleanupLeakedShadowShader(player, g_runtime->pendingShaderCleanupId);
             g_runtime->pendingShaderCleanupId = 0u;
           }
+        }
+        if (g_runtime->pendingTimeScaleCleanup) {
+          g_runtime->pendingTimeScaleCleanup = false;
+          if (auto* vats = RE::VATS::GetSingleton()) {
+            vats->SetMagicTimeSlowdown(0.0f, 1.0f);
+          }
+          if (auto* timer = RE::BSTimer::GetSingleton()) {
+            timer->SetGlobalTimeMultiplier(1.0f, true);
+          }
+          logger::info("Cleaned up leaked SITD slow-mo time scale from loaded save");
         }
         break;
       }

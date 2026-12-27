@@ -743,3 +743,22 @@
 - Обновлены [DeployToMO2.ps1](file:///D:/projects/ShadowsInTheDarkness/tools/DeployToMO2.ps1) и [Package.ps1](file:///D:/projects/ShadowsInTheDarkness/tools/Package.ps1) для доставки `Textures\ShadowsInTheDarkness\*.dds`.
 - В [NightBladeController.cpp](file:///D:/projects/ShadowsInTheDarkness/src/engine/NightBladeController.cpp) взмахи спавнят 3D-волну через `RE::BSTempEffectParticle::Spawn` (с наклоном по `pitch = -GetAngleX()` и чередующимся `rollDeg` `±18° / 0°`, масштабирование от `NightBladeCleaveRangeMeters / 3.5`); из [ImGuiOpenStealthRenderer.cpp](file:///D:/projects/ShadowsInTheDarkness/src/engine/ImGuiOpenStealthRenderer.cpp) удалена плоская 2D-отрисовка дуг; обновлён комментарий в [ShadowsInTheDarkness.ini](file:///D:/projects/ShadowsInTheDarkness/config/ShadowsInTheDarkness.ini).
 - **Верификация:** `.\tools\Dev.ps1 check` — **5/5 инвариантов**, `/W4 /WX` 0 предупреждений, `ShadowsInTheDarkness.Tests`: **1430 assertions passed, 0 failed**.
+
+---
+
+## 2026-12-27 — Этап 12.2: Отключение мечей (`[NightBlade]`), фикс `Reflex Window` Slow-Mo и полировка кинжала
+
+### Причины несрабатывания `Reflex Window` Slow-Mo
+1. **Живой лог (`ShadowsInTheDarkness.log`, `07:47:45`):** `Shroud of Shadow broken by hostile 'Белый медведь' ... visR=1112, highAlert=false` — `!detector->isInCombat` полностью блокировал окно на ищущих врагах в состоянии боя (в т.ч. после повторного входа в `Shroud`).
+2. **Ложный `High Alert` от `CloseActivation`:** `CloseActivationRatio` (после `0.80 с`) ставил обычный `highAlertRemaining`, из-за чего `groupInHighAlert` ошибочно крал `Reflex Window`.
+3. **RE `SkyrimSE.exe` 1.5.97 (`ID 43103`, `ID 32029`, `ID 62114`):**
+   - `VATS::SetMagicTimeSlowdown(0.28f, 0.75f)` (`+0x759360`) — абсолютные множители (вызов каждый кадр идемпотентен), `Main::QFrameAnimTime()` (`+0x2F26B7C`) — world-scaled (`0.28x`).
+   - **Жёсткий блокер:** `BGSSynchronizedAnimationInstance::AddActor` (`ID 32029`, `+0x4EAB68`) возвращает `false` (парный бэкстаб не стартует), если `VATS+0x80 != 0.0f`.
+   - **Рассинхрон 2.68x:** `BSSynchronizedClipGenerator::Update` (`ID 62114`) передаёт каждому актёру свой `deltaTime` (`0.75x` игрок vs `0.28x` NPC), ломая синхронизацию `localTime`.
+4. **Прочие пробелы:** `DetectionSnapshot` и `SuppressNearbyDetection` гасли во время `Reflex` после `DaggerAttack`, таймеры `Auto-Focus`/`ShadowDash`/`DirectionalDash`/`ImGuiOpenStealthRenderer` шли по world-scaled `dt` вместо `realDt`, отсутствие `5%` гистерезиса на границе радиуса в `Escaped`, отсутствие паузы `reflexRemaining` во время `Shadow Blink` + парного бэкстаба и отсутствие cosave-записи для запечённого `VATS+0x80`.
+
+### Реализация
+- **Мечи в ящик по умолчанию:** [OpenStealthConfig.h](file:///D:/projects/ShadowsInTheDarkness/src/domain/OpenStealthConfig.h) и [ShadowsInTheDarkness.ini](file:///D:/projects/ShadowsInTheDarkness/config/ShadowsInTheDarkness.ini) (`EnableSwordNightBlade=0`, `AllowSwordsInShroud=0`); скрыт `NB:` в [DebugMenu.cpp](file:///D:/projects/ShadowsInTheDarkness/src/engine/DebugMenu.cpp) при выключенных мечах.
+- **`Reflex Window` Slow-Mo:** добавлены `ReflexAllowInCombat=1` (INI + `DebugMenu`), `highAlertFromCloseActivation` / `IsEnemyAlarmHighAlert`, `ReflexSkipReason` (логируется в [DetectionReveal.cpp](file:///D:/projects/ShadowsInTheDarkness/src/engine/DetectionReveal.cpp)), `5%` радиальный гистерезис в `Escaped`, пауза `reflexRemaining` при `isExecutingReflexStrike`, перенос `VATS+0x80` в `BSTimer` на время парного бэкстаба + компенсация `1 / QGlobalTimeMultiplier()` в `ModifyAnimationUpdateData` ([ShadowDash.cpp](file:///D:/projects/ShadowsInTheDarkness/src/engine/ShadowDash.cpp)), удержание `DetectionSnapshot` / `SuppressNearbyDetection`, `realDt` в `Auto-Focus`/`ShadowDash`/`DirectionalDash`/`ImGuiOpenStealthRenderer` и cosave-запись `'RFLX'` в [Plugin.cpp](file:///D:/projects/ShadowsInTheDarkness/src/Plugin.cpp).
+- **Полировка кинжала:** `OpenStealthController::AbortFailedShadowBlink()` откатывает списанные Очки тьмы и восстанавливает `Shroud` при заблокированном пути `Shadow Blink` (`"Shadow Blink path blocked"`); `waitingForWeaponDraw_` в [ShadowDash.cpp](file:///D:/projects/ShadowsInTheDarkness/src/engine/ShadowDash.cpp) ждёт доставания убранного кинжала внутри `ShadowBlinkDelay` (+`0.55 с`).
+- **Верификация:** `.\tools\Dev.ps1 check` — **5/5 инвариантов**, 3 таргета `/W4 /WX` (0 ошибок/предупреждений), `ShadowsInTheDarkness.Tests`: **1472 assertions passed, 0 failed**.

@@ -467,6 +467,7 @@ namespace SITD::Domain
         else if (key == "dashdissolvealpha") cfg.dashDissolveAlpha = ParseFloat(val, cfg.dashDissolveAlpha);
       } else if (section == "reflexwindow") {
         if (key == "enablereflexwindow") cfg.enableReflexWindow = ParseBool(val, cfg.enableReflexWindow);
+        else if (key == "reflexallowincombat") cfg.reflexAllowInCombat = ParseBool(val, cfg.reflexAllowInCombat);
         else if (key == "reflexdurationrealsec") cfg.reflexDurationRealSec = ParseFloat(val, cfg.reflexDurationRealSec);
         else if (key == "reflexworldtimescale") cfg.reflexWorldTimeScale = ParseFloat(val, cfg.reflexWorldTimeScale);
         else if (key == "reflexplayertimescale") cfg.reflexPlayerTimeScale = ParseFloat(val, cfg.reflexPlayerTimeScale);

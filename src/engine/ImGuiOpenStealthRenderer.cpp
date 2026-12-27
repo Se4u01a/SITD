@@ -360,13 +360,15 @@ namespace SITD::Engine
     const Domain::OpenStealthRenderFrame& frame,
     const Domain::OpenStealthConfig&      config,
     RE::PlayerCharacter*                  player,
-    float                                 dt)
+    float                                 dt,
+    float                                 realDt)
   {
     if (!initialized_) {
       return;
     }
 
-    const float safeDt = (std::isfinite(dt) && dt > 0.0f) ? dt : 0.0f;
+    const float safeDt     = (std::isfinite(dt) && dt > 0.0f) ? dt : 0.0f;
+    const float safeRealDt = (std::isfinite(realDt) && realDt > 0.0f) ? realDt : safeDt;
     if (config.enableRenderer && frame.isActive) {
       shadowFade_ = std::min(1.0f, shadowFade_ + safeDt / 0.25f);
     } else {
@@ -436,7 +438,7 @@ namespace SITD::Engine
                                   hasAmbushMark || hasNightBlade || shadowWidgetAlpha_ > 0.005f || detectionEyeAlpha_ > 0.005f) &&
                                  player;
     if (needsTime) {
-      elapsedTime_ += safeDt;
+      elapsedTime_ += frame.reflexActive ? safeRealDt : safeDt;
       next.timeSeconds = elapsedTime_;
     }
 

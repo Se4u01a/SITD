@@ -1,7 +1,7 @@
 # Status — ShadowsInTheDarkness (`SITD`)
 
 ## Быстрое восстановление контекста (Handover)
-- **Текущая веха:** `Этап 12.1` (`DONE`, мастер-GDD [GDDv04.md](GDDv04.md)) — реализованы пассивный OOC-реген всегда внутри `Shroud`, векторный символ `∞` вместо `INF`, обновлённый `Reflex Window` (`1.80 с`, `0.28x`/`0.75x`, КД `45.0 с`, 4 исхода, страховка `BSTimer::SetGlobalTimeMultiplier`, внеэкранная дуга `REFLEX`) и архетип меча «Клинок ночи» (`[NightBlade]`, 1H/2H мечи в `Shroud`, `Shadow Step` `12 м`, `+20%` скорости атак `5..8 с`, секторные волны `3.5 м / 115° / 0.80x`, 3D-дуги, HUD-полоса, `2`-kill авто-исчезновение).
+- **Текущая веха:** `Этап 12.2` (`DONE`) — мечи (`[NightBlade]`) временно убраны в ящик по умолчанию (`EnableSwordNightBlade=0`, `AllowSwordsInShroud=0`), полностью исправлен `Reflex Window` Slow-Mo (`ReflexAllowInCombat=1`, разделение `CloseActivation` vs alarm `High Alert`, обход блокера `SkyrimSE.exe+0x4EAB68` `VATS+0x80` + синхронная компенсация парного бэкстаба `2.0x` в `ModifyAnimationUpdateData`, сохранение `DetectionSnapshot` / `SuppressNearbyDetection`, `realDt` тайминги, гистерезис `5%`, пауза таймера при ударе, cosave `'RFLX'`, логирование `reflexSkip`), а также полировка кинжала (откат и возврат очков/покрова при заблокированном пути `Shadow Blink` + ожидание доставания кинжала в `ShadowBlinkDelay`).
 - **Автономность:** `ShadowsInTheDarkness.dll` полностью независим от `SOF9.dll` / `SOF9.esp` и от `WizardingTraversal.esl` (использует собственный минимальный `ShadowsInTheDarkness.esl`, 0 слотов ESP, мастер только `Skyrim.esm`).
 - **Единая команда проверки:** `.\tools\Dev.ps1 check`
 - **Блокеры:** нет.
@@ -13,7 +13,7 @@
   - Добавлен Papyrus API: `scripts/Source/ShadowsInTheDarkness.psc` + скомпилирован `scripts/ShadowsInTheDarkness.pex` (`StartOpenStealth`, `StopOpenStealth`, `ToggleOpenStealth`, `IsOpenStealthActive`, `GetRemainingDuration`, `GetRemainingCooldown`, `GetMaxThreatProgress`, `IsAmbushWindowOpen`), зарегистрирован через `SKSE::GetPapyrusInterface()->Register(...)` в `src/Plugin.cpp`.
   - Добавлен 5-й инвариант `papyrus_sync` в `tools/VerifyInvariants.py`, команда `.\tools\Dev.ps1 papyrus` и деплой/упаковка `Scripts/ShadowsInTheDarkness.pex` + `Scripts/Source/ShadowsInTheDarkness.psc`.
 - **Фактически запущенные автоматические проверки:**
-  - `.\tools\Dev.ps1 check` — **5/5 инвариантов пройдено**, сборка всех 3 таргетов под `/W4 /WX` (0 ошибок, 0 предупреждений), `ShadowsInTheDarkness.Tests` (**1430 assertions passed, 0 failed**).
+  - `.\tools\Dev.ps1 check` — **5/5 инвариантов пройдено**, сборка всех 3 таргетов под `/W4 /WX` (0 ошибок, 0 предупреждений), `ShadowsInTheDarkness.Tests` (**1472 assertions passed, 0 failed**).
 
 ## Подтверждено в реальной / ручной проверке (Skyrim SE `1.5.97`, MO2 `SBORKA`)
 - Прогоны #1–#5 (Этапы 3.1–4.1 + визуал): подтверждены работа хуков, D3D11 постпроцесса, десатурации, мультипликативного освещения земли, тени-фантома, проверки меча и `Shadow Dash`.
@@ -25,8 +25,10 @@
 
 - **Этап 11.1–11.4 (полное ядро `v0.3`):** динамические осколки `3..8`, реген `+3.0/с` в бою (на паузе в `Shroud`), скейл/срез брони/стаггер `Shadow Mark`, динамический свет `[Lighting]`, point-gated пассивный авто-фокус `0.50 с` + вне-Шрауд `Shadow Blink`, глаз обнаружения + гейт `RequireLostSightToEnter=1` (`LostSightDelaySec=0.75`), Stamina-`Shadow Dash` (`X + X`, только в `Shroud`, `20` `Stamina`), `Reflex Window` (`1.20 с`) и `Dark Mist` (`280 u`, `4.0 с`, объёмный D3D11 туман) — задеплоены в `D:\Games\stb\[STB] Mod Organizer\mods\ShadowsInTheDarkness` (профиль `STB`); ожидают ручной проверки в игре.
 
-- **Этап 12.1 (`GDDv04.md`):** пассивный OOC-реген `+2.0/с` в `Shroud`, векторный знак `∞`, асимметричный `Reflex Window` (`1.80 с`, `0.28x`/`0.75x`, КД `45.0 с`, 4 исхода `Killed`/`Escaped`/`LocalDuel`/`Timeout`, внеэкранная дуга `REFLEX`) и «Клинок ночи» для мечей (`[NightBlade]`: `Shadow Step` `12 м`, `+20%` скорости `5..8 с`, волны `3.5 м / 115° / 0.80x`, `+12` `Stamina`, `-0.75 с` КД, `2`-kill Vanish с `Dark Mist` и бесплатным `Shroud`, 3D-дуги и HUD-полоса) — задеплоены в `D:\Games\stb\[STB] Mod Organizer\mods\ShadowsInTheDarkness` (профиль `STB`); ожидают ручной проверки в игре.
+- **Этап 12.1 (`GDDv04.md`):** пассивный OOC-реген `+2.0/с` в `Shroud`, векторный знак `∞`, асимметричный `Reflex Window` (`1.80 с`, `0.28x`/`0.75x`, КД `45.0 с`, 4 исхода `Killed`/`Escaped`/`LocalDuel`/`Timeout`, внеэкранная дуга `REFLEX`) и «Клинок ночи» для мечей (`[NightBlade]`).
+
+- **Этап 12.2 (фокус на кинжалах, отключение мечей, фикс `Reflex Window` Slow-Mo):** мечи отключены по умолчанию (`EnableSwordNightBlade=0`, `AllowSwordsInShroud=0`), `Reflex Window` исправлен по результатам живого лога (`Белый медведь`) и RE `SkyrimSE.exe` 1.5.97 (`ID 43103`/`32029`/`62114`), добавлены откат заблокированного `Shadow Blink` и ожидание доставания кинжала. Задеплоено в `D:\Games\stb\[STB] Mod Organizer\mods\ShadowsInTheDarkness` (профиль `STB`); ожидает ручной проверки в игре.
 
 ## Следующие шаги
-1. Проверить в игре (`STB` MO2): кейсы `OS-10..OS-14` — глаз обнаружения + гейт входа, `Shadow Blink` вне `Shroud`, Stamina-`Shadow Dash`, 4 исхода `Reflex Window` + внеэкранный индикатор, `∞` и OOC-реген в `Shroud`, меч «Клинок ночи» (1H/2H, секторные волны, `2`-kill Vanish, 3D-дуги).
-2. Следующие крупные этапы по `GDDv04.md`: `Этап 10` (фантом на удержание `X` `0.35 с`), `Этап 12.2` (тактический лук), `Этап 13` (ветка Скрытности + кейворды `SITD_*`).
+1. Проверить в игре (`STB` MO2): кейсы `OS-10..OS-14` с фокусом на кинжалах — `Reflex Window` против ищущих и спокойных врагов (включая `Shadow Blink` + парный бэкстаб в слоу-мо), `Shadow Blink` в стену (возврат очков и `Shroud`), вход в `Shadow Blink` с убранным кинжалом, отсутствие мечей в `Shroud`/`DebugMenu`.
+2. Следующие крупные этапы по `GDDv04.md`: полировка кинжалов, `Этап 10` (фантом на удержание `X` `0.35 с`), `Этап 12.3` (тактический лук), `Этап 13` (ветка Скрытности + кейворды `SITD_*`). Мечи `[NightBlade]` временно в бэклоге.

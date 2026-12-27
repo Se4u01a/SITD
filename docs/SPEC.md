@@ -283,8 +283,8 @@ $$M_{\text{combat}} = \text{isInCombat}\ ?\ \text{CombatRadiusMult}\ :\ 1.0$$
 | `[ReflexWindow] ReflexFreezeOtherCones` | `1` | Пауза роста прочих конусов |
 | `[ReflexWindow] ReflexEscapePersonalHighAlert` | `1` | Личный `High Alert` заметившему при побеге из конуса |
 | `[ReflexWindow] ReflexLocalDuelOnNonLethalHit` | `1` | Локальная дуэль `1 на 1` при не-летальном попадании/стаггере |
-| `[NightBlade] EnableSwordNightBlade` | `1` | Включение архетипа «Клинок ночи» |
-| `[NightBlade] AllowSwordsInShroud` / `AllowTwoHandedSwords` | `1` / `1` | Допуск 1H/2H мечей в `Shroud` и `Ambush` |
+| `[NightBlade] EnableSwordNightBlade` | `0` | Включение архетипа «Клинок ночи» (временно отключён по умолчанию — Этап 12.2) |
+| `[NightBlade] AllowSwordsInShroud` / `AllowTwoHandedSwords` | `0` / `1` | Допуск 1H/2H мечей в `Shroud` и `Ambush` (по умолчанию выключено) |
 | `[NightBlade] NightBladeAllowOutOfShroud` | `1` | Разрешение активации вне `Shroud` при `>= 40` очках |
 | `[NightBlade] NightBladeCost` | `40.0` | Стоимость активации (`2` осколка) |
 | `[NightBlade] NightBladeDurationSec` / `MaxDurationSec` | `5.0` / `8.0` | Базовая и максимальная длительность баффа |
@@ -300,3 +300,18 @@ $$M_{\text{combat}} = \text{isInCombat}\ ?\ \text{CombatRadiusMult}\ :\ 1.0$$
   - *Given* игрок вне боя с `57` Очками тьмы вошёл в `Shroud` → *When* проходит `1.0 с` → *Then* очки растут до `69` (`isRegenerating=1`), а в бою внутри `Shroud` реген остаётся на паузе.
   - *Given* враждебный NPC вне боя заполнил конус на `100%` → *When* игрок наводит прицел на него → *Then* открывается `Reflex Window` (`0.28x` мир / `0.75x` игрок), прочие конусы замирают и фокус заполняется мгновенно; не-летальный удар/стаггер запускает `LocalDuel` только на заметившем, выход за спину вешает личный `High Alert` только на него, убийство отменяет тревогу, таймер переводит всю `CombatGroup` в `High Alert`.
   - *Given* игрок с мечом и `>= 40` Очками тьмы фокусирует цель (в или вне `Shroud`) → *When* нажимает `X` → *Then* тратится `40` очков, выполняется фронтальный `Shadow Step`, активируется «Клинок ночи» (`+20%` скорости, секторные волны `3.5 м / 115°`, `Shadow Mark`, `+12` `Stamina`, `-0.75 с` КД), а `2` убийства завершают бафф с `Dark Mist` и бесплатным входом в `Shroud`.
+
+---
+
+### Этап 12.2 — Фокус на кинжалах, отключение мечей по умолчанию и фикс `Reflex Window` Slow-Mo
+
+- **Отключение мечей (`[NightBlade]`):** `EnableSwordNightBlade=0` и `AllowSwordsInShroud=0` по умолчанию — код и тесты сохраняются под флагами, но `Shroud`, `Ambush`, авто-фокус, HUD и статусная строка `DebugMenu` работают строго в режиме кинжала.
+- **Исправления `Reflex Window` (`[ReflexWindow]`):**
+  - Новый флаг `ReflexAllowInCombat=1` (по умолчанию разрешает окно и против враждебных NPC в состоянии поиска/боя при отсутствии тревоги `High Alert`; `0` — только вне боя).
+  - Разделение `highAlertFromCloseActivation` и alarm `High Alert`: близкая активация `Shroud` больше не крадёт у игрока `Reflex Window`, а настоящая тревога (`Timeout` / `ApplyGroupHighAlert` / `ReflexEscapePersonalHighAlert`) по-прежнему блокирует его (`ReflexSkipReason::HighAlert`).
+  - Диагностическая причина пропуска (`ReflexSkipReason`: `Disabled`, `NeutralNpc`, `InCombat`, `HighAlert`, `OnCooldown`) пишется в `ShadowsInTheDarkness.log` (`reflexSkip=...`).
+  - На время `Reflex Window` сохраняются `DetectionSnapshot` и `SuppressNearbyDetection`, авто-фокус / `ShadowDash` / `DirectionalDash` / пульсация HUD используют реальный `realDt`, для дистанционного выхода в `Escaped` добавлен `5%` гистерезис (`effR * 1.05`), а отсчёт `reflexRemaining` ставится на паузу во время `isExecutingReflexStrike`.
+  - В `ShadowDash::TryStartPairedBackstab` (SE 1.5.97 `ID 32029` `+0x4EAB68`) `VATS+0x80` временно переводится в `0.0f` с сохранением глобального `BSTimer`, а `ModifyAnimationUpdateData` компенсирует `1 / QGlobalTimeMultiplier()` для обоих актёров, сохраняя синхронный `2.0x` lockstep парного бэкстаба. Добавлена cosave-запись `'RFLX'` для принудительного сброса `VATS`/`BSTimer` после загрузки.
+- **Полировка кинжала:**
+  - `OpenStealthController::AbortFailedShadowBlink()` откатывает неудавшийся `Shadow Blink` (заблокированный путь): возвращает списанные Очки тьмы и восстанавливает `Shroud` (или очищает `AmbushWindow` вне покрова).
+  - `ShadowDash` ждёт завершения доставания убранного кинжала (`waitingForWeaponDraw_`) внутри `ShadowBlinkDelay` (+0.55 с предохранитель), чтобы парный бэкстаб не срывался на `!IsWeaponDrawn()`.

@@ -26,6 +26,19 @@ namespace SITD::Engine
       }
     }
 
+    const char* ReflexSkipReasonName(Domain::ReflexSkipReason reason) noexcept
+    {
+      switch (reason) {
+        case Domain::ReflexSkipReason::None: return "None";
+        case Domain::ReflexSkipReason::Disabled: return "Disabled";
+        case Domain::ReflexSkipReason::NeutralNpc: return "NeutralNpc";
+        case Domain::ReflexSkipReason::InCombat: return "InCombat";
+        case Domain::ReflexSkipReason::HighAlert: return "HighAlert";
+        case Domain::ReflexSkipReason::OnCooldown: return "OnCooldown";
+      }
+      return "Unknown";
+    }
+
     RE::BGSWorldLocation MakePlayerWorldLocation(RE::PlayerCharacter* player, const RE::NiPoint3& pos)
     {
       RE::BGSWorldLocation loc{};
@@ -127,18 +140,35 @@ namespace SITD::Engine
       detector->StartCombat(player);
     }
 
-    logger::info(
-      "Shroud of Shadow broken by hostile '{}' (0x{:08X}, group={}, dist={:.0f}, visR={:.0f}, effR={:.0f}, lvl={:.0f}, "
-      "sneak={:.0f}, highAlert={}, behind={})",
-      detectorName,
-      revealCmd.detectorFormId,
-      revealCmd.combatGroupId,
-      revealCmd.detectorDistance,
-      revealCmd.detectorVisualRadius,
-      revealCmd.detectorEffectiveRadius,
-      revealCmd.detectorLevel,
-      revealCmd.playerSneak,
-      revealCmd.wasHighAlert,
-      revealCmd.wasBehindEnemy);
+    if (revealCmd.reflexSkipReason != Domain::ReflexSkipReason::None) {
+      logger::info(
+        "Shroud of Shadow broken by hostile '{}' (0x{:08X}, group={}, dist={:.0f}, visR={:.0f}, effR={:.0f}, lvl={:.0f}, "
+        "sneak={:.0f}, highAlert={}, behind={}, reflexSkip={})",
+        detectorName,
+        revealCmd.detectorFormId,
+        revealCmd.combatGroupId,
+        revealCmd.detectorDistance,
+        revealCmd.detectorVisualRadius,
+        revealCmd.detectorEffectiveRadius,
+        revealCmd.detectorLevel,
+        revealCmd.playerSneak,
+        revealCmd.wasHighAlert,
+        revealCmd.wasBehindEnemy,
+        ReflexSkipReasonName(revealCmd.reflexSkipReason));
+    } else {
+      logger::info(
+        "Shroud of Shadow broken by hostile '{}' (0x{:08X}, group={}, dist={:.0f}, visR={:.0f}, effR={:.0f}, lvl={:.0f}, "
+        "sneak={:.0f}, highAlert={}, behind={})",
+        detectorName,
+        revealCmd.detectorFormId,
+        revealCmd.combatGroupId,
+        revealCmd.detectorDistance,
+        revealCmd.detectorVisualRadius,
+        revealCmd.detectorEffectiveRadius,
+        revealCmd.detectorLevel,
+        revealCmd.playerSneak,
+        revealCmd.wasHighAlert,
+        revealCmd.wasBehindEnemy);
+    }
   }
 }  // namespace SITD::Engine
