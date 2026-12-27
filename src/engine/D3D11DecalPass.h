@@ -68,6 +68,7 @@ namespace SITD::Engine
     std::array<float, kMaxMistClouds>          mistRelZ{};
     std::array<float, kMaxMistClouds>          mistRadius{};
     std::array<float, kMaxMistClouds>          mistFade{};
+    bool                                       skipAnalyticMist{false};
     bool                                       reflexActive{false};
     float                                      reflexFrac{0.0f};
   };

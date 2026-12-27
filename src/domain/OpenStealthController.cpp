@@ -217,7 +217,8 @@ namespace SITD::Domain
         (void)shadowPoints_.TrySpend(actionCost, config_);
         const float spentCost = std::max(0.0f, beforePts - shadowPoints_.GetCurrent());
         if (!isSwordFocus) {
-          lastBlinkRollback_ = PreBlinkSnapshot{
+          pendingBlinkRefundCost_ = spentCost;
+          lastBlinkRollback_      = PreBlinkSnapshot{
             .valid           = true,
             .hadShroudActive = false,
             .spentCost       = spentCost,
@@ -266,7 +267,8 @@ namespace SITD::Domain
           (void)shadowPoints_.TrySpend(actionCost, config_);
           const float spentCost = std::max(0.0f, beforePts - shadowPoints_.GetCurrent());
           if (!isSwordFocus) {
-            lastBlinkRollback_ = PreBlinkSnapshot{
+            pendingBlinkRefundCost_ = spentCost;
+            lastBlinkRollback_      = PreBlinkSnapshot{
               .valid             = true,
               .hadShroudActive   = true,
               .hadUnlimited      = unlimited_,
@@ -422,7 +424,9 @@ namespace SITD::Domain
     directionalDashCooldownRemaining_ = 0.0f;
     directionalDashPauseRemaining_    = 0.0f;
     ambushAvailable_                  = false;
-    ambushWindowRemaining_         = 0.0f;
+    ambushWindowRemaining_            = 0.0f;
+    pendingBlinkRefundCost_           = 0.0f;
+    lastBlinkRollback_.valid          = false;
     lastAmbushTargetFormId_           = 0u;
     lastAmbushKillWindowRemaining_    = 0.0f;
     lastAmbushOneShotWindowRemaining_ = 0.0f;
@@ -1121,7 +1125,8 @@ namespace SITD::Domain
           (void)shadowPoints_.TrySpend(actionCost, config_);
           const float spentCost = std::max(0.0f, beforePts - shadowPoints_.GetCurrent());
           if (!isSwordProfile) {
-            lastBlinkRollback_ = PreBlinkSnapshot{
+            pendingBlinkRefundCost_ = spentCost;
+            lastBlinkRollback_      = PreBlinkSnapshot{
               .valid             = true,
               .hadShroudActive   = active_,
               .hadUnlimited      = unlimited_,
@@ -1266,7 +1271,8 @@ namespace SITD::Domain
                                  false,
                                  IsEnemyHighAlert(intent.crosshairTarget.actorFormId),
                                  config_,
-                                 intent.crosshairTarget.isInCombat)
+                                 intent.crosshairTarget.isInCombat,
+                                 lightRadiusMult_)
                                  .visualRadius;
         }
 
@@ -1283,7 +1289,8 @@ namespace SITD::Domain
             const float beforePts = shadowPoints_.GetCurrent();
             (void)shadowPoints_.TrySpend(config_.shadowBlinkCost, config_);
             const float spentCost = std::max(0.0f, beforePts - shadowPoints_.GetCurrent());
-            lastBlinkRollback_    = PreBlinkSnapshot{
+            pendingBlinkRefundCost_ = spentCost;
+            lastBlinkRollback_      = PreBlinkSnapshot{
               .valid             = true,
               .hadShroudActive   = true,
               .hadUnlimited      = unlimited_,
@@ -1327,8 +1334,9 @@ namespace SITD::Domain
       return false;
     }
 
-    ambushAvailable_       = false;
-    ambushWindowRemaining_ = 0.0f;
+    ambushAvailable_        = false;
+    ambushWindowRemaining_  = 0.0f;
+    pendingBlinkRefundCost_ = 0.0f;
 
     if (active_) {
       StopInternal(BreakReason::DaggerAttack, /*clearAmbush=*/true, /*triggerCooldown=*/true, outCommands, lastKnownInCombat_);
@@ -1366,6 +1374,7 @@ namespace SITD::Domain
 
   void OpenStealthController::OnAmbushHit(std::uint32_t targetFormId, bool appliedShadowMark) noexcept
   {
+    pendingBlinkRefundCost_           = 0.0f;
     lastAmbushTargetFormId_           = targetFormId;
     lastAmbushKillWindowRemaining_    = 1.5f;
     lastAmbushOneShotWindowRemaining_ = 0.30f;
@@ -1536,6 +1545,25 @@ namespace SITD::Domain
       ambushWindowRemaining_ = 0.0f;
     }
     lastBlinkRollback_.valid = false;
+    pendingBlinkRefundCost_  = 0.0f;
+    SyncRenderFrameMetadata(renderFrame_.playerPosition, renderFrame_.playerYawRad);
+    return true;
+  }
+
+  void OpenStealthController::MarkShadowBlinkArrived() noexcept
+  {
+    pendingBlinkRefundCost_ = 0.0f;
+  }
+
+  bool OpenStealthController::RefundLateAbortedShadowBlink() noexcept
+  {
+    if (pendingBlinkRefundCost_ <= 0.0f) {
+      return false;
+    }
+    (void)shadowPoints_.Grant(pendingBlinkRefundCost_);
+    pendingBlinkRefundCost_ = 0.0f;
+    ambushAvailable_        = false;
+    ambushWindowRemaining_  = 0.0f;
     SyncRenderFrameMetadata(renderFrame_.playerPosition, renderFrame_.playerYawRad);
     return true;
   }

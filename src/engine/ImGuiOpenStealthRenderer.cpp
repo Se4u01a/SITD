@@ -3,6 +3,7 @@
 
 #include "engine/HavokRayQueries.h"
 #include "engine/SMFBridge.h"
+#include "engine/VolumetricMistPass.h"
 
 #include <algorithm>
 #include <array>
@@ -455,7 +456,10 @@ namespace SITD::Engine
       }
     }
 
-    if (config.enableRenderer && (frame.isActive || shadowFade_ > 0.002f || hasMistOrReflex) && player) {
+    const bool volumetricMistActive     = config.darkMistVolumetric && VolumetricMistPass::GetSingleton().IsActive();
+    const bool needsAnalyticMistInDecal = !frame.darkMistClouds.empty() && !volumetricMistActive;
+    const bool needsD3D11Decal = frame.isActive || shadowFade_ > 0.002f || frame.reflexActive || needsAnalyticMistInDecal;
+    if (config.enableRenderer && needsD3D11Decal && player) {
       const bool wantD3D11 = (config.rendererMode != "imgui") && d3d11Pass_.IsReady() && next.camera.valid;
       if (wantD3D11) {
         if (D3D11DecalPass::BuildCameraRelativeInvViewProj(
@@ -544,8 +548,9 @@ namespace SITD::Engine
             next.d3d11Frame.mistFade[mistIdx]     = std::min(fadeIn, fadeOut);
             ++mistIdx;
           }
-          next.d3d11Frame.mistCount    = mistIdx;
-          next.d3d11Frame.reflexActive = frame.reflexActive;
+          next.d3d11Frame.mistCount        = mistIdx;
+          next.d3d11Frame.skipAnalyticMist = volumetricMistActive;
+          next.d3d11Frame.reflexActive     = frame.reflexActive;
           next.d3d11Frame.reflexFrac =
             (frame.reflexActive && frame.reflexMaxDuration > 1e-3f)
               ? std::clamp(frame.reflexRemaining / frame.reflexMaxDuration, 0.0f, 1.0f)

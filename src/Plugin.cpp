@@ -3,6 +3,7 @@
 #include "ShadowsInTheDarknessAPI.h"
 #include "domain/DetectionFormula.h"
 #include "domain/DetectionSnapshot.h"
+#include "domain/MistDisturbances.h"
 #include "domain/NightBlade.h"
 #include "domain/OpenStealthConfig.h"
 #include "domain/OpenStealthController.h"
@@ -24,6 +25,7 @@
 #include "engine/SneakStateEmulation.h"
 #include "engine/StealthAudio.h"
 #include "engine/StealthForms.h"
+#include "engine/VolumetricMistPass.h"
 
 #include <chrono>
 #include <spdlog/sinks/basic_file_sink.h>
@@ -60,6 +62,9 @@ namespace
     Engine::ShadowDash                            dash{};
     Engine::DirectionalDash                       directionalDash{};
     Engine::NightBladeController                  nightBlade{};
+    Domain::MistDisturbanceTracker                mistDisturbances{};
+    float                                         mistSimTime_{0.0f};
+    bool                                          mistSnapshotActive_{false};
     std::chrono::steady_clock::time_point         lastRealTick_{};
     bool                                          hasLastRealTick_{false};
     bool                                          reflexSlowMoActive_{false};
@@ -275,6 +280,7 @@ namespace
           break;
         }
         case Domain::CommandType::ExecuteShadowDash: {
+          g_runtime->directionalDash.Reset(player);
           if (!g_runtime->dash.Start(
                 player, cmd, g_runtime->config, &g_runtime->phantom, &g_runtime->audio, &g_runtime->debuffs)) {
             if (g_runtime->controller.AbortFailedShadowBlink()) {
@@ -282,11 +288,46 @@ namespace
               RE::SendHUDMessage::ShowHUDMessage("Shadow Blink path blocked");
               logger::debug("ShadowBlink failed to start; refunded points and preserved Shroud state");
             }
+          } else if (g_runtime->config.darkMistVolumetric && g_runtime->controller.GetActiveDarkMistCount() > 0) {
+            const auto         pPos = player->GetPosition();
+            const Domain::Vec3 pCenter{pPos.x, pPos.y, pPos.z + 55.0f};
+            g_runtime->mistDisturbances.Add(
+              Domain::MistDisturbanceEvent{
+                .start           = pCenter,
+                .end             = Domain::Vec3{pCenter.x, pCenter.y, pCenter.z + 20.0f},
+                .radius          = 120.0f,
+                .strength        = 1.20f,
+                .lifetimeSeconds = 1.20f,
+                .streamId        = 0u,
+              },
+              g_runtime->controller.GetRenderFrame().darkMistClouds);
           }
           break;
         }
         case Domain::CommandType::ExecuteDirectionalDash: {
-          (void)g_runtime->directionalDash.Start(player, cmd, g_runtime->config, &g_runtime->audio);
+          if (!g_runtime->dash.IsBusyWithAmbush() &&
+              g_runtime->directionalDash.Start(player, cmd, g_runtime->config, &g_runtime->audio)) {
+            if (g_runtime->config.darkMistVolumetric && g_runtime->controller.GetActiveDarkMistCount() > 0) {
+              const auto         pPos = player->GetPosition();
+              const float        dist = std::max(60.0f, cmd.directionalDashDistance);
+              const Domain::Vec3 startPos{pPos.x, pPos.y, pPos.z + 55.0f};
+              const Domain::Vec3 endPos{
+                startPos.x + cmd.directionalDashDir.x * dist,
+                startPos.y + cmd.directionalDashDir.y * dist,
+                startPos.z,
+              };
+              g_runtime->mistDisturbances.Add(
+                Domain::MistDisturbanceEvent{
+                  .start           = startPos,
+                  .end             = endPos,
+                  .radius          = 125.0f,
+                  .strength        = 1.25f,
+                  .lifetimeSeconds = 1.30f,
+                  .streamId        = 0u,
+                },
+                g_runtime->controller.GetRenderFrame().darkMistClouds);
+            }
+          }
           break;
         }
         case Domain::CommandType::EnterReflexWindow: {
@@ -375,6 +416,9 @@ namespace
     g_runtime->dash.Reset(player, &g_runtime->audio);
     g_runtime->directionalDash.Reset(player);
     g_runtime->nightBlade.Reset(player);
+    g_runtime->mistDisturbances.Reset();
+    g_runtime->mistSnapshotActive_ = false;
+    Engine::VolumetricMistPass::GetSingleton().ClearSnapshot();
     if (g_runtime->reflexSlowMoActive_) {
       g_runtime->reflexSlowMoActive_       = false;
       g_runtime->reflexUsedSymmetricTimer_ = false;
@@ -424,6 +468,7 @@ namespace
 
     const bool allowGhostWarmup = g_runtime->config.enableEntryPhantom || g_runtime->config.enableDashGhosts;
     g_runtime->phantom.Tick(dt, player, allowGhostWarmup);
+    Engine::ShadowBlinkTickEvent blinkEvent = Engine::ShadowBlinkTickEvent::None;
     g_runtime->dash.Tick(
       player,
       dt,
@@ -432,7 +477,34 @@ namespace
       &g_runtime->phantom,
       &g_runtime->audio,
       &g_runtime->debuffs,
-      g_runtime->controller.IsAmbushWindowOpen());
+      g_runtime->controller.IsAmbushWindowOpen(),
+      &blinkEvent);
+    if (blinkEvent == Engine::ShadowBlinkTickEvent::Arrived) {
+      g_runtime->controller.MarkShadowBlinkArrived();
+      if (g_runtime->config.darkMistVolumetric && g_runtime->controller.GetActiveDarkMistCount() > 0) {
+        const auto         arrPos = player->GetPosition();
+        const Domain::Vec3 arrCenter{arrPos.x, arrPos.y, arrPos.z + 55.0f};
+        g_runtime->mistDisturbances.Add(
+          Domain::MistDisturbanceEvent{
+            .start           = arrCenter,
+            .end             = Domain::Vec3{arrCenter.x, arrCenter.y, arrCenter.z + 20.0f},
+            .radius          = 130.0f,
+            .strength        = 1.25f,
+            .lifetimeSeconds = 1.25f,
+            .streamId        = 0u,
+          },
+          g_runtime->controller.GetRenderFrame().darkMistClouds);
+      }
+    } else if (
+      blinkEvent == Engine::ShadowBlinkTickEvent::AbortedPathBlocked ||
+      blinkEvent == Engine::ShadowBlinkTickEvent::AbortedTargetLost) {
+      if (g_runtime->controller.RefundLateAbortedShadowBlink()) {
+        SyncMirrors();
+        const bool blocked = (blinkEvent == Engine::ShadowBlinkTickEvent::AbortedPathBlocked);
+        RE::SendHUDMessage::ShowHUDMessage(blocked ? "Shadow Blink path blocked" : "Shadow Blink cancelled");
+        logger::debug("ShadowBlink late abort ({}); refunded Shadow Points", blocked ? "path blocked" : "target lost");
+      }
+    }
     g_runtime->directionalDash.Tick(player, realDt, g_runtime->config, g_runtime->controller.IsActive());
     g_runtime->nightBlade.Tick(player, dt, g_runtime->config, &g_runtime->debuffs, g_runtime->controller);
     if (g_runtime->reflexSlowMoActive_ && !g_runtime->dash.IsSlowMoActive()) {
@@ -571,6 +643,19 @@ namespace
     g_runtime->controller.SetMarkedEnemies(g_runtime->scratchMarks);
     g_runtime->nightBlade.FillSlashVisuals(g_runtime->scratchSlashes);
     g_runtime->controller.SetNightBladeSlashes(g_runtime->scratchSlashes);
+
+    g_runtime->mistSimTime_ += dt;
+    g_runtime->mistDisturbances.Tick(dt);
+    const auto& mistClouds = g_runtime->controller.GetRenderFrame().darkMistClouds;
+    if (g_runtime->config.darkMistVolumetric && !mistClouds.empty()) {
+      const auto mistBuf = Domain::BuildGpuMistBuffer(mistClouds, g_runtime->config, g_runtime->mistSimTime_);
+      const auto distBuf = g_runtime->mistDisturbances.BuildGpuBuffer();
+      Engine::VolumetricMistPass::GetSingleton().PublishSnapshot(mistBuf, distBuf);
+      g_runtime->mistSnapshotActive_ = true;
+    } else if (g_runtime->mistSnapshotActive_) {
+      Engine::VolumetricMistPass::GetSingleton().ClearSnapshot();
+      g_runtime->mistSnapshotActive_ = false;
+    }
 
     if (g_runtime->renderer) {
       g_runtime->renderer->UpdateFrame(g_runtime->controller.GetRenderFrame(), g_runtime->config, player, dt, realDt);
@@ -979,6 +1064,7 @@ namespace
           if (!ambOk) {
             logger::warn("AmbushSystem hook inactive on this runtime; Shroud of Shadow core remains enabled");
           }
+          (void)Engine::VolumetricMistPass::GetSingleton().Install();
         }
         Engine::GameEvents::InitializeDataSinks();
 
@@ -1110,7 +1196,7 @@ extern "C" __declspec(dllexport) void* RequestPluginAPI(SITDAPI::InterfaceVersio
 SKSEPluginLoad(const SKSE::LoadInterface* skse)
 {
   (void)SetupLog();
-  SKSE::Init(skse, SKSE::InitInfo{.log = false, .trampoline = true, .trampolineSize = 512});
+  SKSE::Init(skse, SKSE::InitInfo{.log = false, .trampoline = true, .trampolineSize = 1024});
 
   if (!REL::Module::IsSE()) {
     logger::error(
@@ -1226,6 +1312,28 @@ SKSEPluginLoad(const SKSE::LoadInterface* skse)
         if (openedAmbush) {
           logger::debug("AmbushWindow opened ({:.2f}s)", g_runtime->config.ambushWindow);
         }
+      },
+      .onWeaponSwing = []() {
+        if (!g_runtime || !g_runtime->config.darkMistVolumetric || g_runtime->controller.GetActiveDarkMistCount() == 0) {
+          return;
+        }
+        auto* player = RE::PlayerCharacter::GetSingleton();
+        if (!player || player->IsDead()) return;
+        const auto         pPos = player->GetPosition();
+        const float        yaw  = player->GetAngleZ();
+        const float        fwdX = std::sin(yaw);
+        const float        fwdY = std::cos(yaw);
+        const Domain::Vec3 center{pPos.x + fwdX * 70.0f, pPos.y + fwdY * 70.0f, pPos.z + 75.0f};
+        g_runtime->mistDisturbances.Add(
+          Domain::MistDisturbanceEvent{
+            .start           = Domain::Vec3{center.x - fwdX * 25.0f, center.y - fwdY * 25.0f, center.z},
+            .end             = Domain::Vec3{center.x + fwdX * 25.0f, center.y + fwdY * 25.0f, center.z},
+            .radius          = 95.0f,
+            .strength        = 1.0f,
+            .lifetimeSeconds = 0.95f,
+            .streamId        = 0u,
+          },
+          g_runtime->controller.GetRenderFrame().darkMistClouds);
       },
       .onNightBladeSwing = [](bool leftHand) {
         if (!g_runtime || !g_runtime->nightBlade.IsActive()) return;

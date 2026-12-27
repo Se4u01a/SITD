@@ -193,11 +193,15 @@ namespace SITD::Domain
     bool          nightBladeVisualArcs{true};
 
     // [DarkMist]
-    bool          enableDarkMist{true};
-    float         darkMistRadius{280.0f};
-    float         darkMistDurationSec{4.0f};
-    std::uint32_t darkMistMaxClouds{2u};
-    float         darkMistInsideRadiusMult{0.50f};
+    bool                 enableDarkMist{true};
+    float                darkMistRadius{280.0f};
+    float                darkMistDurationSec{4.0f};
+    std::uint32_t        darkMistMaxClouds{2u};
+    float                darkMistInsideRadiusMult{0.50f};
+    bool                 darkMistVolumetric{true};
+    float                darkMistDensity{0.016f};
+    float                darkMistClearBubbleRadius{78.0f};
+    std::array<float, 4> darkMistColorRGBA{0.022f, 0.018f, 0.042f, 1.0f};
 
     // [ShadowMark]
     bool  enableTurnSlowMark{true};

@@ -17,6 +17,7 @@ namespace SITD::Engine
   {
     std::function<void()>                    onToggleHotkey;
     std::function<void(Domain::WeaponKind)>  onPlayerAttack;
+    std::function<void()>                    onWeaponSwing;
     std::function<void(bool)>                onNightBladeSwing;
     std::function<void()>                    onSpellCast;
     std::function<void()>                    onActivateObject;

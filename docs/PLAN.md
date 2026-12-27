@@ -124,7 +124,7 @@
 - **Статус:** `DONE`
 - **Зависимости:** `5.1`
 - **Цель:** сделать `Shadow Blink` полностью автономным (вшитый `ShadowsInTheDarkness.esl` на 3 записи VFX + `ApparitionArtSummonFXB.nif` + `ShadowBlink*.wav`), разбить переросший `ShadowDash.cpp` на `StealthForms` / `HavokRayQueries` / `StealthAudio` / `BlinkVfx`, устранить найденные при ревью проблемы безопасности/поддерживаемости и повысить надёжность парного бэкстаба `pa_1HMKillMoveBackStab`.
-- **Критерии приёмки:** `.\tools\Dev.ps1 check` (`5/5` инвариантов, `/W4 /WX`, unit-тесты) и `.\tools\Dev.ps1 deploy` зелёные; `*ShadowsInTheDarkness.esl` включён в профиле `SBORKA`, а `Wizarding Traversal Magic` остаётся отключённым.
+- **Критерии приёмки:** `.\tools\Dev.ps1 check` (`5/5` инвариантов, `/W4 /WX`, unit-тесты) и `.\tools\Dev.ps1 deploy` зелёные; `*ShadowsInTheDarkness.esl` включён в профиле `STB`, а `Wizarding Traversal Magic` остаётся отключённым.
 
 ### 5.3. Надёжный стаггер со спины и метка замедления разворота (`Shadow Mark`)
 - **Статус:** `DONE`
@@ -151,8 +151,8 @@
 ### 6.1. Прогон ручной матрицы `OS-01..OS-09`
 - **Статус:** `TODO`
 - **Зависимости:** `5.5`
-- **Цель:** подтвердить работу всей механики в реальной игре (`Skyrim SE 1.5.97`, MO2 `SBORKA`, **`SOF9` отключён**, `Requiem`, `Community Shaders`, `Precision`, `SKSE Menu Framework`) и зафиксировать первый прототип тегом.
-- **Критерии приёмки:** пройдены все кейсы `OS-01..OS-09` из `docs/TESTING.md`, 0 крашей и 0 ошибок в `ShadowsInTheDarkness.log`.
+- **Цель:** подтвердить работу всей механики в реальной игре (`Skyrim SE 1.5.97`, MO2 `STB`, **`SOF9` отключён**, `Requiem`, `Community Shaders`, `Precision`, `SKSE Menu Framework`) и зафиксировать первый прототип тегом.
+- **Критерии приёмки:** пройдены все кейсы `OS-01..OS-14` из `docs/TESTING.md` и чеклист `docs/MANUAL_TEST_CHECKLIST.md`, 0 крашей и 0 ошибок в `ShadowsInTheDarkness.log`.
 
 ---
 
@@ -174,7 +174,7 @@
 - **Статус:** `TODO` (зависимость: `6.1`)
 - **Цель:** реализовать механику бессмертных теней/фантомов игрока, которые могут отвлекать и периодически атаковать врагов (удержание `X` `0.35 с`, `40` очков, с использованием `GhostTrails` и, при необходимости, `ShadowsInTheDarkness.esl`).
 
-### Этап 11 — Ядро `v0.3` ([GDDv03.md](GDDv03.md))
+### Этап 11 — Ядро `v0.3` ([GDDv04.md](GDDv04.md))
 - **Статус:** `DONE` (`11.1`–`11.4` полностью реализованы, покрыты тестами и задеплоены в `STB` MO2).
 - **`11.1` (`DONE`):** агрессивная экономика (`3..8` осколков от `Sneak`, динамический виджет, `0` боевого регена, `+3` любой удар / стрела с ICD `0.35 с`, `+20` килл, `80` `Shadow Blink`), обновлённая `Shadow Mark` (скейл от `Sneak`: `4..7 с`, save-safe срез брони `10%..25%`, стаггер `1.35x`) и динамический свет `[Lighting]` (экспоненциально сглаженный `high->lightLevel` -> `0.80..1.15x` радиус / `0.70..1.25x` скорость).
 - **`11.2` (`DONE`, `f691efb`):** однокнопочный `X`, пассивный авто-фокус (`0.50 с`, гистерезис `0.18 с`, щелчок готовности, legacy-fallback при `EnableAutoFocus=0`), направленный `Shadow Dash` (`X + X`, `~5 м` по `WASD` / камере, `0.22 с` пауза `AlertCone`, `20` очков, КД `1.40 с`, `DashInputMode = 0/1`, проход сквозь NPC, step raycast + ground snap).
@@ -184,7 +184,9 @@
 ### Этап 12 — Оружейные архетипы (`v0.4`, [GDDv04.md](GDDv04.md))
 - **`12.1` (`DONE`, `1430 assertions`):** мастер-GDD [GDDv04.md](GDDv04.md) — пассивный OOC-реген всегда активен (даже в `Shroud`), векторный символ `∞` вместо `INF`, обновлённый `[ReflexWindow]` (`1.80 с`, `0.28x`/`0.75x`, КД `45.0 с`, 4 исхода `Killed`/`Escaped`/`LocalDuel`/`Timeout`, мгновенный фокус на заметившем, заморозка прочих конусов, `BSTimer::SetGlobalTimeMultiplier(1.0f, true)` страховка, внеэкранная дуга `REFLEX`) и меч-архетип «Клинок ночи» (`[NightBlade]`, с хотфиксами `12.1.1`/`12.1.2` и 3D-волнами Black Bloodskal).
 - **`12.2` (`DONE`, `1472 assertions`):** мечи `[NightBlade]` убраны в ящик по умолчанию (`EnableSwordNightBlade=0`, `AllowSwordsInShroud=0`), полный фикс `Reflex Window` Slow-Mo (`ReflexAllowInCombat=1`, защита от `CloseActivation`, обход `SkyrimSE.exe+0x4EAB68` `VATS+0x80` + lockstep парный бэкстаб `2.0x`, сохранение `DetectionSnapshot` / `SuppressNearbyDetection`, `realDt` тайминги, `5%` гистерезис, пауза таймера при ударе, cosave `'RFLX'`, логирование `reflexSkip`) и полировка кинжала (возврат очков/`Shroud` при заблокированном `Shadow Blink`, ожидание доставания кинжала в `ShadowBlinkDelay`).
-- **`12.3` (`TODO`):** тактический лук (`0` доп. урона, свет, замедление, кайт, дистанционная `Shadow Mark`).
+- **`12.3` (`DONE`, `1547 assertions`):** ревью кода (7 фиксов: `EnemySensor` handle, `MoveModeBitsHook` swim/mount, взаимное исключение рывка/блинка, возврат очков при поздней отмене блинка, `AmbushSlowMo`, `lightRadiusMult_`, трамплин `1024 B`), автономный 3D объёмный чёрный `Dark Mist` (`VolumetricMistPass`, адаптация `FogManager`, динамические возмущения), синхронизация документации и пошаговый [MANUAL_TEST_CHECKLIST.md](MANUAL_TEST_CHECKLIST.md).
+- **`12.4` (`TODO`):** ручной каст «Тёмного тумана» удержанием `X` (`GDDv04.md`) и полировка кинжала по итогам ручного тестирования.
+- **`12.5` (`TODO`):** тактический лук (`0` доп. урона, свет, замедление, кайт, дистанционная `Shadow Mark`).
 
 ### Этап 13 — Переработка ветки Скрытности и кейворды `SITD_*` (`v0.3`)
 - **Статус:** `TODO` — `19` перков по `1` рангу, кейворды `SITD_*` (`Ability`/`MagicEffect`), JSON-маппинг `SITD_Unlocks/*.json`, «Бегущий в тени» и правило засады вне боя.

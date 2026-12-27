@@ -1,7 +1,7 @@
 # Status — ShadowsInTheDarkness (`SITD`)
 
 ## Быстрое восстановление контекста (Handover)
-- **Текущая веха:** `Этап 12.2` (`DONE`) — мечи (`[NightBlade]`) временно убраны в ящик по умолчанию (`EnableSwordNightBlade=0`, `AllowSwordsInShroud=0`), полностью исправлен `Reflex Window` Slow-Mo (`ReflexAllowInCombat=1`, разделение `CloseActivation` vs alarm `High Alert`, обход блокера `SkyrimSE.exe+0x4EAB68` `VATS+0x80` + синхронная компенсация парного бэкстаба `2.0x` в `ModifyAnimationUpdateData`, сохранение `DetectionSnapshot` / `SuppressNearbyDetection`, `realDt` тайминги, гистерезис `5%`, пауза таймера при ударе, cosave `'RFLX'`, логирование `reflexSkip`), а также полировка кинжала (откат и возврат очков/покрова при заблокированном пути `Shadow Blink` + ожидание доставания кинжала в `ShadowBlinkDelay`).
+- **Текущая веха:** `Этап 12.3` (`DONE`) — выполнено полное ревью кода (7 фиксов безопасности, геймплея и консистентности), интегрирован автономный 3D объёмный чёрный **«Тёмный туман»** (`VolumetricMistPass`, адаптация `FogManager` с вшитым HLSL и динамическим разрезанием от взмахов/`Shadow Dash`/`Shadow Blink`, fallback в `D3D11DecalPass`), синхронизирована вся документация и создан пошаговый [docs/MANUAL_TEST_CHECKLIST.md](MANUAL_TEST_CHECKLIST.md).
 - **Автономность:** `ShadowsInTheDarkness.dll` полностью независим от `SOF9.dll` / `SOF9.esp` и от `WizardingTraversal.esl` (использует собственный минимальный `ShadowsInTheDarkness.esl`, 0 слотов ESP, мастер только `Skyrim.esm`).
 - **Единая команда проверки:** `.\tools\Dev.ps1 check`
 - **Блокеры:** нет.
@@ -13,7 +13,7 @@
   - Добавлен Papyrus API: `scripts/Source/ShadowsInTheDarkness.psc` + скомпилирован `scripts/ShadowsInTheDarkness.pex` (`StartOpenStealth`, `StopOpenStealth`, `ToggleOpenStealth`, `IsOpenStealthActive`, `GetRemainingDuration`, `GetRemainingCooldown`, `GetMaxThreatProgress`, `IsAmbushWindowOpen`), зарегистрирован через `SKSE::GetPapyrusInterface()->Register(...)` в `src/Plugin.cpp`.
   - Добавлен 5-й инвариант `papyrus_sync` в `tools/VerifyInvariants.py`, команда `.\tools\Dev.ps1 papyrus` и деплой/упаковка `Scripts/ShadowsInTheDarkness.pex` + `Scripts/Source/ShadowsInTheDarkness.psc`.
 - **Фактически запущенные автоматические проверки:**
-  - `.\tools\Dev.ps1 check` — **5/5 инвариантов пройдено**, сборка всех 3 таргетов под `/W4 /WX` (0 ошибок, 0 предупреждений), `ShadowsInTheDarkness.Tests` (**1472 assertions passed, 0 failed**).
+  - `.\tools\Dev.ps1 check` — **5/5 инвариантов пройдено**, сборка всех 3 таргетов под `/W4 /WX` (0 ошибок, 0 предупреждений), `ShadowsInTheDarkness.Tests` (**1547 assertions passed, 0 failed**).
 
 ## Подтверждено в реальной / ручной проверке (Skyrim SE `1.5.97`, MO2 `SBORKA`)
 - Прогоны #1–#5 (Этапы 3.1–4.1 + визуал): подтверждены работа хуков, D3D11 постпроцесса, десатурации, мультипликативного освещения земли, тени-фантома, проверки меча и `Shadow Dash`.
@@ -29,6 +29,11 @@
 
 - **Этап 12.2 (фокус на кинжалах, отключение мечей, фикс `Reflex Window` Slow-Mo):** мечи отключены по умолчанию (`EnableSwordNightBlade=0`, `AllowSwordsInShroud=0`), `Reflex Window` исправлен по результатам живого лога (`Белый медведь`) и RE `SkyrimSE.exe` 1.5.97 (`ID 43103`/`32029`/`62114`), добавлены откат заблокированного `Shadow Blink` и ожидание доставания кинжала. Задеплоено в `D:\Games\stb\[STB] Mod Organizer\mods\ShadowsInTheDarkness` (профиль `STB`); ожидает ручной проверки в игре.
 
+- **Этап 12.3 (код-ревью + объёмный чёрный `Dark Mist` + доки + чеклист):**
+  - Закрыты 7 находок ревью: `EnemySensor::SampleWorldDetection` (`entry.second->target == playerHandle`), `SneakStateEmulation::MoveModeBitsHook` (`!IsSwimming() && !IsOnMount()`), взаимное исключение `DirectionalDash`/`ShadowDash`, возврат `80` очков при поздней отмене `Shadow Blink` (`RefundLateAbortedShadowBlink`), `g_speedBoostCompensateTimeScale = !config.ambushSlowMo`, `lightRadiusMult_` в `OnPlayerAttack`, трамплин `1024 B`.
+  - Встроен автономный D3D11 compute pass `VolumetricMistPass` (адаптация `FogManager`, `REL::ID(100430) + 0x1F0`, half-res raymarch + bilateral composite, чистое Beer-Lambert поглощение в чёрный обсидиановый дым, отблески от `sunLight` и до `8` `BSLight`, прозрачный пузырь `78 u`, возмущения от взмахов/`Shadow Dash`/`Shadow Blink`, fallback на сферы в `D3D11DecalPass`).
+  - Синхронизированы `README.md` и `docs/*` (убраны битые ссылки на удалённый `GDDv03.md`), добавлен [MANUAL_TEST_CHECKLIST.md](MANUAL_TEST_CHECKLIST.md). Задеплоено в `D:\Games\stb\[STB] Mod Organizer\mods\ShadowsInTheDarkness` (профиль `STB`); ожидает ручного прогона.
+
 ## Следующие шаги
-1. Проверить в игре (`STB` MO2): кейсы `OS-10..OS-14` с фокусом на кинжалах — `Reflex Window` против ищущих и спокойных врагов (включая `Shadow Blink` + парный бэкстаб в слоу-мо), `Shadow Blink` в стену (возврат очков и `Shroud`), вход в `Shadow Blink` с убранным кинжалом, отсутствие мечей в `Shroud`/`DebugMenu`.
-2. Следующие крупные этапы по `GDDv04.md`: полировка кинжалов, `Этап 10` (фантом на удержание `X` `0.35 с`), `Этап 12.3` (тактический лук), `Этап 13` (ветка Скрытности + кейворды `SITD_*`). Мечи `[NightBlade]` временно в бэклоге.
+1. Пройти [MANUAL_TEST_CHECKLIST.md](MANUAL_TEST_CHECKLIST.md) в игре (`STB` MO2) и подтвердить стабильность кор-механик кинжала, `Reflex Window`, глаз обнаружения и нового чёрного тумана.
+2. После проверки — **`Этап 12.4`** (ручной каст «Тёмного тумана» удержанием `X` по [GDDv04.md](GDDv04.md) + правки по результатам прогона), затем **`Этап 13`** (ветка Скрытности и кейворды `SITD_*`), далее на выбор **`Этап 12.5`** (тактический лук) или **`Этап 10`** (бессмертный фантом). Мечи `[NightBlade]` остаются в ящике.

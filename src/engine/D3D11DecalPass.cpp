@@ -354,8 +354,8 @@ float4 PSMain(VSOut input) : SV_Target
         }
     }
 
-    // 2b. Analytic volumetric 3D Dark Mist spheres (visible both inside and after Shroud ends).
-    if (mistCount > 0u) {
+    // 2b. Analytic volumetric 3D Dark Mist fallback spheres (skipped when VolumetricMistPass rendered real 3D mist).
+    if (mistCount > 0u && g_ReflexParams.w < 0.5) {
         float  rayDepth = (depth > 0.00001 && depth < 0.99995) ? depth : 0.9999;
         float4 ndcRay   = float4(input.uv.x * 2.0 - 1.0, (1.0 - input.uv.y) * 2.0 - 1.0, rayDepth, 1.0);
         float4 relRayH  = mul(g_InvViewProj, ndcRay);
@@ -886,7 +886,7 @@ float4 PSMain(VSOut input) : SV_Target
     gpu->reflexParams[0] = frame.reflexActive ? 1.0f : 0.0f;
     gpu->reflexParams[1] = std::clamp(frame.reflexFrac, 0.0f, 1.0f);
     gpu->reflexParams[2] = static_cast<float>(mistCount);
-    gpu->reflexParams[3] = 0.0f;
+    gpu->reflexParams[3] = frame.skipAnalyticMist ? 1.0f : 0.0f;
 
     std::memcpy(gpu->enemies, frame.enemies.data(), sizeof(gpu->enemies));
     ctx->Unmap(impl_->cb.Get(), 0);

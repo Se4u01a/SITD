@@ -283,6 +283,10 @@ namespace SITD::Domain
     void OnSpotterNonLethalHit(std::uint32_t targetFormId, std::vector<Command>& outCommands);
     // Rolls back a Shadow Blink whose engine-side launch failed (e.g. blocked path): refunds spent points and restores Shroud state.
     bool AbortFailedShadowBlink() noexcept;
+    // Clears pending late-abort blink refund once Shadow Blink has arrived at its destination.
+    void MarkShadowBlinkArrived() noexcept;
+    // Refunds spent Shadow Points when Shadow Blink aborts after the initial vanish delay (blocked path or target lost).
+    bool RefundLateAbortedShadowBlink() noexcept;
 
     struct NightBladeHitResult
     {
@@ -461,6 +465,7 @@ namespace SITD::Domain
     Vec3             reflexSpotterPos_{};
     Command          reflexRevealCmd_{};
     PreBlinkSnapshot lastBlinkRollback_{};
+    float            pendingBlinkRefundCost_{0.0f};
     bool          ambushAvailable_{false};
     float         ambushWindowRemaining_{0.0f};
     std::uint32_t lastAmbushTargetFormId_{0u};

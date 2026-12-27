@@ -220,10 +220,13 @@ namespace SITD::Domain
     config.nightBladeCdReduceOnHitSec    = ClampFinite(config.nightBladeCdReduceOnHitSec, 0.0f, 5.0f, 0.75f);
     config.nightBladeVanishKillsRequired = std::clamp(config.nightBladeVanishKillsRequired, 0u, 10u);
 
-    config.darkMistRadius           = ClampFinite(config.darkMistRadius, 80.0f, 800.0f, 280.0f);
-    config.darkMistDurationSec      = ClampFinite(config.darkMistDurationSec, 0.5f, 30.0f, 4.0f);
-    config.darkMistMaxClouds        = std::clamp(config.darkMistMaxClouds, 1u, 4u);
-    config.darkMistInsideRadiusMult = ClampFinite(config.darkMistInsideRadiusMult, 0.15f, 1.0f, 0.50f);
+    config.darkMistRadius            = ClampFinite(config.darkMistRadius, 80.0f, 800.0f, 280.0f);
+    config.darkMistDurationSec       = ClampFinite(config.darkMistDurationSec, 0.5f, 30.0f, 4.0f);
+    config.darkMistMaxClouds         = std::clamp(config.darkMistMaxClouds, 1u, 4u);
+    config.darkMistInsideRadiusMult  = ClampFinite(config.darkMistInsideRadiusMult, 0.15f, 1.0f, 0.50f);
+    config.darkMistDensity           = ClampFinite(config.darkMistDensity, 0.002f, 0.060f, 0.016f);
+    config.darkMistClearBubbleRadius = ClampFinite(config.darkMistClearBubbleRadius, 0.0f, 300.0f, 78.0f);
+    for (auto& c : config.darkMistColorRGBA) c = ClampFinite(c, 0.0f, 1.0f, 0.02f);
 
     config.markDuration            = ClampFinite(config.markDuration, 0.5f, 30.0f, 5.0f);
     config.markDurationMin         = ClampFinite(config.markDurationMin, 0.5f, 30.0f, 4.0f);
@@ -504,6 +507,10 @@ namespace SITD::Domain
         else if (key == "darkmistdurationsec") cfg.darkMistDurationSec = ParseFloat(val, cfg.darkMistDurationSec);
         else if (key == "darkmistmaxclouds") cfg.darkMistMaxClouds = ParseUInt(val, cfg.darkMistMaxClouds);
         else if (key == "darkmistinsideradiusmult") cfg.darkMistInsideRadiusMult = ParseFloat(val, cfg.darkMistInsideRadiusMult);
+        else if (key == "darkmistvolumetric") cfg.darkMistVolumetric = ParseBool(val, cfg.darkMistVolumetric);
+        else if (key == "darkmistdensity") cfg.darkMistDensity = ParseFloat(val, cfg.darkMistDensity);
+        else if (key == "darkmistclearbubbleradius") cfg.darkMistClearBubbleRadius = ParseFloat(val, cfg.darkMistClearBubbleRadius);
+        else if (key == "darkmistcolorrgba") cfg.darkMistColorRGBA = ParseRGBA(val, cfg.darkMistColorRGBA);
       } else if (section == "shadowmark") {
         if (key == "enableturnslowmark") cfg.enableTurnSlowMark = ParseBool(val, cfg.enableTurnSlowMark);
         else if (key == "markonlyfrombehind") cfg.markOnlyFromBehind = ParseBool(val, cfg.markOnlyFromBehind);

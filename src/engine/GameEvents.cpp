@@ -489,17 +489,19 @@ namespace SITD::Engine
         }
 
         if (g_ignoreSyntheticAnimDepth.load(std::memory_order_acquire) == 0 &&
-            g_callbacks.isNightBladeActive && g_callbacks.isNightBladeActive()) {
-          if (EqualsIgnoreCase(tag, "weaponSwing")) {
+            (EqualsIgnoreCase(tag, "weaponSwing") || EqualsIgnoreCase(tag, "weaponLeftSwing"))) {
+          const bool leftHand = EqualsIgnoreCase(tag, "weaponLeftSwing");
+          if (g_callbacks.onWeaponSwing) {
             QueueOnMainThread([]() {
-              if (g_callbacks.onNightBladeSwing) {
-                g_callbacks.onNightBladeSwing(false);
+              if (g_callbacks.onWeaponSwing) {
+                g_callbacks.onWeaponSwing();
               }
             });
-          } else if (EqualsIgnoreCase(tag, "weaponLeftSwing")) {
-            QueueOnMainThread([]() {
+          }
+          if (g_callbacks.isNightBladeActive && g_callbacks.isNightBladeActive()) {
+            QueueOnMainThread([leftHand]() {
               if (g_callbacks.onNightBladeSwing) {
-                g_callbacks.onNightBladeSwing(true);
+                g_callbacks.onNightBladeSwing(leftHand);
               }
             });
           }

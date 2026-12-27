@@ -1,6 +1,6 @@
 # Архитектура системы — ShadowsInTheDarkness (`SITD`)
 
-> **Статус документа:** `Этап 12.2` — мечи `[NightBlade]` переведены в спящий режим по умолчанию (`0`), `Reflex Window` Slow-Mo исправлен под реальный SE `1.5.97` (`ReflexAllowInCombat`, разделение `CloseActivation` / alarm `High Alert`, обход `ID 32029` `VATS+0x80` + lockstep парного бэкстаба, сохранение `DetectionSnapshot`, `realDt`, cosave `'RFLX'`), добавлены `AbortFailedShadowBlink` и `waitingForWeaponDraw_`.
+> **Статус документа:** `Этап 12.3` — 7 исправлений код-ревью (`EnemySensor` handle fix, `MoveModeBitsHook` swim/mount, взаимное исключение `ShadowDash`/`DirectionalDash`, возврат очков при поздней отмене блинка, `AmbushSlowMo`, `lightRadiusMult_`, трамплин `1024 B`), автономный 3D объёмный чёрный `Dark Mist` (`VolumetricMistPass`, адаптация `FogManager`) и синхронизация документации.
 
 ---
 
@@ -34,10 +34,11 @@
 |    AmbushWindow, ShadowDash)  |             | - FrameHook + GameEvents       [OK] |
 | - BackstabDebuff         [OK] |             | - StealthForms + HavokRay      [OK] |
 | - DarkMist               [OK] |             | - StealthAudio + BlinkVfx      [OK] |
-| - NightBlade             [OK] |             | - NightBladeController         [OK] |
-| - ShadowPoints           [OK] |             | - BackstabDebuffController     [OK] |
-|                               |             | - SneakStateEmulation          [OK] |
-|                               |             | - DirectionalDash (X+X)        [OK] |
+| - VolumetricMistLayout   [OK] |             | - VolumetricMistPass (D3D11CS) [OK] |
+| - MistCameraMath         [OK] |             | - NightBladeController         [OK] |
+| - MistDisturbances       [OK] |             | - BackstabDebuffController     [OK] |
+| - NightBlade             [OK] |             | - SneakStateEmulation          [OK] |
+| - ShadowPoints           [OK] |             | - DirectionalDash (X+X)        [OK] |
 |                               |             | - AmbushSystem + ShadowDash    [OK] |
 | - OpenStealthRenderData  [OK] |---frame---->| - IOpenStealthRenderer         [OK] |
 |                               |             |   -> D3D11DecalPass (Z-buf)    [OK] |
@@ -86,11 +87,14 @@
    - `ShadowBlink` сохраняет `PreBlinkSnapshot` для отката `AbortFailedShadowBlink()` при заблокированном пути и ждёт завершения доставания убранного кинжала (`waitingForWeaponDraw_`) внутри `ShadowBlinkDelay`.
    - `NightBlade` (`src/domain/NightBlade.{h,cpp}`) + `NightBladeController` (`src/engine/NightBladeController.{h,cpp}`): временно отключены по умолчанию (`EnableSwordNightBlade=0`, `AllowSwordsInShroud=0`), код и тесты сохранены под флагами.
    - `ImGuiOpenStealthRenderer`: векторная лемниската `DrawInfinitySymbol` вместо `"INF"`, фиолетово-индиговый оттенок авто-фокуса для профиля `Sword`, внеэкранная дуга-указатель `REFLEX` с треугольным маркером и компактная полоса `NIGHTBLADE` с ромбами-индикаторами фрагов над полосой `Shroud` (плоские 2D-полигоны дуг удалены в пользу 3D-волны `NightBladeWave.nif`).
-   - `D3D11DecalPass` расширен `g_MistSpheres[4]`, `g_MistFades`, `g_ReflexParams` и битом `8u` (`isReflexSpotter`): подавляет `sdPie`-конусы внутри тумана, рисует аналитические объёмные сферы тумана (включая период после выхода из `Shroud`) и багрово-золотую пульсацию виньетки во время `Reflex Window`.
+   - `D3D11DecalPass` расширен `g_MistSpheres[4]`, `g_MistFades`, `g_ReflexParams` и битом `8u` (`isReflexSpotter`): подавляет `sdPie`-конусы внутри тумана, рисует аналитические объёмные сферы тумана **только как fallback** при `skipAnalyticMist == false` (`gpu->reflexParams[3] < 0.5`) и багрово-золотую пульсацию виньетки во время `Reflex Window`.
+   - `VolumetricMistPass` (`src/engine/VolumetricMistPass.{h,cpp}`, адаптация `FogManager`, **0** внешних зависимостей): 17-й `write_call<5>` хук (`trampolineSize = 1024 B`, `REL::ID(100430) + 0x1F0`, проверка опкода `0xE8`) перед HDR tonemapping / upscaling Community Shaders. Встраивает HLSL (`RaymarchFogCS` half-res + `CompositeFogCS` full-res bilateral upsample, без white-fog `luminanceLoss`, чистое Beer-Lambert поглощение + восходящая конвекция + отблески `sunLight` и до `8` `BSLight`), проверяет `offsetof(CameraStateData, camViewData) == 0x10` и `posAdjust == 0x260`, имеет мгновенный idle fast-path при `volumeCount == 0` и полное сохранение/восстановление CS-состояния. Динамические возмущения (`MistDisturbances`) создаются от `GameEvents::onWeaponSwing`, `DirectionalDash` и старта/прибытия `Shadow Blink`.
+   - В `EnemySensor::SampleWorldDetection` исправлен поиск в `high->knowledgeArray` (`entry.second->target == playerHandle` вместо `entry.first == playerId`).
+   - В `Plugin.cpp` `ExecuteShadowDash` сбрасывает `directionalDash`, а `ExecuteDirectionalDash` блокируется при `dash.IsBusyWithAmbush()`. `ShadowDash::Tick` сообщает `ShadowBlinkTickEvent` (`Arrived` / `AbortedTargetLost` / `AbortedPathBlocked`) для точного возврата Очков тьмы (`RefundLateAbortedShadowBlink`) и отключает компенсацию timeScale при `ambushSlowMo=1`.
 9. **Эмуляция скрытности стоя (`SneakStateEmulation`, `Skyrim SE 1.5.97`, `[OK]`):**
    - Управляется флагом `[Shroud] CountAsSneaking = 1` (активна во время `Shroud of Shadow` и `AmbushWindow` при `ApplySneakAttack = 1`).
    - 6 точечных `write_call<5>` хуков (с RAII `thread_local int g_bypassDepth`):
-     - `REL::ID(21118) + 0x30` (`GameFunc__native::IsSneaking` → `DoGetMoveModeBits(rcx, 0x200)` без разыменования `a_state`, т.к. `ID 21118` передаёт `(ActorState*)0xB8` для null/non-Actor — все `TESCondition` перков, заклинаний, магических эффектов, диалогов, AI-пакетов и консоли);
+     - `REL::ID(21118) + 0x30` (`GameFunc__native::IsSneaking` → `DoGetMoveModeBits(rcx, 0x200)` без разыменования `a_state`, т.к. `ID 21118` передаёт `(ActorState*)0xB8` для null/non-Actor — с проверкой `!a_state->IsSwimming() && !player->IsOnMount()`, единой с `ActorIsSneakingHook`);
      - `REL::ID(54156) + 0x19` (`papyrus__Actor::IsSneaking` → `DoGetMoveModeBits` — все Papyrus-скрипты `Actor.IsSneaking()`);
      - `REL::ID(42844) + 0x1A9` (`CalculateCriticalAndSneakAttack` → `Actor::IsSneaking`) и `REL::ID(43089) + 0x143` (`VATS` sneak attack → `Actor::IsSneaking`) — **только** боевые сник-атаки (глобальный `ID 19632` убран, поэтому карманная кража/воровство и поведение напарников остаются привязанными к реальному присяду);
      - `REL::ID(24067) + 0x31` (`TESIdleForm::CheckIdleTree` → `TESCondition::IsTrue(cond, params)`) и `REL::ID(24069) + 0x25` (`TESIdleForm::CheckConditions` → `TESCondition::IsTrue(cond, subj, target)`) — обход эмуляции внутри условий idle-анимаций, чтобы `IdleSneakStart` (`IsSneaking == 0.0`) и `IdleSneakStop` (`IsSneaking == 1.0`) всегда видели реальный присяд и позволяли садиться/вставать на `Ctrl`.

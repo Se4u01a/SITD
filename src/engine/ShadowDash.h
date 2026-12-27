@@ -14,6 +14,14 @@ namespace SITD::Engine
   class PhantomVisualAdapter;
   class StealthAudio;
 
+  enum class ShadowBlinkTickEvent : std::uint8_t
+  {
+    None = 0,
+    Arrived,
+    AbortedTargetLost,
+    AbortedPathBlocked,
+  };
+
   // Shadow Blink / Through-Rush & Non-Lethal Paired Backstab controller:
   //   1. Instant Shadow Blink behind target using internal ShadowsInTheDarkness.esl Flash Apparation VFX
   //      (graceful vanilla dark-smoke fallback if the internal ESL is disabled), OR rapid through-rush (ShadowBlink=0).
@@ -55,7 +63,8 @@ namespace SITD::Engine
       PhantomVisualAdapter*            phantom,
       StealthAudio*                    audio,
       BackstabDebuffController*        debuffs,
-      bool                             isAmbushWindowOpen);
+      bool                             isAmbushWindowOpen,
+      ShadowBlinkTickEvent*            outBlinkEvent = nullptr);
 
     void RestoreWeaponSpeed(RE::PlayerCharacter* player) noexcept;
     void Reset(RE::PlayerCharacter* player = nullptr, StealthAudio* audio = nullptr) noexcept;

@@ -195,9 +195,9 @@ namespace SITD::Engine
     const RE::NiPoint3 playerPos  = player->GetPosition();
     const Domain::Vec3 playerFoot = ToVec3(playerPos);
     const Domain::Vec3 playerHead{playerPos.x, playerPos.y, playerPos.z + 110.0f};
-    const float        radiusSq   = scanRadius * scanRadius;
-    const auto         playerId   = player->GetFormID();
-    auto*              parentCell = player->GetParentCell();
+    const float            radiusSq     = scanRadius * scanRadius;
+    const auto             playerHandle = player->GetHandle();
+    auto*                  parentCell   = player->GetParentCell();
     RE::bhkWorld*      world      = parentCell ? parentCell->GetbhkWorld() : nullptr;
 
     bool playerInMist = false;
@@ -236,7 +236,7 @@ namespace SITD::Engine
       if (const auto* high = actor->GetHighProcess()) {
         RE::BSReadLockGuard knowledgeGuard(high->knowledgeLock);
         for (const auto& entry : high->knowledgeArray) {
-          if (entry.first == playerId && entry.second && entry.second->detectionState) {
+          if (entry.second && entry.second->target == playerHandle && entry.second->detectionState) {
             hasKnowledgeEntry = true;
             knowledgeLevel    = entry.second->detectionState->level;
             knowledgeLOS      = (entry.second->detectionState->hasLOS != 0u);

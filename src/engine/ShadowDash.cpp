@@ -847,7 +847,7 @@ namespace SITD::Engine
     target->GetActorRuntimeData().boolFlags.reset(RE::Actor::BOOL_FLAGS::kIsInKillMove);
 
     g_speedBoostMult.store(std::clamp(config.ambushPairedSpeed, 0.5f, 4.0f), std::memory_order_relaxed);
-    g_speedBoostCompensateTimeScale.store(true, std::memory_order_release);
+    g_speedBoostCompensateTimeScale.store(!config.ambushSlowMo, std::memory_order_release);
     g_speedBoostVictimFormId.store(target->GetFormID(), std::memory_order_release);
 
     if (config.ambushSlowMo) {
@@ -1203,8 +1203,12 @@ namespace SITD::Engine
     PhantomVisualAdapter*            /*phantom*/,
     StealthAudio*                    audio,
     BackstabDebuffController*        debuffs,
-    bool                             isAmbushWindowOpen)
+    bool                             isAmbushWindowOpen,
+    ShadowBlinkTickEvent*            outBlinkEvent)
   {
+    if (outBlinkEvent) {
+      *outBlinkEvent = ShadowBlinkTickEvent::None;
+    }
     const auto  now      = Clock::now();
     const float unscaled = (std::isfinite(realDt) && realDt > 0.0f) ? realDt : dt;
 
@@ -1284,12 +1288,18 @@ namespace SITD::Engine
       }
       auto* target = RE::TESForm::LookupByID<RE::Actor>(targetFormId_);
       if (!target || target->IsDead() || target->IsDisabled() || !target->Is3DLoaded()) {
+        if (outBlinkEvent) {
+          *outBlinkEvent = ShadowBlinkTickEvent::AbortedTargetLost;
+        }
         Reset(player, audio);
         return;
       }
       auto* playerCell = player->GetParentCell();
       auto* targetCell = target->GetParentCell();
       if (!playerCell || !targetCell || (playerCell->IsInteriorCell() && playerCell != targetCell)) {
+        if (outBlinkEvent) {
+          *outBlinkEvent = ShadowBlinkTickEvent::AbortedTargetLost;
+        }
         Reset(player, audio);
         return;
       }
@@ -1366,6 +1376,9 @@ namespace SITD::Engine
             "ShadowBlink aborted at arrival: destination blocked around '{}' (0x{:08X})",
             target->GetName(),
             target->GetFormID());
+          if (outBlinkEvent) {
+            *outBlinkEvent = ShadowBlinkTickEvent::AbortedPathBlocked;
+          }
           Reset(player, audio);
           return;
         }
@@ -1373,6 +1386,9 @@ namespace SITD::Engine
 
         player->SetPosition(dest, true);
         prevPos_ = dest;
+        if (outBlinkEvent) {
+          *outBlinkEvent = ShadowBlinkTickEvent::Arrived;
+        }
         ExecuteArrival(player, target, dest, config, audio, debuffs);
       }
       return;

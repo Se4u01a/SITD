@@ -41,7 +41,9 @@ namespace SITD::Engine
           // Pointer equality ONLY — never dereference a_state! GameFunc__native::IsSneaking (ID 21118)
           // passes (ActorState*)0xB8 when a condition runs on a null or non-Actor subject.
           if (player && a_state != nullptr && a_state == player->AsActorState()) {
-            return true;
+            if (!a_state->IsSwimming() && !player->IsOnMount()) {
+              return true;
+            }
           }
         }
         return original(a_state, a_bits);

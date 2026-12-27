@@ -2,6 +2,7 @@
 #include "engine/DebugMenu.h"
 
 #include "engine/SMFBridge.h"
+#include "engine/VolumetricMistPass.h"
 
 namespace SITD::Engine
 {
@@ -262,6 +263,22 @@ namespace SITD::Engine
             changed                      = true;
           }
           changed |= api.sliderFloat("Enemy Inside Mist Radius Mult", &g_uiConfig.darkMistInsideRadiusMult, 0.15f, 1.0f, "%.2fx", 0);
+          changed |= api.checkbox("Volumetric 3D Black Smoke (D3D11 CS)", &g_uiConfig.darkMistVolumetric);
+          if (g_uiConfig.darkMistVolumetric) {
+            changed |= api.sliderFloat("Volumetric Smoke Density", &g_uiConfig.darkMistDensity, 0.002f, 0.060f, "%.3f", 0);
+            changed |= api.sliderFloat("Clear Camera Bubble (u)", &g_uiConfig.darkMistClearBubbleRadius, 0.0f, 300.0f, "%.0f", 0);
+            if (api.colorEdit4) {
+              changed |= api.colorEdit4("Mist Smoke Color", g_uiConfig.darkMistColorRGBA.data(), SMF::kColorEditNoInputs);
+            }
+            const auto md = VolumetricMistPass::GetSingleton().GetDiagnostics();
+            api.text(
+              "Mist CS: hook=%s shaders=%s targets=%s frames=%llu lights=%u",
+              md.hookInstalled ? "ok" : "no",
+              md.shadersReady ? "ok" : "no",
+              md.targetsReady ? "ok" : "no",
+              static_cast<unsigned long long>(md.renderedFrames),
+              md.lastPointLights);
+          }
         }
       }
 

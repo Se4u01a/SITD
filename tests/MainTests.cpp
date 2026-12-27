@@ -3,9 +3,12 @@
 #include "domain/BackstabDebuff.h"
 #include "domain/DetectionFormula.h"
 #include "domain/DetectionSnapshot.h"
+#include "domain/MistCameraMath.h"
+#include "domain/MistDisturbances.h"
 #include "domain/NightBlade.h"
 #include "domain/OpenStealthConfig.h"
 #include "domain/OpenStealthController.h"
+#include "domain/VolumetricMistLayout.h"
 
 #include <cmath>
 #include <iostream>
@@ -4104,6 +4107,170 @@ DetectionEyeScale=5.0
     cmds.clear();
     EXPECT(oCtrl.ToggleHotkey(cmds, true) == StartResult::Accepted);
   }
+
+  void TestVolumetricMistAndLateBlinkRefund()
+  {
+    using namespace SITD::Domain;
+
+    // 1. New [DarkMist] INI keys parsing & sanitization.
+    const OpenStealthConfig defaults{};
+    EXPECT(defaults.darkMistVolumetric);
+    EXPECT(NearlyEqual(defaults.darkMistDensity, 0.016f));
+    EXPECT(NearlyEqual(defaults.darkMistClearBubbleRadius, 78.0f));
+    EXPECT(NearlyEqual(defaults.darkMistColorRGBA[0], 0.022f));
+    EXPECT(NearlyEqual(defaults.darkMistColorRGBA[1], 0.018f));
+    EXPECT(NearlyEqual(defaults.darkMistColorRGBA[2], 0.042f));
+    EXPECT(NearlyEqual(defaults.darkMistColorRGBA[3], 1.0f));
+
+    const auto parsed = ParseIniConfig(
+      "[DarkMist]\n"
+      "DarkMistVolumetric = 0\n"
+      "DarkMistDensity = 0.25\n"
+      "DarkMistClearBubbleRadius = 420.0\n"
+      "DarkMistColorRGBA = 0.05, 0.04, 0.10, 0.90\n");
+    EXPECT(!parsed.darkMistVolumetric);
+    EXPECT(NearlyEqual(parsed.darkMistDensity, 0.060f));
+    EXPECT(NearlyEqual(parsed.darkMistClearBubbleRadius, 300.0f));
+    EXPECT(NearlyEqual(parsed.darkMistColorRGBA[0], 0.05f));
+    EXPECT(NearlyEqual(parsed.darkMistColorRGBA[2], 0.10f));
+    EXPECT(NearlyEqual(parsed.darkMistColorRGBA[3], 0.90f));
+
+    // 2. BuildGpuMistBuffer packing, fade-in/out, linear RGB conversion, and 16-volume cap.
+    std::vector<DarkMistCloudVisual> emptyClouds;
+    const auto                       emptyBuf = BuildGpuMistBuffer(emptyClouds, defaults, 1.5f);
+    EXPECT(emptyBuf.volumeCount == 0u);
+    EXPECT(NearlyEqual(emptyBuf.timeSeconds, 1.5f));
+
+    std::vector<DarkMistCloudVisual> clouds{
+      DarkMistCloudVisual{{100.0f, 200.0f, 155.0f}, 280.0f, 2.0f, 4.0f},  // fully faded in & out
+      DarkMistCloudVisual{{0.0f, 0.0f, 55.0f}, 280.0f, 3.85f, 4.0f},      // mid fade-in (0.15/0.30 = 0.5)
+      DarkMistCloudVisual{{0.0f, 0.0f, 55.0f}, 280.0f, 0.425f, 4.0f},     // mid fade-out (0.425/0.85 = 0.5)
+    };
+    const auto buf = BuildGpuMistBuffer(clouds, defaults, 12.0f);
+    EXPECT(buf.volumeCount == 3u);
+    EXPECT(NearlyEqual(buf.volumes[0].centerAndRadius.z, 100.0f));  // baseZ = center.z - 55
+    EXPECT(NearlyEqual(buf.volumes[0].centerAndRadius.w, 280.0f));
+    EXPECT(NearlyEqual(buf.volumes[0].heightAndDensity.z, defaults.darkMistDensity));
+    EXPECT(NearlyEqual(buf.volumes[0].shapeAndMisc.z, defaults.darkMistClearBubbleRadius));
+    EXPECT(NearlyEqual(buf.volumes[0].colorAndWeight.w, 1.0f));
+    EXPECT(buf.volumes[0].colorAndWeight.x < defaults.darkMistColorRGBA[0]);  // linear < sRGB
+    EXPECT(NearlyEqual(buf.volumes[1].colorAndWeight.w, 0.5f, 0.01f));
+    EXPECT(NearlyEqual(buf.volumes[2].colorAndWeight.w, 0.5f, 0.01f));
+
+    std::vector<DarkMistCloudVisual> manyClouds(20u, clouds[0]);
+    EXPECT(BuildGpuMistBuffer(manyClouds, defaults, 0.0f).volumeCount == kMaxGpuMistVolumes);
+
+    // 3. MistCameraMath row-major, column-major transposed, and singular matrix handling.
+    // Camera looking along +Y (fov ~90 deg, near=10, far=1000): x_ndc = x/y, y_ndc = z/y, z_ndc = A + B/y.
+    constexpr float             kA = 1000.0f / 990.0f;
+    constexpr float             kB = -10000.0f / 990.0f;
+    const std::array<float, 16> rowVp{
+      1.0f, 0.0f, 0.0f, 0.0f,
+      0.0f, 0.0f, 1.0f, 0.0f,
+      0.0f, kA,   0.0f, kB,
+      0.0f, 1.0f, 0.0f, 0.0f,
+    };
+    const Float4 fwd{0.0f, 1.0f, 0.0f, 0.0f};
+    const auto   resRow = BuildValidatedRowMajorInvViewProj(rowVp, fwd);
+    EXPECT(resRow.valid);
+    EXPECT(!resRow.transposedInput);
+    EXPECT(resRow.forwardDot > 0.99f);
+
+    std::array<float, 16> colVp{};
+    for (std::size_t r = 0; r < 4; ++r) {
+      for (std::size_t c = 0; c < 4; ++c) {
+        colVp[r * 4 + c] = rowVp[c * 4 + r];
+      }
+    }
+    const auto resCol = BuildValidatedRowMajorInvViewProj(colVp, fwd);
+    EXPECT(resCol.valid);
+    EXPECT(resCol.transposedInput);
+    EXPECT(resCol.forwardDot > 0.99f);
+
+    const std::array<float, 16> singular{};
+    EXPECT(!BuildValidatedRowMajorInvViewProj(singular, fwd).valid);
+
+    // 4. MistDisturbanceTracker overlap filtering, fade, cap eviction, and reset.
+    MistDisturbanceTracker tracker;
+    std::vector<DarkMistCloudVisual> oneCloud{
+      DarkMistCloudVisual{{0.0f, 0.0f, 55.0f}, 280.0f, 4.0f, 4.0f},
+    };
+    EXPECT(!tracker.Add(MistDisturbanceEvent{{5000.0f, 0.0f, 55.0f}, {5050.0f, 0.0f, 55.0f}, 50.0f, 1.0f, 1.0f}, oneCloud));
+    EXPECT(tracker.ActiveCount() == 0u);
+    EXPECT(tracker.Add(MistDisturbanceEvent{{0.0f, 0.0f, 55.0f}, {60.0f, 0.0f, 55.0f}, 90.0f, 1.0f, 1.0f}, oneCloud));
+    EXPECT(tracker.ActiveCount() == 1u);
+    tracker.Tick(0.5f);
+    const auto midGpu = tracker.BuildGpuBuffer();
+    EXPECT(midGpu.disturbanceCount == 1u);
+    EXPECT(NearlyEqual(midGpu.disturbances[0].endAndStrength.w, 0.5f, 0.01f));
+    tracker.Tick(0.6f);
+    EXPECT(tracker.ActiveCount() == 0u);
+
+    for (std::uint32_t i = 0; i < kMaxGpuMistDisturbances + 4u; ++i) {
+      EXPECT(tracker.Add(MistDisturbanceEvent{{0.0f, 0.0f, 55.0f}, {10.0f, 0.0f, 55.0f}, 80.0f, 1.0f, 2.0f}, oneCloud));
+    }
+    EXPECT(tracker.ActiveCount() == kMaxGpuMistDisturbances);
+    tracker.Reset();
+    EXPECT(tracker.ActiveCount() == 0u);
+
+    // 5. OpenStealthController::RefundLateAbortedShadowBlink (no double refund after arrival).
+    OpenStealthConfig bCfg{};
+    bCfg.shadowScaleMaxWithSneak     = false;
+    bCfg.maxShadowPoints             = 100.0f;
+    bCfg.shadowBlinkCost             = 80.0f;
+    bCfg.enableAutoFocus             = true;
+    bCfg.autoFocusDuration           = 0.10f;
+    bCfg.shadowBlinkAllowOutOfShroud = true;
+    bCfg.requireDagger               = false;
+    bCfg.shadowBlinkScaleWithSneak   = false;
+    bCfg.shadowDashMaxDistance       = 600.0f;
+    bCfg.ambushWindow                = 0.45f;
+
+    OpenStealthController bCtrl(bCfg);
+    std::vector<Command>  cmds;
+    FrameInput            fIn{};
+    fIn.deltaSeconds                  = 0.20f;
+    fIn.realDeltaSeconds              = 0.20f;
+    fIn.playerPosition                = {0.0f, 0.0f, 0.0f};
+    fIn.hasValidAmbushWeapon          = true;
+    fIn.weaponProfile                 = StealthWeaponProfile::Dagger;
+    fIn.hasCrosshairTarget            = true;
+    fIn.crosshairTarget.isValidTarget = true;
+    fIn.crosshairTarget.actorFormId   = 777u;
+    fIn.crosshairTarget.position      = {0.0f, 250.0f, 0.0f};
+    fIn.crosshairTarget.level         = 10.0f;
+    fIn.crosshairTarget.hasLOS        = true;
+    bCtrl.Tick(fIn, cmds);
+    EXPECT(bCtrl.IsFocusReady());
+
+    HotkeyPressContext hCtx{};
+    hCtx.hasValidAmbushWeapon = true;
+    hCtx.weaponProfile        = StealthWeaponProfile::Dagger;
+    cmds.clear();
+    EXPECT(bCtrl.OnHotkeyPress(hCtx, cmds) == StartResult::Accepted);
+    EXPECT(NearlyEqual(bCtrl.GetShadowPoints(), 20.0f));
+    EXPECT(bCtrl.IsAmbushWindowOpen());
+
+    // Advance one frame so immediate pre-launch rollback expires, simulating a late abort during 0.22s vanish.
+    fIn.hasCrosshairTarget = false;
+    bCtrl.Tick(fIn, cmds);
+    EXPECT(!bCtrl.AbortFailedShadowBlink());
+    EXPECT(bCtrl.RefundLateAbortedShadowBlink());
+    EXPECT(NearlyEqual(bCtrl.GetShadowPoints(), 100.0f));
+    EXPECT(!bCtrl.IsAmbushWindowOpen());
+    EXPECT(!bCtrl.RefundLateAbortedShadowBlink());  // no double refund
+
+    // After arrival, late refund must return false.
+    fIn.hasCrosshairTarget = true;
+    bCtrl.Tick(fIn, cmds);
+    EXPECT(bCtrl.IsFocusReady());
+    cmds.clear();
+    EXPECT(bCtrl.OnHotkeyPress(hCtx, cmds) == StartResult::Accepted);
+    EXPECT(NearlyEqual(bCtrl.GetShadowPoints(), 20.0f));
+    bCtrl.MarkShadowBlinkArrived();
+    EXPECT(!bCtrl.RefundLateAbortedShadowBlink());
+    EXPECT(NearlyEqual(bCtrl.GetShadowPoints(), 20.0f));
+  }
 }  // namespace
 
 int main()
@@ -4140,6 +4307,7 @@ int main()
   TestDarkMistGeometryAndDetection();
   TestDetectionEyeAndShroudEntryGate();
   TestSwordNightBladeArchetypeAndCleave();
+  TestVolumetricMistAndLateBlinkRefund();
 
   std::cout << "ShadowsInTheDarkness.Tests: " << g_passed << " assertions passed, " << g_failed << " failed\n";
   return g_failed == 0 ? 0 : 1;
