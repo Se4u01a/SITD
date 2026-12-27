@@ -783,3 +783,17 @@
 - Актуализированы `README.md`, `docs/SPEC.md`, `docs/PLAN.md`, `docs/STATUS.md`, `docs/ARCHITECTURE.md`, `docs/TESTING.md` (удалены битые ссылки на удалённый `GDDv03.md`, заменены устаревшие упоминания `SBORKA` на `STB`, синхронизирован §3 `SPEC.md`).
 - Создан [docs/MANUAL_TEST_CHECKLIST.md](file:///D:/projects/ShadowsInTheDarkness/docs/MANUAL_TEST_CHECKLIST.md) (разделы `0..11`).
 - **Верификация:** `.\tools\Dev.ps1 check` — **5/5 инвариантов**, 3 таргета `/W4 /WX` (0 ошибок/предупреждений), `ShadowsInTheDarkness.Tests`: **1547 assertions passed, 0 failed**.
+
+---
+
+## 2026-12-27 — Фикс визуала `Shroud of Shadow` («полностью чёрный» игрок на `STB`)
+
+- **Диагностика (бинарный разбор `STB.dll` + `SkyrimSE.exe 1.5.97`):**
+  - В `STB.dll` функция `Stealth::SneakVisual::Tick` (`+0x582480`) каждый кадр проверяет реальный бит присяда `player->actorState1.sneaking` (`[player + 0xC0] >> 9 & 1`).
+  - Поскольку `Shroud of Shadow` оставляет игрока стоя (`actorState1.sneaking == 0`), `STB.dll` читает `player->GetAlpha()` (`vtable 0x0E2`, получает `0.55f != 1.0f`) и немедленно вызывает `player->SetAlpha(1.0f)` (`vtable 0x0E1`).
+  - `PlayerVisualController` хукал только `UpdateAlpha` (`0x0E0`), поэтому на 1-м же кадре `alpha` сбрасывалась в `1.0`, и вместе с активным `DA02ArmorShadow` (`0x00081180`, тёмная заливка `RGB(54,54,54)` + `SmokeInky01.dds`) игрок становился полностью непрозрачно-чёрным. При удержании `alpha < 1.0` собственный хук `STB.dll` `Stealth::SneakVisual::PlayerFade` (`+0x582370`) сам улучшает альфа-блендинг 1-го и 3-го лица.
+- **Реализация ([PlayerVisualController.h](file:///D:/projects/ShadowsInTheDarkness/src/engine/PlayerVisualController.h), [PlayerVisualController.cpp](file:///D:/projects/ShadowsInTheDarkness/src/engine/PlayerVisualController.cpp)):**
+  - Добавлен vtable-хук `PlayerCharacter::SetAlpha` (`RE::VTABLE_PlayerCharacter[0]`, слот `0x0E1`, без трамплина): внешние вызовы во время `Shroud of Shadow` клампятся до `<= targetAlpha_` (сохраняя более низкую прозрачность, например невидимость), вне `Shroud` пробрасываются без изменений (присяд-фейд `STB` работает нативно).
+  - Добавлен `ScopedBypassSetAlphaClamp` + `ApplyAlphaInternal` для собственных вызовов `SITD` (`ApplyStealthVisuals`, `UpdateLiveAlpha` из `DebugMenu` / `DirectionalDash`, `RestoreVisuals`, `Reset`).
+  - Обновлена `UpdateAlphaThunk` — вызывает `ApplyAlphaInternal` только если `GetAlpha() > target + 1e-4f`.
+- **Документация:** обновлены [docs/ARCHITECTURE.md](file:///D:/projects/ShadowsInTheDarkness/docs/ARCHITECTURE.md) и [docs/STATUS.md](file:///D:/projects/ShadowsInTheDarkness/docs/STATUS.md).

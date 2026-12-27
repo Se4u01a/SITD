@@ -43,8 +43,11 @@ namespace SITD::Engine
   private:
     void StopTrackedShadowShader(RE::PlayerCharacter* player);
 
+    static void ApplyAlphaInternal(RE::PlayerCharacter* player, float alpha) noexcept;
     static void UpdateAlphaThunk(RE::PlayerCharacter* self);
+    static void SetAlphaThunk(RE::PlayerCharacter* self, float a_alpha);
     static inline REL::Relocation<decltype(UpdateAlphaThunk)> originalUpdateAlpha_;
+    static inline REL::Relocation<decltype(SetAlphaThunk)>    originalSetAlpha_;
 
     std::atomic<bool>  active_{false};
     std::atomic<float> targetAlpha_{1.0f};

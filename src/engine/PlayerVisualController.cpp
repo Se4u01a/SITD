@@ -55,6 +55,19 @@ namespace SITD::Engine
       ScopedSilenceEffectShaderSound(const ScopedSilenceEffectShaderSound&)            = delete;
       ScopedSilenceEffectShaderSound& operator=(const ScopedSilenceEffectShaderSound&) = delete;
     };
+
+    thread_local bool g_bypassSetAlphaClamp{false};
+
+    struct ScopedBypassSetAlphaClamp
+    {
+      bool prev{false};
+
+      ScopedBypassSetAlphaClamp() noexcept : prev(g_bypassSetAlphaClamp) { g_bypassSetAlphaClamp = true; }
+      ~ScopedBypassSetAlphaClamp() noexcept { g_bypassSetAlphaClamp = prev; }
+
+      ScopedBypassSetAlphaClamp(const ScopedBypassSetAlphaClamp&)            = delete;
+      ScopedBypassSetAlphaClamp& operator=(const ScopedBypassSetAlphaClamp&) = delete;
+    };
   }  // namespace
 
   PlayerVisualController& GetPlayerVisualController() noexcept
@@ -66,8 +79,17 @@ namespace SITD::Engine
   {
     REL::Relocation<std::uintptr_t> vtbl{RE::VTABLE_PlayerCharacter[0]};
     originalUpdateAlpha_ = vtbl.write_vfunc(0x0E0, UpdateAlphaThunk);
-    logger::info("Installed PlayerCharacter::UpdateAlpha vtable hook (slot 0x0E0)");
+    originalSetAlpha_    = vtbl.write_vfunc(0x0E1, SetAlphaThunk);
+    logger::info("Installed PlayerCharacter::UpdateAlpha (0x0E0) and SetAlpha (0x0E1) vtable hooks");
     return true;
+  }
+
+  void PlayerVisualController::ApplyAlphaInternal(RE::PlayerCharacter* player, float alpha) noexcept
+  {
+    if (!player) return;
+    const float               clamped = std::clamp(alpha, 0.01f, 1.0f);
+    ScopedBypassSetAlphaClamp bypass;
+    player->SetAlpha(clamped);
   }
 
   void PlayerVisualController::UpdateAlphaThunk(RE::PlayerCharacter* self)
@@ -75,8 +97,23 @@ namespace SITD::Engine
     originalUpdateAlpha_(self);
     if (!self) return;
     if (g_visualController.active_.load(std::memory_order_acquire)) {
-      self->SetAlpha(g_visualController.targetAlpha_.load(std::memory_order_acquire));
+      const float target = g_visualController.targetAlpha_.load(std::memory_order_acquire);
+      if (self->GetAlpha() > target + 1e-4f) {
+        ApplyAlphaInternal(self, target);
+      }
     }
+  }
+
+  void PlayerVisualController::SetAlphaThunk(RE::PlayerCharacter* self, float a_alpha)
+  {
+    float effectiveAlpha = a_alpha;
+    if (self && !g_bypassSetAlphaClamp && g_visualController.active_.load(std::memory_order_acquire)) {
+      const float target = g_visualController.targetAlpha_.load(std::memory_order_acquire);
+      if (!std::isfinite(effectiveAlpha) || effectiveAlpha > target) {
+        effectiveAlpha = target;
+      }
+    }
+    originalSetAlpha_(self, effectiveAlpha);
   }
 
   void PlayerVisualController::ApplyStealthVisuals(
@@ -91,7 +128,7 @@ namespace SITD::Engine
 
     if (!player) return;
 
-    player->SetAlpha(clamped);
+    ApplyAlphaInternal(player, clamped);
 
     StopTrackedShadowShader(player);
     if (!enableShadowShader) return;
@@ -141,7 +178,7 @@ namespace SITD::Engine
     const float clamped = std::clamp(alpha, 0.05f, 1.0f);
     targetAlpha_.store(clamped, std::memory_order_release);
     if (player && active_.load(std::memory_order_acquire)) {
-      player->SetAlpha(clamped);
+      ApplyAlphaInternal(player, clamped);
     }
   }
 
@@ -223,7 +260,7 @@ namespace SITD::Engine
 
     StopTrackedShadowShader(player);
     if (wasActive && player) {
-      player->SetAlpha(1.0f);
+      ApplyAlphaInternal(player, 1.0f);
       player->UpdateAlpha();
     }
   }
@@ -281,7 +318,7 @@ namespace SITD::Engine
     StopTrackedShadowShader(targetPlayer);
     RemoveSpeedBonus(targetPlayer);
     if (targetPlayer) {
-      targetPlayer->SetAlpha(1.0f);
+      ApplyAlphaInternal(targetPlayer, 1.0f);
       targetPlayer->UpdateAlpha();
     }
   }
