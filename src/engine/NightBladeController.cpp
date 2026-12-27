@@ -11,6 +11,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <numbers>
 
 namespace SITD::Engine
 {
@@ -80,6 +81,50 @@ namespace SITD::Engine
         }
       }
       return false;
+    }
+
+    RE::NiMatrix3 BuildWaveRotation(float yaw, float pitch, float roll) noexcept
+    {
+      RE::NiMatrix3 z{};
+      RE::NiMatrix3 x{};
+      RE::NiMatrix3 y{};
+      const float   cz = std::cos(yaw);
+      const float   sz = std::sin(yaw);
+      z.entry[0][0]    = cz;
+      z.entry[0][1]    = sz;
+      z.entry[0][2]    = 0.0f;
+      z.entry[1][0]    = -sz;
+      z.entry[1][1]    = cz;
+      z.entry[1][2]    = 0.0f;
+      z.entry[2][0]    = 0.0f;
+      z.entry[2][1]    = 0.0f;
+      z.entry[2][2]    = 1.0f;
+
+      const float cx = std::cos(pitch);
+      const float sx = std::sin(pitch);
+      x.entry[0][0]  = 1.0f;
+      x.entry[0][1]  = 0.0f;
+      x.entry[0][2]  = 0.0f;
+      x.entry[1][0]  = 0.0f;
+      x.entry[1][1]  = cx;
+      x.entry[1][2]  = -sx;
+      x.entry[2][0]  = 0.0f;
+      x.entry[2][1]  = sx;
+      x.entry[2][2]  = cx;
+
+      const float cy = std::cos(roll);
+      const float sy = std::sin(roll);
+      y.entry[0][0]  = cy;
+      y.entry[0][1]  = 0.0f;
+      y.entry[0][2]  = sy;
+      y.entry[1][0]  = 0.0f;
+      y.entry[1][1]  = 1.0f;
+      y.entry[1][2]  = 0.0f;
+      y.entry[2][0]  = -sy;
+      y.entry[2][1]  = 0.0f;
+      y.entry[2][2]  = cy;
+
+      return z * x * y;
     }
 
     float ComputeSwingYaw(const RE::PlayerCharacter* player) noexcept
@@ -307,23 +352,24 @@ namespace SITD::Engine
 
     swingDebounce_ = kSwingDebounceSec;
 
-    const auto         pos    = player->GetPosition();
-    const Domain::Vec3 origin{pos.x, pos.y, pos.z + 68.0f};
-    const float        yaw    = ComputeSwingYaw(player);
-    const float        range  = Domain::ComputeNightBladeCleaveRangeUnits(config);
-    const float        angle  = std::clamp(config.nightBladeCleaveAngleDeg, 45.0f, 180.0f);
+    const auto  pos   = player->GetPosition();
+    const float yaw   = ComputeSwingYaw(player);
+    const float range = Domain::ComputeNightBladeCleaveRangeUnits(config);
+    const float angle = std::clamp(config.nightBladeCleaveAngleDeg, 45.0f, 180.0f);
 
     if (config.nightBladeVisualArcs) {
-      activeSlashes_.push_back(ActiveSlashArc{
-        .origin     = origin,
-        .yawRad     = yaw,
-        .rangeUnits = range,
-        .angleDeg   = angle,
-        .elapsed    = 0.0f,
-        .duration   = kSlashDurationSec,
-        .leftHand   = leftHand,
-        .variant    = slashCounter_++,
-      });
+      if (auto* cell = player->GetParentCell()) {
+        constexpr float     kDegToRad = std::numbers::pi_v<float> / 180.0f;
+        const float         pitch     = std::clamp(-player->GetAngleX(), -0.55f, 0.55f);
+        const std::uint32_t idx       = slashCounter_++;
+        const float         rollDeg   = ((idx % 3u) == 0u) ? (leftHand ? 18.0f : -18.0f)
+                                                           : (((idx % 3u) == 1u) ? (leftHand ? -18.0f : 18.0f) : 0.0f);
+        const auto          rot       = BuildWaveRotation(yaw, pitch, rollDeg * kDegToRad);
+        const RE::NiPoint3  spawnPos{pos.x + std::sin(yaw) * 24.0f, pos.y + std::cos(yaw) * 24.0f, pos.z + 78.0f};
+        const float         scale     = std::clamp(config.nightBladeCleaveRangeMeters / 3.5f, 0.55f, 2.0f);
+        (void)RE::BSTempEffectParticle::Spawn(
+          cell, 0.58f, "ShadowsInTheDarkness\\NightBladeWave.nif", rot, spawnPos, scale, 7, nullptr);
+      }
     }
 
     pendingWaves_.push_back(PendingCleaveWave{

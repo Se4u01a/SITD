@@ -107,7 +107,6 @@ namespace SITD::Engine
     static constexpr float kFovDecaySec      = 0.22f;
     static constexpr float kSwingDebounceSec = 0.12f;
     static constexpr float kWaveDelaySec     = 0.14f;
-    static constexpr float kSlashDurationSec = 0.36f;
     static constexpr float kPhysHitTtlSec    = 0.28f;
 
     bool          active_{false};

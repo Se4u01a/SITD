@@ -13,8 +13,9 @@ $iniSource = Join-Path $repoRoot "config\ShadowsInTheDarkness.ini"
 $pexSource   = Join-Path $repoRoot "scripts\ShadowsInTheDarkness.pex"
 $pscSource   = Join-Path $repoRoot "scripts\Source\ShadowsInTheDarkness.psc"
 $soundSource = Join-Path $repoRoot "sound\fx\ShadowsInTheDarkness"
-$eslSource   = Join-Path $repoRoot "ShadowsInTheDarkness.esl"
-$meshSource  = Join-Path $repoRoot "meshes\ShadowsInTheDarkness"
+$eslSource     = Join-Path $repoRoot "ShadowsInTheDarkness.esl"
+$meshSource    = Join-Path $repoRoot "meshes\ShadowsInTheDarkness"
+$textureSource = Join-Path $repoRoot "textures\ShadowsInTheDarkness"
 
 if (-not (Test-Path -LiteralPath $dllSource)) {
     throw "ShadowsInTheDarkness.dll not found at '$dllSource'. Build with '.\tools\Dev.ps1 build' first."
@@ -26,8 +27,9 @@ $scriptsDir = Join-Path $modRoot "Scripts"
 $sourceDir  = Join-Path $scriptsDir "Source"
 $soundDir   = Join-Path $modRoot "Sound\fx\ShadowsInTheDarkness"
 $meshDir    = Join-Path $modRoot "Meshes\ShadowsInTheDarkness"
+$textureDir = Join-Path $modRoot "Textures\ShadowsInTheDarkness"
 
-foreach ($dir in @($modRoot, $pluginsDir, $scriptsDir, $sourceDir, $soundDir, $meshDir)) {
+foreach ($dir in @($modRoot, $pluginsDir, $scriptsDir, $sourceDir, $soundDir, $meshDir, $textureDir)) {
     [System.IO.Directory]::CreateDirectory($dir) | Out-Null
 }
 
@@ -55,6 +57,11 @@ if (Test-Path -LiteralPath $eslSource) {
 if (Test-Path -LiteralPath $meshSource) {
     Get-ChildItem -LiteralPath $meshSource -Filter "*.nif" -File | ForEach-Object {
         Copy-Item -LiteralPath $_.FullName -Destination (Join-Path $meshDir $_.Name) -Force
+    }
+}
+if (Test-Path -LiteralPath $textureSource) {
+    Get-ChildItem -LiteralPath $textureSource -Filter "*.dds" -File | ForEach-Object {
+        Copy-Item -LiteralPath $_.FullName -Destination (Join-Path $textureDir $_.Name) -Force
     }
 }
 

@@ -39,10 +39,11 @@ $scriptsDir = Join-Path $stageRoot "Scripts"
 $sourceDir  = Join-Path $scriptsDir "Source"
 $soundDir   = Join-Path $stageRoot "Sound\fx\ShadowsInTheDarkness"
 $meshDir    = Join-Path $stageRoot "Meshes\ShadowsInTheDarkness"
+$textureDir = Join-Path $stageRoot "Textures\ShadowsInTheDarkness"
 $sdkDir     = Join-Path $stageRoot "SDK\include"
 $docsDir    = Join-Path $stageRoot "Docs"
 
-foreach ($dir in @($stageRoot, $pluginsDir, $scriptsDir, $sourceDir, $soundDir, $meshDir, $sdkDir, $docsDir)) {
+foreach ($dir in @($stageRoot, $pluginsDir, $scriptsDir, $sourceDir, $soundDir, $meshDir, $textureDir, $sdkDir, $docsDir)) {
     [System.IO.Directory]::CreateDirectory($dir) | Out-Null
 }
 
@@ -73,6 +74,12 @@ $meshSource = Join-Path $repoRoot "meshes\ShadowsInTheDarkness"
 if (Test-Path -LiteralPath $meshSource) {
     Get-ChildItem -LiteralPath $meshSource -Filter "*.nif" -File | ForEach-Object {
         Copy-Item -LiteralPath $_.FullName -Destination (Join-Path $meshDir $_.Name) -Force
+    }
+}
+$textureSource = Join-Path $repoRoot "textures\ShadowsInTheDarkness"
+if (Test-Path -LiteralPath $textureSource) {
+    Get-ChildItem -LiteralPath $textureSource -Filter "*.dds" -File | ForEach-Object {
+        Copy-Item -LiteralPath $_.FullName -Destination (Join-Path $textureDir $_.Name) -Force
     }
 }
 Copy-Item -LiteralPath (Join-Path $repoRoot "include\ShadowsInTheDarknessAPI.h") -Destination (Join-Path $sdkDir "ShadowsInTheDarknessAPI.h") -Force

@@ -731,3 +731,15 @@
 4. **Гонка `Precision` vs секторная волна и спам логов ([NightBladeController.h](file:///D:/projects/ShadowsInTheDarkness/src/engine/NightBladeController.h), [BackstabDebuffController.cpp](file:///D:/projects/ShadowsInTheDarkness/src/engine/BackstabDebuffController.cpp)):** `kWaveDelaySec` увеличен с `0.06` до `0.14 с`, `kPhysHitTtlSec` — с `0.22` до `0.28 с`, чтобы физический удар `Precision` успевал отметиться до волны; повторное обновление `Shadow Mark` понижено с `info` до `debug`.
 5. **Звук активации ([StealthAudio.cpp](file:///D:/projects/ShadowsInTheDarkness/src/engine/StealthAudio.cpp)):** вместо 4.6-секундного шёпота `MAGPerkShadowWarriorFire2D` используется резкий вшитый свуш `PlayDirectionalDashSound`.
 - **Верификация:** `.\tools\Dev.ps1 check` — **5/5 инвариантов**, `/W4 /WX` 0 предупреждений, `ShadowsInTheDarkness.Tests`: **1430 assertions passed, 0 failed**.
+
+---
+
+## 2026-12-27 — Хотфикс 12.1.2: Нативные 3D-волны **Black Bloodskal** вместо плоских ImGui-дуг «Клинка ночи»
+
+- Добавлен детерминированный сборщик [BuildNightBladeWaveAssets.py](file:///D:/projects/ShadowsInTheDarkness/tools/BuildNightBladeWaveAssets.py) (stdlib Python, BSA v105 + LZ4 Frame декодер): из ванильных `Skyrim - Meshes0.bsa` (`dlc2bloodskalprojhorz.nif`) и `Skyrim - Textures4.bsa` (`gradillusiondark01.dds`, `gradturnundedge.dds`) генерируются 3 автономных ассета без доп. ESM-зависимостей:
+  - `textures/ShadowsInTheDarkness/GradShadowWave.dds` (`21 984 B`, сохранены все альфа-блоки 6 mip-уровней, цвет перекрашен в чёрные чернила -> бездна -> обсидиан);
+  - `textures/ShadowsInTheDarkness/GradShadowEdge.dds` (`21 984 B`, чёрные края -> дымчато-пепельная серебристая кромка по яркости оригинала);
+  - `meshes/ShadowsInTheDarkness/NightBladeWave.nif` (`18 687 B`, сохранён `VaporTileNormal_n.dds` рефракции, все 4 `NiAlphaProperty` переключены с аддитивного `0x100D` на `0x10ED` `SRC_ALPHA / INV_SRC_ALPHA`, `baseColorMult` кромки `8.0 -> 1.8`, дистанция `260 u` / масштаб `1.5 -> 5.8`, частота контроллеров `2.0` -> `0.50 с`).
+- Обновлены [DeployToMO2.ps1](file:///D:/projects/ShadowsInTheDarkness/tools/DeployToMO2.ps1) и [Package.ps1](file:///D:/projects/ShadowsInTheDarkness/tools/Package.ps1) для доставки `Textures\ShadowsInTheDarkness\*.dds`.
+- В [NightBladeController.cpp](file:///D:/projects/ShadowsInTheDarkness/src/engine/NightBladeController.cpp) взмахи спавнят 3D-волну через `RE::BSTempEffectParticle::Spawn` (с наклоном по `pitch = -GetAngleX()` и чередующимся `rollDeg` `±18° / 0°`, масштабирование от `NightBladeCleaveRangeMeters / 3.5`); из [ImGuiOpenStealthRenderer.cpp](file:///D:/projects/ShadowsInTheDarkness/src/engine/ImGuiOpenStealthRenderer.cpp) удалена плоская 2D-отрисовка дуг; обновлён комментарий в [ShadowsInTheDarkness.ini](file:///D:/projects/ShadowsInTheDarkness/config/ShadowsInTheDarkness.ini).
+- **Верификация:** `.\tools\Dev.ps1 check` — **5/5 инвариантов**, `/W4 /WX` 0 предупреждений, `ShadowsInTheDarkness.Tests`: **1430 assertions passed, 0 failed**.

@@ -1109,57 +1109,6 @@ namespace SITD::Engine
       }
     }
 
-    // 2c. 3D NightBlade violet-obsidian shadow slash crescent arcs.
-    if (snap.config.nightBladeVisualArcs && !snap.nightBladeSlashes.empty() && snap.camera.valid) {
-      const auto&   m        = snap.camera.worldToCam;
-      const auto&   port     = snap.camera.port;
-      const float   minW     = snap.camera.nearPlane;
-      constexpr int kArcSegs = 20;
-
-      for (const auto& slash : snap.nightBladeSlashes) {
-        const float p = std::clamp(slash.progress, 0.0f, 1.0f);
-        const float fade = std::clamp(std::min(1.0f, p / 0.12f) * (1.0f - p) * 1.15f, 0.0f, 1.0f);
-        if (fade <= 0.01f || slash.rangeUnits <= 10.0f) {
-          continue;
-        }
-
-        const float outerR    = slash.rangeUnits * (0.38f + 0.66f * std::sqrt(p));
-        const float bandW     = outerR * (0.38f - 0.14f * p);
-        const float innerR    = std::max(10.0f, outerR - bandW);
-        const float halfAngle = std::clamp(slash.fullAngleDeg, 20.0f, 180.0f) * 0.5f * kDegToRad;
-        const float tiltSign  = (slash.leftHand ? -1.0f : 1.0f) * (((slash.variant % 2u) == 0u) ? 1.0f : -1.0f);
-        const float baseZ     = slash.origin.z;
-
-        const SMF::ImU32 bodyCol = SMF::PackRGBA(0.22f, 0.08f, 0.44f, 0.58f * fade);
-        const SMF::ImU32 glowCol = SMF::PackRGBA(0.66f, 0.36f, 1.00f, 0.85f * fade);
-        const SMF::ImU32 edgeCol = SMF::PackRGBA(0.96f, 0.90f, 1.00f, 0.98f * fade);
-
-        Domain::Vec3 prevInner{};
-        Domain::Vec3 prevOuter{};
-        bool         hasPrev = false;
-        for (int s = 0; s <= kArcSegs; ++s) {
-          const float u     = -1.0f + 2.0f * (static_cast<float>(s) / static_cast<float>(kArcSegs));
-          const float angle = slash.yawRad + u * halfAngle;
-          const float taper = std::max(0.08f, std::cos(u * std::numbers::pi_v<float> * 0.48f));
-          const float segIn = outerR - (outerR - innerR) * taper;
-          const float zOff  = tiltSign * u * 18.0f;
-          const float sinA  = std::sin(angle);
-          const float cosA  = std::cos(angle);
-          const Domain::Vec3 curInner{slash.origin.x + sinA * segIn, slash.origin.y + cosA * segIn, baseZ + zOff * 0.85f};
-          const Domain::Vec3 curOuter{slash.origin.x + sinA * outerR, slash.origin.y + cosA * outerR, baseZ + zOff};
-          if (hasPrev) {
-            DrawClippedTriangle3D(api, fg, m, port, minW, vpPos, vpSize, prevInner, prevOuter, curOuter, bodyCol);
-            DrawClippedTriangle3D(api, fg, m, port, minW, vpPos, vpSize, prevInner, curOuter, curInner, bodyCol);
-            DrawClippedSegment3D(api, fg, m, port, minW, vpPos, vpSize, prevOuter, curOuter, glowCol, 7.0f * taper + 2.0f);
-            DrawClippedSegment3D(api, fg, m, port, minW, vpPos, vpSize, prevOuter, curOuter, edgeCol, 2.8f * taper + 1.0f);
-          }
-          prevInner = curInner;
-          prevOuter = curOuter;
-          hasPrev   = true;
-        }
-      }
-    }
-
     if (snap.reflexActive && snap.reflexMaxDuration > 1e-3f && snap.camera.valid) {
       const auto&        m    = snap.camera.worldToCam;
       const auto&        port = snap.camera.port;
