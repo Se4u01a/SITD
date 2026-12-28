@@ -17,6 +17,7 @@ namespace SITD::Domain
     float cooldown{0.0f};
     float combatCooldown{4.0f};
     bool  pauseCooldownWhileActive{true};
+    bool  cooldownOnTimerExpired{false};
     bool  resetCooldownOnKill{true};
     float ambushWindow{0.45f};
     float highAlertDuration{7.0f};
@@ -35,6 +36,7 @@ namespace SITD::Domain
     bool  breakOnSprint{false};
     bool  breakOnSpellCast{true};
     bool  breakOnNonDaggerAttack{true};
+    bool  breakOnAirDaggerSwing{false};
     bool  breakOnActivate{false};
     bool  breakOnDamageTaken{false};
 
@@ -271,6 +273,7 @@ namespace SITD::Domain
     // [Triggers]
     std::uint32_t hotkeyScanCode{45};  // 0x2D = 'X'
     bool          hotkeyCanCancelShroud{false};
+    float         shroudCancelHoldDuration{1.0f};
 
     // [Visual]
     bool                 enableRenderer{true};

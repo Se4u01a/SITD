@@ -139,6 +139,9 @@ namespace SITD::Domain
     darkMistHoldVisualProgress_    = 0.0f;
     darkMistHoldRejected_          = false;
     darkMistHoldConsumed_          = true;
+    shroudCancelHoldElapsed_       = 0.0f;
+    shroudCancelHoldVisualProgress_ = 0.0f;
+    shroudCancelHoldConsumed_      = true;
     lastBreakReason_               = BreakReason::None;
     shadowPoints_.OnEnterShroud(request.isInCombat, config_);
 
@@ -240,6 +243,9 @@ namespace SITD::Domain
         darkMistHoldVisualProgress_ = 0.0f;
         darkMistHoldRejected_       = false;
         darkMistHoldConsumed_       = true;
+        shroudCancelHoldElapsed_        = 0.0f;
+        shroudCancelHoldVisualProgress_ = 0.0f;
+        shroudCancelHoldConsumed_       = true;
         ClearAutoFocusState();
         renderFrame_.ambushMarker = {};
         SyncRenderFrameMetadata(renderFrame_.playerPosition, renderFrame_.playerYawRad);
@@ -299,6 +305,9 @@ namespace SITD::Domain
           darkMistHoldVisualProgress_ = 0.0f;
           darkMistHoldRejected_       = false;
           darkMistHoldConsumed_       = true;
+          shroudCancelHoldElapsed_        = 0.0f;
+          shroudCancelHoldVisualProgress_ = 0.0f;
+          shroudCancelHoldConsumed_       = true;
           StopInternal(
             isSwordFocus ? BreakReason::NightBladeEntry : BreakReason::DaggerAttack,
             /*clearAmbush=*/false,
@@ -366,6 +375,9 @@ namespace SITD::Domain
     darkMistHoldVisualProgress_       = 0.0f;
     darkMistHoldRejected_             = false;
     darkMistHoldConsumed_             = true;
+    shroudCancelHoldElapsed_          = 0.0f;
+    shroudCancelHoldVisualProgress_   = 0.0f;
+    shroudCancelHoldConsumed_         = true;
 
     Command cmd{};
     cmd.type                             = CommandType::ExecuteDirectionalDash;
@@ -438,8 +450,12 @@ namespace SITD::Domain
     darkMistCastCooldownRemaining_ = 0.0f;
     darkMistCastCooldownMax_       = 0.0f;
     darkMistBurstEyeUnlockRemaining_ = 0.0f;
+    darkMistKillEyeUnlockRemaining_  = 0.0f;
     darkMistHoldRejected_          = false;
     darkMistHoldConsumed_          = false;
+    shroudCancelHoldElapsed_       = 0.0f;
+    shroudCancelHoldVisualProgress_ = 0.0f;
+    shroudCancelHoldConsumed_      = false;
     darkMistCastRejectReason_      = DarkMistCastRejectReason::None;
     strongMistAmbushCooldowns_.clear();
     active_                        = false;
@@ -516,6 +532,9 @@ namespace SITD::Domain
     }
     if (darkMistBurstEyeUnlockRemaining_ > 0.0f) {
       darkMistBurstEyeUnlockRemaining_ = std::max(0.0f, darkMistBurstEyeUnlockRemaining_ - dt);
+    }
+    if (darkMistKillEyeUnlockRemaining_ > 0.0f) {
+      darkMistKillEyeUnlockRemaining_ = std::max(0.0f, darkMistKillEyeUnlockRemaining_ - dt);
     }
     darkMistCastRejectReason_ = DarkMistCastRejectReason::None;
     darkMist_.Tick(dt);
@@ -723,6 +742,11 @@ namespace SITD::Domain
     const bool shadowDepleted = shadowPoints_.Tick(dt, active_, effectiveInCombat, config_);
 
     if (!active_) {
+      shroudCancelHoldElapsed_        = 0.0f;
+      shroudCancelHoldVisualProgress_ = 0.0f;
+      if (!input.isHotkeyHeldForDash) {
+        shroudCancelHoldConsumed_ = false;
+      }
       for (auto& [id, track] : tracks_) {
         track.coneProgress = 0.0f;
       }
@@ -755,7 +779,15 @@ namespace SITD::Domain
     if (!unlimited_) {
       remainingDuration_ = std::max(0.0f, remainingDuration_ - dt);
       if (remainingDuration_ <= 0.0f) {
-        StopInternal(BreakReason::TimerExpired, /*clearAmbush=*/true, /*triggerCooldown=*/true, outCommands, effectiveInCombat);
+        if (!config_.cooldownOnTimerExpired) {
+          remainingCooldown_ = 0.0f;
+        }
+        StopInternal(
+          BreakReason::TimerExpired,
+          /*clearAmbush=*/true,
+          /*triggerCooldown=*/config_.cooldownOnTimerExpired,
+          outCommands,
+          effectiveInCombat);
         UpdateDetectionEye(input, dt, effectiveInCombat, playerInMist);
         SyncRenderFrameMetadata(input.playerPosition, input.playerYawRad);
         return;
@@ -765,6 +797,13 @@ namespace SITD::Domain
     // 5. Sprint break check (disabled by default when BreakOnSprint = false).
     if (input.isPlayerSprinting && config_.breakOnSprint) {
       StopInternal(BreakReason::Sprint, /*clearAmbush=*/true, /*triggerCooldown=*/true, outCommands, effectiveInCombat);
+      UpdateDetectionEye(input, dt, effectiveInCombat, playerInMist);
+      SyncRenderFrameMetadata(input.playerPosition, input.playerYawRad);
+      return;
+    }
+
+    // 5a. Voluntary Shroud exit via holding X for ShroudCancelHoldDuration real seconds (default 1.0s).
+    if (UpdateShroudCancelHold(input, realDt, effectiveInCombat, outCommands)) {
       UpdateDetectionEye(input, dt, effectiveInCombat, playerInMist);
       SyncRenderFrameMetadata(input.playerPosition, input.playerYawRad);
       return;
@@ -821,6 +860,9 @@ namespace SITD::Domain
             darkMistHoldVisualProgress_ = 0.0f;
             darkMistHoldRejected_       = false;
             darkMistHoldConsumed_       = true;
+            shroudCancelHoldElapsed_        = 0.0f;
+            shroudCancelHoldVisualProgress_ = 0.0f;
+            shroudCancelHoldConsumed_       = true;
             StopInternal(
               isSword ? BreakReason::NightBladeEntry : BreakReason::DaggerAttack,
               /*clearAmbush=*/false,
@@ -1352,6 +1394,66 @@ namespace SITD::Domain
     }
   }
 
+  bool OpenStealthController::UpdateShroudCancelHold(
+    const FrameInput&     input,
+    float                 realDt,
+    bool                  effectiveInCombat,
+    std::vector<Command>& outCommands)
+  {
+    if (!input.isHotkeyHeldForDash) {
+      shroudCancelHoldElapsed_        = 0.0f;
+      shroudCancelHoldVisualProgress_ = 0.0f;
+      shroudCancelHoldConsumed_       = false;
+      return false;
+    }
+
+    if (!active_ || config_.shroudCancelHoldDuration <= 0.0f || shroudCancelHoldConsumed_ ||
+        pendingFocusTriggerRemaining_ > 0.0f) {
+      shroudCancelHoldElapsed_        = 0.0f;
+      shroudCancelHoldVisualProgress_ = 0.0f;
+      return false;
+    }
+
+    if (config_.enableDarkMist && config_.darkMistCastOnHoldHotkey) {
+      shroudCancelHoldElapsed_        = 0.0f;
+      shroudCancelHoldVisualProgress_ = 0.0f;
+      return false;
+    }
+
+    const bool legacyHoldBlinkActive =
+      !config_.enableAutoFocus && config_.shadowDashOnHoldHotkey && config_.enableShadowDash &&
+      input.hasValidAmbushWeapon && input.hasCrosshairTarget && input.crosshairTarget.isValidTarget &&
+      input.crosshairTarget.actorFormId != 0u;
+    if (legacyHoldBlinkActive) {
+      shroudCancelHoldElapsed_        = 0.0f;
+      shroudCancelHoldVisualProgress_ = 0.0f;
+      return false;
+    }
+
+    shroudCancelHoldElapsed_ += realDt;
+    const float holdDur    = std::max(0.05f, config_.shroudCancelHoldDuration);
+    const float startDelay = std::min(0.18f, holdDur * 0.35f);
+    if (shroudCancelHoldElapsed_ < startDelay) {
+      shroudCancelHoldVisualProgress_ = 0.0f;
+      return false;
+    }
+
+    const float denom               = std::max(0.01f, holdDur - startDelay);
+    shroudCancelHoldVisualProgress_ = std::clamp((shroudCancelHoldElapsed_ - startDelay) / denom, 0.0f, 1.0f);
+
+    if (shroudCancelHoldElapsed_ >= holdDur) {
+      shroudCancelHoldElapsed_        = 0.0f;
+      shroudCancelHoldVisualProgress_ = 0.0f;
+      shroudCancelHoldConsumed_       = true;
+      darkMistHoldConsumed_           = true;
+      dashDoubleTapRemaining_         = 0.0f;
+      lastBlinkRollback_.valid        = false;
+      StopInternal(BreakReason::ManualToggle, /*clearAmbush=*/true, /*triggerCooldown=*/true, outCommands, effectiveInCombat);
+      return true;
+    }
+    return false;
+  }
+
   DarkMistCastRejectReason OpenStealthController::TryCastDarkMistImmediate(
     Vec3                  playerPos,
     std::vector<Command>& outCommands)
@@ -1429,7 +1531,8 @@ namespace SITD::Domain
       }
     } else if (input.worldDetection.valid) {
       const bool mistEyeUnlock =
-        (darkMistBurstEyeUnlockRemaining_ > 0.0f) || (playerInMist && config_.darkMistCloseVisionRadius <= 0.0f);
+        (darkMistBurstEyeUnlockRemaining_ > 0.0f) ||
+        (playerInMist && (darkMistKillEyeUnlockRemaining_ > 0.0f || config_.darkMistCloseVisionRadius <= 0.0f));
       const bool instantUnlock = mistEyeUnlock || (input.worldDetection.highestDetectLevel <= 0);
       if (!mistEyeUnlock && input.worldDetection.anyEnemySeesPlayer) {
         rawState          = DetectionEyeState::Detected;
@@ -1481,6 +1584,7 @@ namespace SITD::Domain
         return false;
       }
       float extraDashWindow = 0.0f;
+      bool  launchedDash    = false;
       if (config_.enableShadowDash && config_.shadowDashOnAttack && intent.hasCrosshairTarget &&
           intent.crosshairTarget.isValidTarget && intent.crosshairTarget.actorFormId != 0) {
         float targetVisualRadius = 0.0f;
@@ -1532,10 +1636,15 @@ namespace SITD::Domain
               intent.crosshairTarget.position,
               plan,
               outCommands);
+            launchedDash = true;
           } else {
             shadowPoints_.TriggerInsufficientFlash();
           }
         }
+      }
+
+      if (!launchedDash && !config_.breakOnAirDaggerSwing) {
+        return false;
       }
 
       ambushWindowRemaining_ = config_.ambushWindow + extraDashWindow;
@@ -1640,7 +1749,6 @@ namespace SITD::Domain
     bool                  hasVictimPos,
     std::vector<Command>* outCommands) noexcept
   {
-    const bool wasActive    = active_;
     const bool isAmbushKill =
       (lastAmbushKillWindowRemaining_ > 0.0f) &&
       (victimFormId == 0u || lastAmbushTargetFormId_ == 0u || victimFormId == lastAmbushTargetFormId_);
@@ -1669,10 +1777,21 @@ namespace SITD::Domain
       CancelReflexWindow(outCommands, ReflexOutcome::Killed);
     }
 
-    if (config_.enableDarkMist && config_.darkMistWeakOnKill && hasVictimPos &&
-        (wasActive || isAmbushKill || markedKill || nightBladeVanishTriggered)) {
+    if (config_.enableDarkMist && config_.darkMistWeakOnKill && hasVictimPos) {
       const Vec3 mistCenter{victimPos.x, victimPos.y, victimPos.z + 55.0f};
       darkMist_.Spawn(mistCenter, config_, DarkMistTier::Weak);
+      darkMistKillEyeUnlockRemaining_ = std::max(darkMistKillEyeUnlockRemaining_, 1.25f);
+      const Vec3 pPos                 = renderFrame_.playerPosition;
+      const Vec3 pHead{pPos.x, pPos.y, pPos.z + 110.0f};
+      const bool playerInNewMist =
+        IsPointInSphere(pPos, mistCenter, config_.darkMistWeakRadius) ||
+        IsPointInSphere(pHead, mistCenter, config_.darkMistWeakRadius);
+      if (!active_ && playerInNewMist && detectionEye_.state == DetectionEyeState::Detected) {
+        detectionEye_.state            = DetectionEyeState::LostSight;
+        detectionEye_.canEnterShroud   = true;
+        detectionEye_.seeingEnemyCount = 0u;
+        lostSightElapsed_              = config_.lostSightDelaySec;
+      }
       if (outCommands) {
         Command mistCmd{};
         mistCmd.type               = CommandType::SpawnDarkMist;
@@ -2081,6 +2200,8 @@ namespace SITD::Domain
     pendingFocusTriggerRemaining_  = 0.0f;
     pendingFocusHasValidWeapon_    = false;
     directionalDashPauseRemaining_ = 0.0f;
+    shroudCancelHoldElapsed_        = 0.0f;
+    shroudCancelHoldVisualProgress_ = 0.0f;
     lastBreakReason_               = reason;
 
     if (clearAmbush) {
@@ -2152,6 +2273,7 @@ namespace SITD::Domain
       });
     }
     renderFrame_.darkMistHoldProgress          = darkMistHoldVisualProgress_;
+    renderFrame_.shroudCancelHoldProgress      = shroudCancelHoldVisualProgress_;
     renderFrame_.darkMistCastCooldownRemaining = darkMistCastCooldownRemaining_;
     renderFrame_.darkMistCastCooldownMax       = darkMistCastCooldownMax_;
     renderFrame_.darkMistCastRejectReason      = darkMistCastRejectReason_;

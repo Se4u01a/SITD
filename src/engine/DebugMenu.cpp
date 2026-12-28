@@ -76,6 +76,7 @@ namespace SITD::Engine
         changed |= api.sliderFloat("Combat Cooldown (s)", &g_uiConfig.combatCooldown, 0.0f, 60.0f, "%.1f", 0);
         if (g_uiConfig.cooldown > 0.0f || g_uiConfig.combatCooldown > 0.0f) {
           changed |= api.checkbox("Pause Cooldown While Active", &g_uiConfig.pauseCooldownWhileActive);
+          changed |= api.checkbox("Cooldown On Timer Expired", &g_uiConfig.cooldownOnTimerExpired);
           changed |= api.checkbox("Reset Cooldown On Kill", &g_uiConfig.resetCooldownOnKill);
         }
         changed |= api.sliderFloat("Speed Bonus (%)", &g_uiConfig.speedBonus, 0.0f, 150.0f, "%.0f%%", 0);
@@ -108,6 +109,8 @@ namespace SITD::Engine
         }
 
         changed |= api.checkbox("Hotkey Can Cancel Shroud", &g_uiConfig.hotkeyCanCancelShroud);
+        changed |= api.sliderFloat("Hold X To Cancel Shroud (s, 0 = Off)", &g_uiConfig.shroudCancelHoldDuration, 0.0f, 5.0f, "%.2f", 0);
+        changed |= api.checkbox("Break On Air Dagger Swing", &g_uiConfig.breakOnAirDaggerSwing);
         changed |= api.checkbox("Break On Sprint", &g_uiConfig.breakOnSprint);
         changed |= api.checkbox("Break On Spell Cast", &g_uiConfig.breakOnSpellCast);
         changed |= api.checkbox("Break On Activate", &g_uiConfig.breakOnActivate);

@@ -225,8 +225,11 @@ namespace
     EXPECT(NearlyEqual(defaults.circleColorRGBA[3], 0.68f));
     EXPECT(NearlyEqual(defaults.vignetteStrength, 0.85f));
     EXPECT(defaults.enableAmbushMark);
+    EXPECT(!defaults.cooldownOnTimerExpired);
+    EXPECT(!defaults.breakOnAirDaggerSwing);
     EXPECT(defaults.hotkeyScanCode == 45u);  // 'X'
     EXPECT(!defaults.hotkeyCanCancelShroud);
+    EXPECT(NearlyEqual(defaults.shroudCancelHoldDuration, 1.0f));
     EXPECT(defaults.enableHudTimer);
     EXPECT(defaults.enableDetectionEyeWidget);
     EXPECT(!defaults.detectionEyeAutoHide);
@@ -239,6 +242,7 @@ namespace
 Duration=12.5
 Cooldown=6.0
 PauseCooldownWhileActive=0
+CooldownOnTimerExpired=1
 AmbushWindow=0.55
 HighAlertDuration=9.0
 
@@ -252,6 +256,7 @@ CountAsSneaking=0
 BreakOnSprint=1
 BreakOnSpellCast=0
 BreakOnNonDaggerAttack=0
+BreakOnAirDaggerSwing=1
 BreakOnActivate=1
 BreakOnDamageTaken=1
 
@@ -333,6 +338,7 @@ AmbushSpell=MyMod.esp|0x800
 [Triggers]
 HotkeyScanCode=0x2E
 HotkeyCanCancelShroud=1
+ShroudCancelHoldDuration=1.75
 
 [Visual]
 EnableRenderer=0
@@ -447,6 +453,9 @@ LogLevel=debug
     EXPECT(cfg.ambushSpell == "MyMod.esp|0x800");
     EXPECT(cfg.hotkeyScanCode == 0x2Eu);
     EXPECT(cfg.hotkeyCanCancelShroud);
+    EXPECT(cfg.cooldownOnTimerExpired);
+    EXPECT(cfg.breakOnAirDaggerSwing);
+    EXPECT(NearlyEqual(cfg.shroudCancelHoldDuration, 1.75f));
 
     EXPECT(!cfg.enableRenderer);
     EXPECT(!cfg.enableShadowWorld);
@@ -654,27 +663,16 @@ LogLevel=nonsense
     EXPECT(NearlyEqual(ctrl.GetRemainingDuration(), 0.5f));
     EXPECT(NearlyEqual(ctrl.GetRemainingCooldown(), 0.0f));
 
-    // Final 0.5s -> expires at 10.0s, emits DisableStealth(TimerExpired), starts 8.0s cooldown.
+    // Final 0.5s -> expires at 10.0s, emits DisableStealth(TimerExpired), triggers NO cooldown by default.
     cmds.clear();
     ctrl.Tick(input, cmds);
     EXPECT(!ctrl.IsActive());
     EXPECT(ctrl.GetLastBreakReason() == BreakReason::TimerExpired);
     EXPECT(cmds.size() == 1 && cmds[0].type == CommandType::DisableStealth);
     EXPECT(cmds[0].breakReason == BreakReason::TimerExpired);
-    EXPECT(NearlyEqual(ctrl.GetRemainingCooldown(), 8.0f));
-
-    // Cannot start during cooldown.
-    cmds.clear();
-    EXPECT(ctrl.ToggleHotkey(cmds) == StartResult::OnCooldown);
-    EXPECT(cmds.empty());
-
-    // Tick 8.0s cooldown -> ready again.
-    for (int i = 0; i < 16; ++i) {
-      ctrl.Tick(input, cmds);
-    }
     EXPECT(NearlyEqual(ctrl.GetRemainingCooldown(), 0.0f));
 
-    // Toggle start, then toggle early cancel at 3.0s -> ManualToggle + 8.0s cooldown.
+    // Toggle start immediately succeeds after TimerExpired, then early cancel at 3.0s -> ManualToggle + 8.0s cooldown.
     cmds.clear();
     EXPECT(ctrl.ToggleHotkey(cmds) == StartResult::Accepted);
     for (int i = 0; i < 6; ++i) {
@@ -685,6 +683,35 @@ LogLevel=nonsense
     EXPECT(!ctrl.IsActive());
     EXPECT(ctrl.GetLastBreakReason() == BreakReason::ManualToggle);
     EXPECT(NearlyEqual(ctrl.GetRemainingCooldown(), 8.0f));
+
+    // Cannot start during cooldown after ManualToggle.
+    cmds.clear();
+    EXPECT(ctrl.ToggleHotkey(cmds) == StartResult::OnCooldown);
+    EXPECT(cmds.empty());
+
+    // Tick 8.0s cooldown -> ready again.
+    for (int i = 0; i < 16; ++i) {
+      ctrl.Tick(input, cmds);
+    }
+    EXPECT(NearlyEqual(ctrl.GetRemainingCooldown(), 0.0f));
+
+    // Opt-in CooldownOnTimerExpired = true restores 8.0s cooldown on TimerExpired.
+    {
+      OpenStealthConfig cdExpiryCfg      = cfg;
+      cdExpiryCfg.cooldownOnTimerExpired = true;
+      OpenStealthController expCtrl(cdExpiryCfg);
+      cmds.clear();
+      EXPECT(expCtrl.ToggleHotkey(cmds) == StartResult::Accepted);
+      for (int i = 0; i < 20; ++i) {
+        cmds.clear();
+        expCtrl.Tick(input, cmds);
+      }
+      EXPECT(!expCtrl.IsActive());
+      EXPECT(expCtrl.GetLastBreakReason() == BreakReason::TimerExpired);
+      EXPECT(NearlyEqual(expCtrl.GetRemainingCooldown(), 8.0f));
+      cmds.clear();
+      EXPECT(expCtrl.ToggleHotkey(cmds) == StartResult::OnCooldown);
+    }
 
     // PauseCooldownWhileActive = false -> cooldown ticks while active.
     cfg.pauseCooldownWhileActive = false;
@@ -986,15 +1013,29 @@ LogLevel=nonsense
     EXPECT(!ctrl.IsAmbushWindowOpen());
     EXPECT(!ctrl.TryConsumeAmbushHit(cmds));
 
-    // 2. AmbushWindow expires if no hit lands within 0.45s.
+    // 2. Air dagger swing (no dash) keeps Shroud active by default; legacy BreakOnAirDaggerSwing=1 expires AmbushWindow.
     cmds.clear();
     EXPECT(ctrl.ToggleHotkey(cmds) == StartResult::Accepted);
     daggerAttack.hasCrosshairTarget = false;
-    EXPECT(ctrl.OnPlayerAttack(daggerAttack, cmds));
-    tick.deltaSeconds = 0.50f;
-    ctrl.Tick(tick, cmds);
-    EXPECT(!ctrl.IsAmbushWindowOpen());
-    EXPECT(!ctrl.TryConsumeAmbushHit(cmds));
+    EXPECT(!ctrl.OnPlayerAttack(daggerAttack, cmds));
+    EXPECT(ctrl.IsActive());
+    EXPECT(ctrl.IsAmbushWindowOpen());
+    EXPECT(ctrl.TryConsumeAmbushHit(cmds));
+    EXPECT(!ctrl.IsActive());
+    EXPECT(ctrl.GetLastBreakReason() == BreakReason::DaggerAttack);
+
+    {
+      OpenStealthConfig airBreakCfg     = cfg;
+      airBreakCfg.breakOnAirDaggerSwing = true;
+      OpenStealthController airCtrl(airBreakCfg);
+      cmds.clear();
+      EXPECT(airCtrl.ToggleHotkey(cmds) == StartResult::Accepted);
+      EXPECT(airCtrl.OnPlayerAttack(daggerAttack, cmds));
+      tick.deltaSeconds = 0.50f;
+      airCtrl.Tick(tick, cmds);
+      EXPECT(!airCtrl.IsAmbushWindowOpen());
+      EXPECT(!airCtrl.TryConsumeAmbushHit(cmds));
+    }
 
     // 3. Non-dagger attacks (sword, bow) break Shroud of Shadow WITHOUT Ambush when RequireDagger = true.
     for (const WeaponKind w : {WeaponKind::OtherMelee, WeaponKind::BowOrCrossbow, WeaponKind::Unarmed, WeaponKind::ShieldBash}) {
@@ -1064,9 +1105,11 @@ LogLevel=nonsense
     EXPECT(ctrl.ToggleHotkey(cmds) == StartResult::Accepted);
     AttackIntent sword{};
     sword.weapon = WeaponKind::OtherMelee;
-    EXPECT(ctrl.OnPlayerAttack(sword, cmds));
+    EXPECT(!ctrl.OnPlayerAttack(sword, cmds));
+    EXPECT(ctrl.IsActive());
     EXPECT(ctrl.IsAmbushWindowOpen());
     EXPECT(ctrl.TryConsumeAmbushHit(cmds));
+    EXPECT(!ctrl.IsActive());
   }
 
   void TestLifecycleReset()
@@ -1487,7 +1530,7 @@ LogLevel=nonsense
     EXPECT(ctrl.IsActive());
     EXPECT(cmds.empty());
 
-    // 2. Normal dagger attack with ShadowDashOnAttack = false opens AmbushWindow WITHOUT ExecuteShadowDash.
+    // 2. Normal air dagger swing with ShadowDashOnAttack = false keeps Shroud active & Ambush armed until hit.
     AttackIntent atk{};
     atk.weapon             = WeaponKind::Dagger;
     atk.playerPosition     = {0.0f, 0.0f, 0.0f};
@@ -1500,12 +1543,14 @@ LogLevel=nonsense
       .isValidTarget = true,
     };
     cmds.clear();
-    EXPECT(ctrl.OnPlayerAttack(atk, cmds));
-    EXPECT(!ctrl.IsActive());
+    EXPECT(!ctrl.OnPlayerAttack(atk, cmds));
+    EXPECT(ctrl.IsActive());
     EXPECT(ctrl.IsAmbushWindowOpen());
     for (const auto& c : cmds) {
       EXPECT(c.type != CommandType::ExecuteShadowDash);
     }
+    EXPECT(ctrl.TryConsumeAmbushHit(cmds));
+    EXPECT(!ctrl.IsActive());
 
     // 3. Hold-X charge progression: 0.25s -> 0.50; early release resets without exiting Shroud.
     cmds.clear();
@@ -1931,11 +1976,14 @@ ShadowWidgetScale=0.1
     EXPECT(NearlyEqual(ctrl.GetRenderFrame().ambushMarker.chargeProgress, 0.0f));
     EXPECT(ctrl.GetRenderFrame().shadowPoints.insufficientFlash > 0.5f);
 
-    // LMB melee Ambush still works at 0 cost!
+    // LMB melee Ambush still works at 0 cost (air swing stays active, actual hit consumes Ambush & breaks Shroud)!
     AttackIntent atk{};
     atk.weapon = WeaponKind::Dagger;
-    EXPECT(ctrl.OnPlayerAttack(atk, cmds));
+    EXPECT(!ctrl.OnPlayerAttack(atk, cmds));
+    EXPECT(ctrl.IsActive());
     EXPECT(ctrl.IsAmbushWindowOpen());
+    EXPECT(ctrl.TryConsumeAmbushHit(cmds));
+    EXPECT(!ctrl.IsActive());
     EXPECT(NearlyEqual(ctrl.GetShadowPoints(), 5.0f));
 
     // 3. CloseActivationGraceSeconds = 0.80: slipping behind enemy before 0.80s avoids HighAlert.
@@ -2600,17 +2648,21 @@ FreeShroudWindowSec=-5.0
     EXPECT(!ctrl.IsActive());
     EXPECT(ctrl.GetLastBreakReason() == BreakReason::DaggerAttack);
 
-    // After 0.80s expires, dagger swing opens AmbushWindow and ends Shroud normally.
+    // After 0.80s expires, air dagger swing still keeps Shroud active by default (only real hits or legacy flag break).
     autoEnter();
     t.deltaSeconds = 0.85f;
     ctrl.Tick(t, cmds);
     cmds.clear();
-    EXPECT(ctrl.OnPlayerAttack(daggerAtk, cmds));
-    EXPECT(!ctrl.IsActive());
+    EXPECT(!ctrl.OnPlayerAttack(daggerAtk, cmds));
+    EXPECT(ctrl.IsActive());
     EXPECT(ctrl.IsAmbushWindowOpen());
+    EXPECT(ctrl.TryConsumeAmbushHit(cmds));
+    EXPECT(!ctrl.IsActive());
     EXPECT(ctrl.GetLastBreakReason() == BreakReason::DaggerAttack);
 
-    // 3. Manual ToggleHotkey does NOT receive auto-Shroud grace windows.
+    // 3. Legacy BreakOnAirDaggerSwing = true: manual ToggleHotkey does NOT receive auto-Shroud grace windows.
+    cfg.breakOnAirDaggerSwing = true;
+    ctrl.SetConfig(cfg);
     cmds.clear();
     EXPECT(ctrl.ToggleHotkey(cmds, true) == StartResult::Accepted);
     EXPECT(NearlyEqual(ctrl.GetAutoShroudGraceRemaining(), 0.0f));
@@ -3525,9 +3577,13 @@ ReflexCooldownSec=-5.0
     AttackIntent atk{};
     atk.weapon = WeaponKind::Dagger;
     cmds.clear();
-    EXPECT(killCtrl.OnPlayerAttack(atk, cmds));
+    EXPECT(!killCtrl.OnPlayerAttack(atk, cmds));
+    EXPECT(killCtrl.IsActive());
+    EXPECT(killCtrl.IsReflexActive());
+    cmds.clear();
+    EXPECT(killCtrl.TryConsumeAmbushHit(cmds));
     EXPECT(!killCtrl.IsActive());
-    EXPECT(killCtrl.IsReflexActive());  // still active during swing!
+    EXPECT(killCtrl.IsReflexActive());  // still active during strike!
     cmds.clear();
     (void)killCtrl.OnPlayerKill(401u, false, {0.0f, 200.0f, 0.0f}, true, &cmds);
     EXPECT(!killCtrl.IsReflexActive());
@@ -3787,8 +3843,11 @@ NightBladeVanishKillsRequired=99
     EXPECT(ambCtrl.ToggleHotkey(cmds, false) == StartResult::Accepted);
     AttackIntent swordAtk{};
     swordAtk.weapon = WeaponKind::Sword;
-    EXPECT(ambCtrl.OnPlayerAttack(swordAtk, cmds));
+    EXPECT(!ambCtrl.OnPlayerAttack(swordAtk, cmds));
+    EXPECT(ambCtrl.IsActive());
     EXPECT(ambCtrl.IsAmbushWindowOpen());
+    EXPECT(ambCtrl.TryConsumeAmbushHit(cmds));
+    EXPECT(!ambCtrl.IsActive());
     EXPECT(ambCtrl.GetLastBreakReason() == BreakReason::DaggerAttack);
 
     EXPECT(ambCtrl.ToggleHotkey(cmds, false) == StartResult::Accepted);
@@ -3983,12 +4042,31 @@ DarkMistInsideRadiusMult=0.01
     tracker.Tick(1.0f);
     EXPECT(tracker.Size() == 0u);
 
-    // 4. Kill from Shroud spawns mist; mist cuts LOS, resets cone to 0, shrinks enemy radius inside by 50%, and cancels Reflex.
+    // 4. ANY player kill spawns Weak mist when DarkMistWeakOnKill=1; DarkMistWeakOnKill=0 suppresses it.
+    {
+      OpenStealthController killMistCtrl(cfg);
+      std::vector<Command>  killCmds;
+      (void)killMistCtrl.OnPlayerKill(555u, false, {0.0f, 0.0f, 0.0f}, true, &killCmds);
+      EXPECT(killMistCtrl.GetActiveDarkMistCount() == 1u);
+      bool sawWeakSpawn = false;
+      for (const auto& c : killCmds) {
+        if (c.type == CommandType::SpawnDarkMist && c.mistTier == DarkMistTier::Weak) {
+          sawWeakSpawn = true;
+        }
+      }
+      EXPECT(sawWeakSpawn);
+
+      OpenStealthConfig noKillMistCfg = cfg;
+      noKillMistCfg.darkMistWeakOnKill = false;
+      OpenStealthController noMistCtrl(noKillMistCfg);
+      killCmds.clear();
+      (void)noMistCtrl.OnPlayerKill(556u, false, {0.0f, 0.0f, 0.0f}, true, &killCmds);
+      EXPECT(noMistCtrl.GetActiveDarkMistCount() == 0u);
+    }
+
+    // Kill from Shroud spawns mist; mist cuts LOS, resets cone to 0, shrinks enemy radius inside by 50%, and cancels Reflex.
     OpenStealthController ctrl(cfg);
     std::vector<Command>  cmds;
-    // Unmarked non-Shroud kill does NOT spawn mist.
-    (void)ctrl.OnPlayerKill(555u, false, {0.0f, 0.0f, 0.0f}, true, &cmds);
-    EXPECT(ctrl.GetActiveDarkMistCount() == 0u);
 
     // Enemy 501 at (0, 400) looking South toward player at (0, 0) (within default 435u detection radius).
     std::vector<EnemySample> enemies{
@@ -5020,6 +5098,266 @@ DarkMistCloseVisionRadius=999.0
     EXPECT(!cvCtrl.GetRenderFrame().enemies[1].hasLOS);
     EXPECT(NearlyEqual(cvCtrl.GetEnemyConeProgress(902u), 0.0f));
   }
+
+  void TestShroudQoLTimerNoCdAirSwingHoldCancelAndKillMist()
+  {
+    using namespace SITD::Domain;
+
+    // 1. TimerExpired triggers NO cooldown (both pauseCooldownWhileActive=true and false with duration < cooldown).
+    {
+      OpenStealthConfig cfg{};
+      cfg.duration                 = 0.0f;
+      cfg.combatDuration           = 20.0f;
+      cfg.combatCooldown           = 4.0f;
+      cfg.cooldownOnTimerExpired   = false;
+      cfg.pauseCooldownWhileActive = true;
+      cfg.shadowScaleMaxWithSneak  = false;
+      cfg.maxShadowPoints          = 100.0f;
+      cfg.shroudEnterCostInCombat  = 20.0f;
+      cfg.shroudMinPointsInCombat  = 20.0f;
+      cfg.requireLostSightToEnter  = false;
+
+      OpenStealthController ctrl(cfg);
+      std::vector<Command>  cmds;
+      EXPECT(ctrl.ToggleHotkey(cmds, true) == StartResult::Accepted);
+      FrameInput in{};
+      in.deltaSeconds     = 1.0f;
+      in.isPlayerInCombat = true;
+      for (int i = 0; i < 20; ++i) {
+        cmds.clear();
+        ctrl.Tick(in, cmds);
+      }
+      EXPECT(!ctrl.IsActive());
+      EXPECT(ctrl.GetLastBreakReason() == BreakReason::TimerExpired);
+      EXPECT(NearlyEqual(ctrl.GetRemainingCooldown(), 0.0f));
+      cmds.clear();
+      EXPECT(ctrl.ToggleHotkey(cmds, true) == StartResult::Accepted);
+      EXPECT(ctrl.IsActive());
+
+      // ManualToggle still triggers 4.0s combat cooldown.
+      cmds.clear();
+      ctrl.Stop(BreakReason::ManualToggle, cmds);
+      EXPECT(NearlyEqual(ctrl.GetRemainingCooldown(), 4.0f));
+
+      // pauseCooldownWhileActive = false with duration < cooldown still clears cooldown on TimerExpired.
+      OpenStealthConfig noPauseCfg      = cfg;
+      noPauseCfg.duration               = 2.0f;
+      noPauseCfg.combatDuration         = 2.0f;
+      noPauseCfg.combatCooldown         = 10.0f;
+      noPauseCfg.pauseCooldownWhileActive = false;
+      noPauseCfg.cooldownOnTimerExpired = false;
+      OpenStealthController npCtrl(noPauseCfg);
+      cmds.clear();
+      EXPECT(npCtrl.ToggleHotkey(cmds, true) == StartResult::Accepted);
+      EXPECT(NearlyEqual(npCtrl.GetRemainingCooldown(), 10.0f));
+      npCtrl.Tick(in, cmds);
+      EXPECT(npCtrl.IsActive());
+      EXPECT(NearlyEqual(npCtrl.GetRemainingCooldown(), 9.0f));
+      npCtrl.Tick(in, cmds);
+      EXPECT(!npCtrl.IsActive());
+      EXPECT(npCtrl.GetLastBreakReason() == BreakReason::TimerExpired);
+      EXPECT(NearlyEqual(npCtrl.GetRemainingCooldown(), 0.0f));
+    }
+
+    // 2. Multiple whiffed air dagger swings keep Shroud active & Ambush armed; real hit consumes Ambush & breaks Shroud.
+    {
+      OpenStealthConfig cfg{};
+      cfg.breakOnAirDaggerSwing   = false;
+      cfg.combatCooldown          = 4.0f;
+      cfg.requireLostSightToEnter = false;
+      OpenStealthController ctrl(cfg);
+      std::vector<Command>  cmds;
+      EXPECT(ctrl.ToggleHotkey(cmds, true) == StartResult::Accepted);
+      AttackIntent atk{};
+      atk.weapon = WeaponKind::Dagger;
+      for (int i = 0; i < 4; ++i) {
+        cmds.clear();
+        EXPECT(!ctrl.OnPlayerAttack(atk, cmds));
+        EXPECT(cmds.empty());
+        EXPECT(ctrl.IsActive());
+        EXPECT(ctrl.IsAmbushWindowOpen());
+      }
+      cmds.clear();
+      EXPECT(ctrl.TryConsumeAmbushHit(cmds));
+      EXPECT(!ctrl.IsActive());
+      EXPECT(ctrl.GetLastBreakReason() == BreakReason::DaggerAttack);
+      EXPECT(NearlyEqual(ctrl.GetRemainingCooldown(), 4.0f));
+    }
+
+    // 3. Hold X for 1.0s real-time voluntarily cancels Shroud (entry-press lock, deadzone, slow-mo realDt, X+X safety, 0.0 disable).
+    {
+      OpenStealthConfig cfg{};
+      cfg.hotkeyCanCancelShroud    = false;
+      cfg.shroudCancelHoldDuration = 1.0f;
+      cfg.darkMistCastOnHoldHotkey = false;
+      cfg.enableDirectionalDash    = true;
+      cfg.enableDarkMist           = false;
+      cfg.requireLostSightToEnter  = false;
+      cfg.combatCooldown           = 4.0f;
+
+      OpenStealthController ctrl(cfg);
+      std::vector<Command>  cmds;
+      EXPECT(ctrl.ToggleHotkey(cmds, true) == StartResult::Accepted);
+
+      // Holding X straight through entry stays consumed until released.
+      FrameInput holdIn{};
+      holdIn.deltaSeconds        = 0.50f;
+      holdIn.realDeltaSeconds    = 0.50f;
+      holdIn.isPlayerInCombat    = true;
+      holdIn.isHotkeyHeldForDash = true;
+      for (int i = 0; i < 3; ++i) {
+        cmds.clear();
+        ctrl.Tick(holdIn, cmds);
+      }
+      EXPECT(ctrl.IsActive());
+      EXPECT(NearlyEqual(ctrl.GetShroudCancelHoldProgress(), 0.0f));
+
+      // Release once, then hold 0.15s (inside 0.18s deadzone) -> progress stays 0.0.
+      holdIn.isHotkeyHeldForDash = false;
+      holdIn.deltaSeconds        = 0.02f;
+      holdIn.realDeltaSeconds    = 0.02f;
+      ctrl.Tick(holdIn, cmds);
+      holdIn.isHotkeyHeldForDash = true;
+      holdIn.deltaSeconds        = 0.15f;
+      holdIn.realDeltaSeconds    = 0.15f;
+      ctrl.Tick(holdIn, cmds);
+      EXPECT(ctrl.IsActive());
+      EXPECT(NearlyEqual(ctrl.GetShroudCancelHoldProgress(), 0.0f));
+
+      // Hold to 0.60s total -> progress ~ (0.60 - 0.18) / (1.0 - 0.18) = 0.512; release resets to 0.0.
+      holdIn.deltaSeconds     = 0.45f;
+      holdIn.realDeltaSeconds = 0.45f;
+      ctrl.Tick(holdIn, cmds);
+      EXPECT(ctrl.IsActive());
+      EXPECT(ctrl.GetShroudCancelHoldProgress() > 0.4f && ctrl.GetShroudCancelHoldProgress() < 0.7f);
+      holdIn.isHotkeyHeldForDash = false;
+      holdIn.deltaSeconds        = 0.02f;
+      holdIn.realDeltaSeconds    = 0.02f;
+      ctrl.Tick(holdIn, cmds);
+      EXPECT(ctrl.IsActive());
+      EXPECT(NearlyEqual(ctrl.GetShroudCancelHoldProgress(), 0.0f));
+
+      // Hold 1.00s real-time during slow-mo (dt=0.028, realDt=0.10 x 10) -> cancels with ManualToggle.
+      holdIn.isHotkeyHeldForDash = true;
+      holdIn.deltaSeconds        = 0.028f;
+      holdIn.realDeltaSeconds    = 0.10f;
+      for (int i = 0; i < 9; ++i) {
+        cmds.clear();
+        ctrl.Tick(holdIn, cmds);
+        EXPECT(ctrl.IsActive());
+      }
+      cmds.clear();
+      ctrl.Tick(holdIn, cmds);
+      EXPECT(!ctrl.IsActive());
+      EXPECT(ctrl.GetLastBreakReason() == BreakReason::ManualToggle);
+      EXPECT(NearlyEqual(ctrl.GetShroudCancelHoldProgress(), 0.0f));
+      EXPECT(NearlyEqual(ctrl.GetRemainingCooldown(), 4.0f));
+      bool sawDisable = false;
+      for (const auto& c : cmds) {
+        if (c.type == CommandType::DisableStealth && c.breakReason == BreakReason::ManualToggle) sawDisable = true;
+      }
+      EXPECT(sawDisable);
+
+      // Double-tap X+X (DirectionalDash) consumes hold until release so holding 2nd tap never cancels Shroud.
+      OpenStealthController dashCtrl(cfg);
+      cmds.clear();
+      EXPECT(dashCtrl.ToggleHotkey(cmds, false) == StartResult::Accepted);
+      HotkeyPressContext hk{};
+      hk.currentStamina = 100.0f;
+      cmds.clear();
+      (void)dashCtrl.OnHotkeyPress(hk, cmds);
+      cmds.clear();
+      EXPECT(dashCtrl.OnHotkeyPress(hk, cmds) == StartResult::Accepted);
+      holdIn.isPlayerInCombat    = false;
+      holdIn.isHotkeyHeldForDash = true;
+      holdIn.deltaSeconds        = 0.50f;
+      holdIn.realDeltaSeconds    = 0.50f;
+      for (int i = 0; i < 3; ++i) {
+        cmds.clear();
+        dashCtrl.Tick(holdIn, cmds);
+      }
+      EXPECT(dashCtrl.IsActive());
+      EXPECT(NearlyEqual(dashCtrl.GetShroudCancelHoldProgress(), 0.0f));
+
+      // ShroudCancelHoldDuration = 0.0 disables hold-to-cancel.
+      cfg.shroudCancelHoldDuration = 0.0f;
+      OpenStealthController offCtrl(cfg);
+      cmds.clear();
+      EXPECT(offCtrl.ToggleHotkey(cmds, false) == StartResult::Accepted);
+      holdIn.isHotkeyHeldForDash = false;
+      offCtrl.Tick(holdIn, cmds);
+      holdIn.isHotkeyHeldForDash = true;
+      for (int i = 0; i < 4; ++i) {
+        offCtrl.Tick(holdIn, cmds);
+      }
+      EXPECT(offCtrl.IsActive());
+      EXPECT(NearlyEqual(offCtrl.GetShroudCancelHoldProgress(), 0.0f));
+    }
+
+    // 4. Killing ANY unmarked enemy outside Shroud spawns Weak mist & unlocks DetectionEye inside mist so X enters Shroud.
+    {
+      OpenStealthConfig cfg{};
+      cfg.enableDarkMist              = true;
+      cfg.darkMistWeakOnKill          = true;
+      cfg.darkMistWeakRadius          = 210.0f;
+      cfg.darkMistCloseVisionRadius   = 155.0f;
+      cfg.requireLostSightToEnter     = true;
+      cfg.lostSightDelaySec           = 0.75f;
+      cfg.autoEnterShroudOnMarkedKill = false;
+      cfg.freeShroudOnMarkedKill      = false;
+      cfg.freeShroudOnAmbushOneShot   = false;
+      cfg.combatCooldown              = 0.0f;
+
+      OpenStealthController ctrl(cfg);
+      std::vector<Command>  cmds;
+      FrameInput            in{};
+      in.deltaSeconds                      = 0.10f;
+      in.playerPosition                    = {0.0f, 0.0f, 0.0f};
+      in.isPlayerInCombat                  = true;
+      in.worldDetection.valid              = true;
+      in.worldDetection.anyEnemySeesPlayer = true;
+      in.worldDetection.highestDetectLevel = 100;
+      in.worldDetection.seeingEnemyCount   = 1u;
+
+      ctrl.Tick(in, cmds);
+      EXPECT(ctrl.GetDetectionEyeState() == DetectionEyeState::Detected);
+      cmds.clear();
+      EXPECT(ctrl.ToggleHotkey(cmds, true) == StartResult::DetectedByEnemy);
+
+      // Melee-range unmarked kill at (0, 90, 0) envelopes player at (0, 0, 0) inside 210u Weak mist & unlocks eye.
+      cmds.clear();
+      (void)ctrl.OnPlayerKill(701u, false, {0.0f, 90.0f, 0.0f}, true, &cmds);
+      EXPECT(ctrl.GetActiveDarkMistCount() == 1u);
+      EXPECT(ctrl.GetDetectionEyeState() == DetectionEyeState::LostSight);
+      EXPECT(ctrl.GetDetectionEyeSnapshot().canEnterShroud);
+      bool sawWeak = false;
+      for (const auto& c : cmds) {
+        if (c.type == CommandType::SpawnDarkMist && c.mistTier == DarkMistTier::Weak &&
+            NearlyEqual(c.mistRadius, 210.0f)) {
+          sawWeak = true;
+        }
+      }
+      EXPECT(sawWeak);
+
+      // Stays LostSight on Tick during the 1.25s kill-mist unlock window even with close enemies seeing player.
+      cmds.clear();
+      ctrl.Tick(in, cmds);
+      EXPECT(ctrl.GetDetectionEyeState() == DetectionEyeState::LostSight);
+      cmds.clear();
+      EXPECT(ctrl.ToggleHotkey(cmds, true) == StartResult::Accepted);
+      EXPECT(ctrl.IsActive());
+
+      // Ranged kill at (0, 800, 0) spawns Weak mist far from player at (0, 0, 0) -> player remains Detected outside mist.
+      OpenStealthController rngCtrl(cfg);
+      rngCtrl.Tick(in, cmds);
+      EXPECT(rngCtrl.GetDetectionEyeState() == DetectionEyeState::Detected);
+      cmds.clear();
+      (void)rngCtrl.OnPlayerKill(702u, false, {0.0f, 800.0f, 0.0f}, true, &cmds);
+      EXPECT(rngCtrl.GetActiveDarkMistCount() == 1u);
+      EXPECT(rngCtrl.GetDetectionEyeState() == DetectionEyeState::Detected);
+      EXPECT(!rngCtrl.GetDetectionEyeSnapshot().canEnterShroud);
+    }
+  }
 }  // namespace
 
 int main()
@@ -5060,6 +5398,7 @@ int main()
   TestManualDarkMistHoldCast();
   TestCustomWidgetConfigImmediateMistAndReflexCanceled();
   TestTwoTierDarkMistSystem();
+  TestShroudQoLTimerNoCdAirSwingHoldCancelAndKillMist();
 
   std::cout << "ShadowsInTheDarkness.Tests: " << g_passed << " assertions passed, " << g_failed << " failed\n";
   return g_failed == 0 ? 0 : 1;

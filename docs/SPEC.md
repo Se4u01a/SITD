@@ -39,8 +39,10 @@
   - `Duration > 0.0` (`[0.5..3600.0]`) — конечный таймер; в API `useDefaultDuration == false` и `durationSeconds <= 0.0` также задают безлимитный режим.
 - **Кулдаун (`Cooldown = 0.0` вне боя, `CombatCooldown = 4.0` с в бою) и сброс при убийстве:**
   - В бою после выхода из `Shroud of Shadow` действует эффективный кулдаун `max(Cooldown, CombatCooldown)` (вне боя — `Cooldown`).
+  - По умолчанию истечение длительности (`BreakReason::TimerExpired`) **не** запускает кулдаун (`CooldownOnTimerExpired = 0`); опционально можно вернуть старый КД флагом `CooldownOnTimerExpired = 1`.
   - Если `PauseCooldownWhileActive = true` (по умолчанию, стиль PoE2), КД начинает убывать только после выхода из `Shroud of Shadow`.
   - Если `ResetCooldownOnKill = true` (по умолчанию), убийство врага игроком мгновенно обнуляет текущий кулдаун `Shroud of Shadow`.
+  - При `ShroudCancelHoldDuration = 1.0` (по умолчанию, `0.0` = выкл) удержание клавиши `X` на `1.0 с` реального времени (`realDt`) внутри активного `Shroud` добровольно завершает режим (`ManualToggle`, с блокировкой удержания до отпускания клавиши и радиальным индикатором `EXIT SHROUD` вокруг глаза обнаружения).
 - **Тень-фантом и шлейф рывка (`[Phantom]`):**
   - `EnableEntryPhantom = 0`, `EnableDashGhosts = 0` по умолчанию (интеграция `GhostTrails` отключена до будущих этапов фантомов, без фонового прогрева; включается флагами при желании).
 - **Скорость передвижения и визуал игрока (все настраиваются в `[Shroud]`):**
@@ -54,6 +56,7 @@
   - **Спринт:** `BreakOnSprint = 0` по умолчанию — спринт **не** ломает `Shroud of Shadow`.
   - **Каст заклинаний:** `BreakOnSpellCast = 1` по умолчанию — ручной каст игрока сбрасывает режим без `Ambush`.
   - **Атака не-кинжалом:** `BreakOnNonDaggerAttack = 1` по умолчанию — атаки любым оружием кроме кинжала сбрасывают режим без `Ambush`.
+  - **Взмахи кинжалом по воздуху:** `BreakOnAirDaggerSwing = 0` по умолчанию — промах кинжалом по воздуху **не** снимает `Shroud of Shadow` и оставляет `Ambush` готовым; режим снимается только реальным попаданием (`TryConsumeAmbushHit`) либо запуском `Shadow Blink`. При `BreakOnAirDaggerSwing = 1` возвращается старый срыв на самом взмахе.
   - **Активация объектов / получение урона:** `BreakOnActivate = 0`, `BreakOnDamageTaken = 0` по умолчанию (включаются флагами в INI).
 
 ### 2.2. Формула круга обнаружения
@@ -150,8 +153,8 @@ $$M_{\text{alert}} = \text{isHighAlert}\ ?\ \text{HighAlertRadiusMult}\ :\ 1.0$$
 ## 3. Схема конфигурации (`config/ShadowsInTheDarkness.ini`)
 
 Все ключи проверяются авто-инвариантом `ini_sync` (`tools/VerifyInvariants.py`):
-- `[Timings]`: `Duration`, `CombatDuration`, `Cooldown`, `CombatCooldown`, `PauseCooldownWhileActive`, `ResetCooldownOnKill`, `AmbushWindow`, `HighAlertDuration`
-- `[Shroud]`: `SpeedBonus`, `PlayerStealthAlpha`, `ShadowEffectShader`, `ShroudEnterSound`, `ShroudAmbientVolume`, `CountAsSneaking`, `RequireLostSightToEnter`, `LostSightDelaySec`, `RequireDaggerToEnter`, `BreakOnEquipNonDagger`, `BreakOnSprint`, `BreakOnSpellCast`, `BreakOnNonDaggerAttack`, `BreakOnActivate`, `BreakOnDamageTaken`
+- `[Timings]`: `Duration`, `CombatDuration`, `Cooldown`, `CombatCooldown`, `PauseCooldownWhileActive`, `CooldownOnTimerExpired`, `ResetCooldownOnKill`, `AmbushWindow`, `HighAlertDuration`
+- `[Shroud]`: `SpeedBonus`, `PlayerStealthAlpha`, `ShadowEffectShader`, `ShroudEnterSound`, `ShroudAmbientVolume`, `CountAsSneaking`, `RequireLostSightToEnter`, `LostSightDelaySec`, `RequireDaggerToEnter`, `BreakOnEquipNonDagger`, `BreakOnSprint`, `BreakOnSpellCast`, `BreakOnNonDaggerAttack`, `BreakOnAirDaggerSwing`, `BreakOnActivate`, `BreakOnDamageTaken`
 - `[Phantom]`: `EnableEntryPhantom`, `EntryPhantomDuration`, `UseGhostTrailsDefault`, `PhantomColorRGBA`, `PhantomIntensity`, `PhantomRimPower`, `EnableDashGhosts`, `DashGhostCount`, `DashGhostInterval`, `DashGhostLifetime`, `DashGhostColorRGBA`, `DashGhostIntensity`, `DashGhostRimPower`
 - `[DetectionCircle]`: `MinRadius`, `MaxRadius`, `BaseRadius`, `SneakWeight`, `LevelWeight`, `VisionConeOnly`, `MainVisionAngleDeg`, `PeripheralAngleDeg`, `PeripheralRadiusMult`, `BackRadiusMult`, `HighLevelThreshold`, `HighLevelRadiusMult`, `HighAlertRadiusMult`, `HardMaxMultiplier`, `CloseActivationRatio`, `CloseActivationGraceSeconds`, `VerticalUpRatio`, `VerticalDownRatio`, `ScanRadius`
 - `[Lighting]`: `EnableDynamicLighting`, `LightMinLevel`, `LightMaxLevel`, `LightSmoothSpeed`, `LightRadiusMinMult`, `LightRadiusMaxMult`, `LightFillMinMult`, `LightFillMaxMult`
@@ -163,7 +166,7 @@ $$M_{\text{alert}} = \text{isHighAlert}\ ?\ \text{HighAlertRadiusMult}\ :\ 1.0$$
 - `[DarkMist]`: `EnableDarkMist`, `DarkMistRadius`, `DarkMistDurationSec`, `DarkMistMaxClouds`, `DarkMistInsideRadiusMult`, `DarkMistVolumetric`, `DarkMistDensity`, `DarkMistMaxOpacity`, `DarkMistClearBubbleRadius`, `DarkMistColorRGBA`, `DarkMistCastOnHoldHotkey`, `DarkMistHoldDuration`, `DarkMistCastCost`, `DarkMistCastCooldownSec`, `DarkMistCastAllowOutOfShroud`, `DarkMistHotkeyScanCode`
 - `[ShadowMark]`: `EnableTurnSlowMark`, `MarkOnlyFromBehind`, `MarkDuration`, `MarkScaleWithSneak`, `MarkDurationMin`, `MarkDurationMax`, `MarkArmorShredMin`, `MarkArmorShredMax`, `MarkIncomingStaggerMult`, `MarkTurnSpeedMult`, `MarkMaxTurnDegPerSec`, `MarkBackstabDamageMult`, `EnableMarkVisual`
 - `[ShadowPoints]`: `EnableShadowPoints`, `MaxShadowPoints`, `ShadowScaleMaxWithSneak`, `ShadowPointsPerShard`, `ShadowBaseShards`, `ShadowMaxShards`, `ShadowSneakPerShard`, `ShadowRegenOutOfCombat`, `ShadowRegenInCombat`, `ShroudEnterCostInCombat`, `ShroudMinPointsInCombat`, `ShroudDrainPerSecInCombat`, `ShroudDrainGraceSec`, `ShadowBlinkCost`, `ShadowGainOnKill`, `ShadowGainOnHit`, `FreeShroudOnMarkedKill`, `FreeShroudOnAmbushOneShot`, `AutoEnterShroudOnMarkedKill`, `AutoShroudGraceSec`, `AutoShroudAttackGraceSec`, `FreeShroudWindowSec`, `ShadowGainAmbushKillBonus`, `ShadowGainOnBackstabHit`, `ShadowGainOnMarkedHit`, `ShadowGainOnMarkedBackstabHit`, `MarkedBackstabCdReduceSec`, `ShadowHitGainIcdSec`, `ShadowGainOnDodge`, `ShadowDodgeEnemyRadius`, `ShadowDodgeGainIcdSec`
-- `[Triggers]`: `HotkeyScanCode` (`45` = `X`), `HotkeyCanCancelShroud` (`0` = удержание заряжает рывок без отмены режима)
+- `[Triggers]`: `HotkeyScanCode` (`45` = `X`), `HotkeyCanCancelShroud` (`0` = удержание заряжает рывок без отмены режима), `ShroudCancelHoldDuration` (`1.0` = удержание `X` в `Shroud` добровольно выходит из режима; `0.0` = выкл)
 - `[Visual]`: `EnableRenderer`, `RendererMode` (`auto|d3d11|imgui`), `EnableShadowWorld`, `ShadowWorldDesaturation`, `ShadowWorldDarken`, `ShadowWorldTintRGBA`, `CircleLightIntensity`, `NeutralNpcConeAlpha`, `EnableVignette`, `VignetteStrength`, `EnableAmbushMark`, `EnableOffscreenIndicators`, `EnableHudTimer`, `EnableDetectionEyeWidget`, `DetectionEyeAutoHide`, `DetectionEyePosX`, `DetectionEyePosY`, `DetectionEyeScale`, `EnableShadowPointsWidget`, `ShadowWidgetAutoHide`, `ShadowWidgetPosX`, `ShadowWidgetPosY`, `ShadowWidgetScale`, `CircleSegments`, `GroundSamplePoints`, `CircleColorRGBA`, `HighAlertCircleColorRGBA`, `ConeColorRGBA`
 - `[General]`: `LogLevel`
 
@@ -374,6 +377,7 @@ $$M_{\text{alert}} = \text{isHighAlert}\ ?\ \text{HighAlertRadiusMult}\ :\ 1.0$$
   - Враги внутри сильного купола ослеплены до `min(r * DarkMistInsideRadiusMult, DarkMistCloseVisionRadius)` и медленнее поворачиваются (`DarkMistStrongTurnSpeedMult = 0.70`, через `Character::ModifyMovementData`).
   - Разрешает кинжальные `Ambush`-атаки вне `Shroud`, пока игрок или цель внутри сильного купола (`DarkMistStrongEnableAmbush = 1`, независимый КД на цель `DarkMistStrongAmbushIcdSec = 1.50 с`).
 - **Слабая реактивная дымка (`DarkMistTier::Weak`):**
-  - Спавнится бесплатно при убийстве из тени / по метке (`DarkMistWeakOnKill = 1`) и в точке старта рывка `Shadow Dash (X+X)` (`DarkMistWeakOnDash = 1`, вне боя и в бою/`Reflex`).
+  - Спавнится бесплатно при убийстве **любого** врага (`DarkMistWeakOnKill = 1`, независимо от того, был ли игрок в `Shroud`, `Ambush` или с `Shadow Mark`) и в точке старта рывка `Shadow Dash (X+X)` (`DarkMistWeakOnDash = 1`, вне боя и в бою/`Reflex`).
+  - При спавне дымки на убийстве открывается окно `1.25 с` сброса глаза обнаружения внутри свежего тумана (включая мгновенный переход `Detected -> LostSight` на самом убийстве), чтобы игрок успел нажать `X` и войти в `Shroud of Shadow` даже при близких врагах (`<= DarkMistCloseVisionRadius`). Вне тумана (например, при убийстве на дистанции) глаз остаётся `Detected`.
   - `DarkMistWeakRadius = 210.0`, `DarkMistWeakDurationSec = 3.2`, `DarkMistWeakDensityMult = 0.80`, ускоренный `fadeIn = 0.14 с` (`fadeOut = 0.75 с`), уменьшенный пузырь видимости `min(clearR, r * 0.22)` (`~46 u` для `210 u`), без саморазрыва от рывка (возмущения `ExecuteDirectionalDash` действуют только на сильные купола и начинаются впереди точки старта на `min(115 u, 0.45 * dist)`).
   - Разрывает LOS и спасает `Reflex Window`, но **не** даёт стаггера, замедления поворота, сжатия радиуса обзора и вне-Шрауд `Ambush`, и **никогда** не вытесняет активный сильный купол.

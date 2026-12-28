@@ -485,6 +485,7 @@ namespace SITD::Engine
     next.markedEnemies         = frame.markedEnemies;
     next.darkMistClouds        = frame.darkMistClouds;
     next.darkMistHoldProgress          = frame.darkMistHoldProgress;
+    next.shroudCancelHoldProgress      = frame.shroudCancelHoldProgress;
     next.darkMistCastCooldownRemaining = frame.darkMistCastCooldownRemaining;
     next.darkMistCastCooldownMax       = frame.darkMistCastCooldownMax;
     next.nightBlade            = frame.nightBlade;
@@ -1464,8 +1465,8 @@ namespace SITD::Engine
         }
       }
 
-      // Suppress eye caption while the hold-X DARK MIST charge ring is visible to eliminate overlap.
-      if (snap.darkMistHoldProgress <= 0.005f) {
+      // Suppress eye caption while the hold-X DARK MIST or EXIT SHROUD charge ring is visible to eliminate overlap.
+      if (snap.darkMistHoldProgress <= 0.005f && snap.shroudCancelHoldProgress <= 0.005f) {
         DrawCenteredText(
           api,
           fg,
@@ -1524,6 +1525,49 @@ namespace SITD::Engine
         SMF::PackRGBA(0.0f, 0.0f, 0.0f, 0.88f),
         SMF::PackRGBA(0.86f, 0.78f, 1.00f, 0.96f),
         mistLabel);
+    }
+
+    // 2e. Hold-X voluntary Shroud exit radial charge ring around the Detection Eye anchor.
+    if (snap.isActive && snap.shroudCancelHoldProgress > 0.005f && snap.darkMistHoldProgress <= 0.005f) {
+      const float prog  = std::clamp(snap.shroudCancelHoldProgress, 0.0f, 1.0f);
+      const float scale = eyeScale;
+      const float cx    = eyeCx;
+      const float cy    = eyeCy;
+      const float rad   = 34.0f * scale;
+
+      constexpr int                                kCancelRingSegs = 28;
+      constexpr float                              kStartAng       = -std::numbers::pi_v<float> * 0.5f;
+      std::array<SMF::ImVec2, kCancelRingSegs + 1> trackPts{};
+      for (int s = 0; s <= kCancelRingSegs; ++s) {
+        const float a = kStartAng + kTwoPi * (static_cast<float>(s) / static_cast<float>(kCancelRingSegs));
+        trackPts[static_cast<std::size_t>(s)] = SMF::ImVec2{cx + std::cos(a) * rad, cy + std::sin(a) * rad};
+      }
+      api.addPolyline(fg, trackPts.data(), kCancelRingSegs + 1, SMF::PackRGBA(0.03f, 0.04f, 0.07f, 0.72f), SMF::kDrawFlagsNone, 5.6f * scale);
+      api.addPolyline(fg, trackPts.data(), kCancelRingSegs + 1, SMF::PackRGBA(0.56f, 0.68f, 0.86f, 0.30f), SMF::kDrawFlagsNone, 1.6f * scale);
+
+      const int activeSegs = std::max(1, static_cast<int>(std::ceil(prog * static_cast<float>(kCancelRingSegs))));
+      std::array<SMF::ImVec2, kCancelRingSegs + 1> arcPts{};
+      for (int s = 0; s <= activeSegs; ++s) {
+        const float t = (static_cast<float>(s) / static_cast<float>(activeSegs)) * prog;
+        const float a = kStartAng + kTwoPi * t;
+        arcPts[static_cast<std::size_t>(s)] = SMF::ImVec2{cx + std::cos(a) * rad, cy + std::sin(a) * rad};
+      }
+      const float glowR = 0.62f + 0.34f * prog;
+      const float glowG = 0.78f + 0.08f * prog;
+      const float glowB = 0.96f - 0.34f * prog;
+      api.addPolyline(fg, arcPts.data(), activeSegs + 1, SMF::PackRGBA(glowR, glowG, glowB, 0.42f + 0.30f * prog), SMF::kDrawFlagsNone, 6.8f * scale);
+      api.addPolyline(fg, arcPts.data(), activeSegs + 1, SMF::PackRGBA(0.92f, 0.95f, 1.00f, 0.96f), SMF::kDrawFlagsNone, 2.8f * scale);
+
+      const char*       exitLabel = "EXIT SHROUD";
+      const SMF::ImVec2 sz        = MeasureText(api, exitLabel);
+      DrawCenteredText(
+        api,
+        fg,
+        cx,
+        cy - rad - sz.y - 5.0f * scale,
+        SMF::PackRGBA(0.0f, 0.0f, 0.0f, 0.88f),
+        SMF::PackRGBA(0.92f, 0.95f, 1.00f, 0.96f),
+        exitLabel);
     }
 
     // 3. Dynamic "Shadow Shards" vector/PNG HUD widget (3..8 shards scaled with Sneak by default).

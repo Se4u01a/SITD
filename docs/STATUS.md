@@ -1,7 +1,7 @@
 # Status — ShadowsInTheDarkness (`SITD`)
 
 ## Быстрое восстановление контекста (Handover)
-- **Текущая веха:** `Двухуровневый Dark Mist` (`DONE`, собрано и покрыто автотестами; ожидает ручной проверки в игре) — разделён на **сильный купол по клавише `C`** (`DarkMistHotkeyScanCode=46`, `DarkMistCastOnHoldHotkey=0`) и **слабую реактивную дымку** на убийстве и старте боевого/`Reflex` рывка `X + X`.
+- **Текущая веха:** `QoL Shroud & Kill Mist` (`DONE`, собрано и покрыто автотестами; ожидает ручной проверки в игре) — убран КД после `TimerExpired`, взмахи кинжалом по воздуху не срывают `Shroud`, добровольный выход удержанием `X` на `1.0 с` (индикатор `EXIT SHROUD`), а убийство любого врага создаёт слабую дымку `Dark Mist` с `1.25 с` окном сброса глаза обнаружения для входа в `Shroud`.
 - **Автономность:** `ShadowsInTheDarkness.dll` полностью независим от `SOF9.dll` / `SOF9.esp` и от `WizardingTraversal.esl` (использует собственный минимальный `ShadowsInTheDarkness.esl`, 0 слотов ESP, мастер только `Skyrim.esm`).
 - **Единая команда проверки:** `.\tools\Dev.ps1 check`
 - **Блокеры:** нет.
@@ -13,7 +13,7 @@
   - Добавлен Papyrus API: `scripts/Source/ShadowsInTheDarkness.psc` + скомпилирован `scripts/ShadowsInTheDarkness.pex` (`StartOpenStealth`, `StopOpenStealth`, `ToggleOpenStealth`, `IsOpenStealthActive`, `GetRemainingDuration`, `GetRemainingCooldown`, `GetMaxThreatProgress`, `IsAmbushWindowOpen`), зарегистрирован через `SKSE::GetPapyrusInterface()->Register(...)` в `src/Plugin.cpp`.
   - Добавлен 5-й инвариант `papyrus_sync` в `tools/VerifyInvariants.py`, команда `.\tools\Dev.ps1 papyrus` и деплой/упаковка `Scripts/ShadowsInTheDarkness.pex` + `Scripts/Source/ShadowsInTheDarkness.psc`.
 - **Фактически запущенные автоматические проверки:**
-  - `.\tools\Dev.ps1 check` — **5/5 инвариантов пройдено**, сборка всех 3 таргетов под `/W4 /WX` (0 ошибок, 0 предупреждений), `ShadowsInTheDarkness.Tests` (**1753 assertions passed, 0 failed**).
+  - `.\tools\Dev.ps1 check` — **5/5 инвариантов пройдено**, сборка всех 3 таргетов под `/W4 /WX` (0 ошибок, 0 предупреждений), `ShadowsInTheDarkness.Tests` (**1865 assertions passed, 0 failed**).
 
 ## Подтверждено в реальной / ручной проверке (Skyrim SE `1.5.97`, MO2 `SBORKA`)
 - Прогоны #1–#5 (Этапы 3.1–4.1 + визуал): подтверждены работа хуков, D3D11 постпроцесса, десатурации, мультипликативного освещения земли, тени-фантома, проверки меча и `Shadow Dash`.
@@ -56,6 +56,11 @@
   - **Удалён `CombatRadiusMult`:** повышенный радиус обнаружения оставлен только у `HighAlertRadiusMult` (состояние боя само по себе не раздувает круги).
   - **Сброс таймера `Shroud` в `∞` и возобновление OOC-регена после боя:** при выходе из боя внутри `Shroud` (`Duration <= 0.0`, не явный таймер API) `unlimited_` возвращается в `true`, сразу возобновляется `ShadowRegenOutOfCombat` (`+2.0/с`); `DA02ArmorShadow` запускается с бесконечной длительностью `-1.0f`; `EnemySensor::IsActorInCombatWithPlayer` отсекает сторонние стычки NPC vs NPC.
   - **Фикс подлёта `Shadow Dash (X+X)`, туман в стиле `FogManager` и ближний обзор врага:** `HavokRayQueries::SampleGroundZ` переведён на `GroundOnlyRayHitCollector` (игнорирует капсулу игрока и неземные слои); визуал `Dark Mist` переведён на тёмно-серый объёмный туман `FogManager` (`0.42,0.43,0.47`, `Density=0.028`, `MaxOpacity=0.96`, `Radius=360`, `ClearBubble=155`, коридор 3P `26..75 u -> 0.15x`); добавлен `DarkMistCloseVisionRadius=155.0` (минимальный обзор в упор внутри тумана в домене, `DoDetect` и `EnemySensor`, плюс `0.80 с` окно сброса глаза при ручном касте `C`).
+  - **Без КД после таймера, удары по воздуху, выход удержанием `X` (`1.0 с`) и дымка на любом убийстве (собрано и покрыто автотестами; ожидает проверки в игре):**
+    - `CooldownOnTimerExpired=0` — окончание длительности `Shroud` (`TimerExpired`) не запускает кулдаун (даже при `PauseCooldownWhileActive=0`); `ManualToggle` / `DaggerAttack` по-прежнему ставят КД.
+    - `BreakOnAirDaggerSwing=0` — промахи кинжалом по воздуху не снимают `Shroud` и сохраняют `Ambush`; выход происходит только на реальном попадании (`TryConsumeAmbushHit`) или `Shadow Blink`.
+    - `ShroudCancelHoldDuration=1.0` — удержание `X` в `Shroud` на `1.0 с` (`realDt`, мёртвая зона `0.18 с`, защита от удержания на входе и `X+X`, кольцо `EXIT SHROUD` вокруг глаза) добровольно завершает режим (`ManualToggle`).
+    - Убийство **любого** врага при `DarkMistWeakOnKill=1` создаёт слабую дымку `Dark Mist` (`210 u`) и включает `1.25 с` окно сброса глаза внутри тумана (с мгновенным `Detected -> LostSight`), чтобы игрок успел нажать `X` и войти в `Shroud`.
 
 ## Следующие шаги
 1. Проверить обновлённую сборку в игре (центрирование HUD, PNG-иконки, КД `Dark Mist`, `DarkMistHotkeyScanCode`, `DA02ArmorShadow` после выхода из `Shroud`) вместе с оставшимися пунктами [MANUAL_TEST_CHECKLIST.md](MANUAL_TEST_CHECKLIST.md).

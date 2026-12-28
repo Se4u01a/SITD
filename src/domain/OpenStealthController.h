@@ -331,6 +331,7 @@ namespace SITD::Domain
     [[nodiscard]] std::uint32_t GetReflexSpotterFormId() const noexcept { return reflexSpotterFormId_; }
     [[nodiscard]] std::size_t GetActiveDarkMistCount() const noexcept { return darkMist_.Size(); }
     [[nodiscard]] float       GetDarkMistHoldProgress() const noexcept { return darkMistHoldVisualProgress_; }
+    [[nodiscard]] float       GetShroudCancelHoldProgress() const noexcept { return shroudCancelHoldVisualProgress_; }
     [[nodiscard]] float       GetDarkMistCastCooldownRemaining() const noexcept { return darkMistCastCooldownRemaining_; }
     [[nodiscard]] bool        CanCastDarkMist() const noexcept;
     [[nodiscard]] float       GetAutoShroudGraceRemaining() const noexcept { return autoShroudGraceRemaining_; }
@@ -406,6 +407,11 @@ namespace SITD::Domain
     void        UpdateManualDarkMistHold(
       const FrameInput&     input,
       float                 realDt,
+      std::vector<Command>& outCommands);
+    bool        UpdateShroudCancelHold(
+      const FrameInput&     input,
+      float                 realDt,
+      bool                  effectiveInCombat,
       std::vector<Command>& outCommands);
     void        UpdateDetectionEye(
       const FrameInput& input,
@@ -505,8 +511,12 @@ namespace SITD::Domain
     float                                              darkMistCastCooldownRemaining_{0.0f};
     float                                              darkMistCastCooldownMax_{0.0f};
     float                                              darkMistBurstEyeUnlockRemaining_{0.0f};
+    float                                              darkMistKillEyeUnlockRemaining_{0.0f};
     bool                                               darkMistHoldRejected_{false};
     bool                                               darkMistHoldConsumed_{false};
+    float                                              shroudCancelHoldElapsed_{0.0f};
+    float                                              shroudCancelHoldVisualProgress_{0.0f};
+    bool                                               shroudCancelHoldConsumed_{false};
     DarkMistCastRejectReason                           darkMistCastRejectReason_{DarkMistCastRejectReason::None};
     std::unordered_map<std::uint32_t, float>           strongMistAmbushCooldowns_{};
     std::unordered_map<std::uint32_t, EnemyTrackState> tracks_{};

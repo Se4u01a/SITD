@@ -101,6 +101,7 @@ namespace SITD::Engine
       std::vector<Domain::TurnSlowMarkVisual>  markedEnemies{};
       std::vector<Domain::DarkMistCloudVisual> darkMistClouds{};
       float                                    darkMistHoldProgress{0.0f};
+      float                                    shroudCancelHoldProgress{0.0f};
       float                                    darkMistCastCooldownRemaining{0.0f};
       float                                    darkMistCastCooldownMax{0.0f};
       bool                                     reflexActive{false};

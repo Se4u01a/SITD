@@ -164,7 +164,8 @@ namespace SITD::Domain
     std::vector<EnemyRenderTrack>      enemies{};
     std::vector<TurnSlowMarkVisual> markedEnemies{};
     std::vector<DarkMistCloudVisual> darkMistClouds{};
-    float                            darkMistHoldProgress{0.0f};  // [0.0..1.0] hold-X manual Dark Mist charge ring
+    float                            darkMistHoldProgress{0.0f};      // [0.0..1.0] hold-X manual Dark Mist charge ring
+    float                            shroudCancelHoldProgress{0.0f};  // [0.0..1.0] hold-X voluntary Shroud exit ring
     float                            darkMistCastCooldownRemaining{0.0f};
     float                            darkMistCastCooldownMax{0.0f};
     DarkMistCastRejectReason         darkMistCastRejectReason{DarkMistCastRejectReason::None};

@@ -276,6 +276,8 @@ namespace SITD::Domain
     config.shadowDodgeEnemyRadius      = ClampFinite(config.shadowDodgeEnemyRadius, 50.0f, 1500.0f, 300.0f);
     config.shadowDodgeGainIcdSec       = ClampFinite(config.shadowDodgeGainIcdSec, 0.1f, 10.0f, 1.80f);
 
+    config.shroudCancelHoldDuration    = ClampFinite(config.shroudCancelHoldDuration, 0.0f, 5.0f, 1.0f);
+
     const auto rmode = ToLower(config.rendererMode);
     if (rmode == "auto" || rmode == "d3d11" || rmode == "imgui") {
       config.rendererMode = rmode;
@@ -349,6 +351,7 @@ namespace SITD::Domain
         else if (key == "cooldown") cfg.cooldown = ParseFloat(val, cfg.cooldown);
         else if (key == "combatcooldown") cfg.combatCooldown = ParseFloat(val, cfg.combatCooldown);
         else if (key == "pausecooldownwhileactive") cfg.pauseCooldownWhileActive = ParseBool(val, cfg.pauseCooldownWhileActive);
+        else if (key == "cooldownontimerexpired") cfg.cooldownOnTimerExpired = ParseBool(val, cfg.cooldownOnTimerExpired);
         else if (key == "resetcooldownonkill") cfg.resetCooldownOnKill = ParseBool(val, cfg.resetCooldownOnKill);
         else if (key == "ambushwindow") cfg.ambushWindow = ParseFloat(val, cfg.ambushWindow);
         else if (key == "highalertduration") cfg.highAlertDuration = ParseFloat(val, cfg.highAlertDuration);
@@ -366,6 +369,7 @@ namespace SITD::Domain
         else if (key == "breakonsprint") cfg.breakOnSprint = ParseBool(val, cfg.breakOnSprint);
         else if (key == "breakonspellcast") cfg.breakOnSpellCast = ParseBool(val, cfg.breakOnSpellCast);
         else if (key == "breakonnondaggerattack") cfg.breakOnNonDaggerAttack = ParseBool(val, cfg.breakOnNonDaggerAttack);
+        else if (key == "breakonairdaggerswing") cfg.breakOnAirDaggerSwing = ParseBool(val, cfg.breakOnAirDaggerSwing);
         else if (key == "breakonactivate") cfg.breakOnActivate = ParseBool(val, cfg.breakOnActivate);
         else if (key == "breakondamagetaken") cfg.breakOnDamageTaken = ParseBool(val, cfg.breakOnDamageTaken);
       } else if (section == "phantom") {
@@ -590,6 +594,7 @@ namespace SITD::Domain
       } else if (section == "triggers") {
         if (key == "hotkeyscancode") cfg.hotkeyScanCode = ParseUInt(val, cfg.hotkeyScanCode);
         else if (key == "hotkeycancancelshroud") cfg.hotkeyCanCancelShroud = ParseBool(val, cfg.hotkeyCanCancelShroud);
+        else if (key == "shroudcancelholdduration") cfg.shroudCancelHoldDuration = ParseFloat(val, cfg.shroudCancelHoldDuration);
       } else if (section == "visual") {
         if (key == "enablerenderer") cfg.enableRenderer = ParseBool(val, cfg.enableRenderer);
         else if (key == "renderermode") cfg.rendererMode = std::string(val);

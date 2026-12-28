@@ -294,6 +294,9 @@ namespace
           if (abortedFailedBlink && cmd.breakReason == Domain::BreakReason::DaggerAttack) {
             break;
           }
+          if (cmd.breakReason == Domain::BreakReason::ManualToggle) {
+            Engine::GameEvents::BlockHoldUntilReleaseIfHeld();
+          }
           // Keep DetectionSnapshot suppression alive across ShadowBlinkDelay/transit and active Reflex Window
           // so enemies don't spot or stagger the player and drain STB Stealth Points before arrival or resolution!
           if ((cmd.breakReason == Domain::BreakReason::DaggerAttack && g_runtime->dash.IsInPreStrikeTransit()) ||
