@@ -575,6 +575,7 @@ namespace SITD::Engine
           next.d3d11Frame.highGroundRangePerDrop     = config.highGroundRangePerDrop;
           next.d3d11Frame.highGroundMaxRangeMult     = config.highGroundMaxRangeMult;
           next.d3d11Frame.highGroundDeadZoneSlope    = config.highGroundDeadZoneSlope;
+          next.d3d11Frame.darkMistCloseVisionRadius  = config.darkMistCloseVisionRadius;
           next.d3d11Frame.dynResScaleX               = dynX;
           next.d3d11Frame.dynResScaleY               = dynY;
 
@@ -1188,11 +1189,11 @@ namespace SITD::Engine
       const auto& m    = snap.camera.worldToCam;
       const auto& port = snap.camera.port;
       const float minW = snap.camera.nearPlane;
-      constexpr int kMistSegs = 24;
+      constexpr int kMistSegs = 48;
       for (const auto& cloud : snap.darkMistClouds) {
         const float fadeOut = std::clamp(cloud.remainingSeconds / 0.65f, 0.0f, 1.0f);
-        const auto  fillCol = SMF::PackRGBA(0.08f, 0.05f, 0.14f, 0.42f * fadeOut);
-        const auto  rimCol  = SMF::PackRGBA(0.32f, 0.22f, 0.56f, 0.65f * fadeOut);
+        const auto  fillCol = SMF::PackRGBA(0.08f, 0.09f, 0.11f, 0.32f * fadeOut);
+        const auto  rimCol  = SMF::PackRGBA(0.22f, 0.24f, 0.28f, 0.28f * fadeOut);
         const Domain::Vec3 center{cloud.center.x, cloud.center.y, cloud.center.z - 50.0f};
         for (int s = 0; s < kMistSegs; ++s) {
           const float a0 = kTwoPi * (static_cast<float>(s) / static_cast<float>(kMistSegs));

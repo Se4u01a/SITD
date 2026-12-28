@@ -15,15 +15,6 @@ namespace SITD::Engine
     bool              g_installed{false};
     thread_local int  g_bypassDepth{0};
 
-    struct ScopedBypass
-    {
-      ScopedBypass() noexcept { ++g_bypassDepth; }
-      ~ScopedBypass() noexcept { --g_bypassDepth; }
-
-      ScopedBypass(const ScopedBypass&)            = delete;
-      ScopedBypass& operator=(const ScopedBypass&) = delete;
-    };
-
     using DoGetMoveModeBitsFn = bool (*)(RE::ActorState*, std::uint32_t);
     using ActorIsSneakingFn   = bool (*)(RE::Actor*);
     using CondIsTrue2Fn       = bool (*)(RE::TESCondition*, void*);
@@ -76,7 +67,7 @@ namespace SITD::Engine
 
       static bool Thunk(RE::TESCondition* a_cond, void* a_params)
       {
-        ScopedBypass bypass{};
+        SneakStateEmulation::ScopedBypass bypass{};
         return original(a_cond, a_params);
       }
     };
@@ -87,7 +78,7 @@ namespace SITD::Engine
 
       static bool Thunk(RE::TESCondition* a_cond, RE::TESObjectREFR* a_subject, RE::TESObjectREFR* a_target)
       {
-        ScopedBypass bypass{};
+        SneakStateEmulation::ScopedBypass bypass{};
         return original(a_cond, a_subject, a_target);
       }
     };
@@ -142,6 +133,16 @@ namespace SITD::Engine
       }
     }
   }  // namespace
+
+  SneakStateEmulation::ScopedBypass::ScopedBypass() noexcept
+  {
+    ++g_bypassDepth;
+  }
+
+  SneakStateEmulation::ScopedBypass::~ScopedBypass() noexcept
+  {
+    --g_bypassDepth;
+  }
 
   bool SneakStateEmulation::InstallHooks()
   {

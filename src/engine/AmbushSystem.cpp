@@ -3,6 +3,7 @@
 
 #include "domain/BackstabDebuff.h"
 #include "domain/DetectionFormula.h"
+#include "engine/SneakStateEmulation.h"
 
 #include <algorithm>
 #include <cctype>
@@ -227,28 +228,53 @@ namespace SITD::Engine
       });
     }
 
-    void CalculateSneakAttackThunk(RE::HitData* hitData)
+    void CallOrigCalculateSneakAttack(RE::HitData* hitData, bool bypassEmulation)
     {
-      if (g_origCalculateSneakAttack.address() != 0) {
+      if (g_origCalculateSneakAttack.address() == 0) {
+        return;
+      }
+      if (bypassEmulation) {
+        SneakStateEmulation::ScopedBypass bypass{};
+        g_origCalculateSneakAttack(hitData);
+      } else {
         g_origCalculateSneakAttack(hitData);
       }
+    }
 
+    void ApplyShadowMarkHitDebuffs(RE::HitData* hitData, RE::Actor* target, std::uint32_t targetId)
+    {
+      const float armorShred = g_hooks.getTargetArmorShred ? g_hooks.getTargetArmorShred(targetId) : 0.0f;
+      if (armorShred > 0.001f) {
+        const auto* avOwner = target->AsActorValueOwner();
+        const float armor   = avOwner ? avOwner->GetActorValue(RE::ActorValue::kDamageResist) : 0.0f;
+        const float mult    = Domain::ComputeArmorShredDamageMult(armor, armorShred);
+        if (mult > 1.001f) {
+          hitData->totalDamage *= mult;
+        }
+      }
+      const float stagMult = g_hooks.getTargetStaggerMult ? g_hooks.getTargetStaggerMult(targetId) : 1.0f;
+      if (stagMult > 1.001f && hitData->stagger > 0.0f) {
+        hitData->stagger *= stagMult;
+      }
+    }
+
+    void CalculateSneakAttackThunk(RE::HitData* hitData)
+    {
       if (!hitData || !g_hooks.config) {
+        CallOrigCalculateSneakAttack(hitData, /*bypassEmulation=*/false);
         return;
       }
 
       // While rushing behind the enemy for a cinematic backstab animation, ignore any stray mid-flight collision
       // so the AmbushWindow and VFX/hitstop fire cleanly on the actual backstab strike behind them.
       if (g_hooks.isSuppressingMidDashHit && g_hooks.isSuppressingMidDashHit()) {
-        return;
-      }
-
-      if (hitData->flags.any(RE::HitData::Flag::kPredictDamage)) {
+        CallOrigCalculateSneakAttack(hitData, /*bypassEmulation=*/true);
         return;
       }
 
       auto* player = RE::PlayerCharacter::GetSingleton();
       if (!player) {
+        CallOrigCalculateSneakAttack(hitData, /*bypassEmulation=*/false);
         return;
       }
 
@@ -257,6 +283,7 @@ namespace SITD::Engine
       auto*      aggressor    = aggressorPtr.get();
       auto*      target       = targetPtr.get();
       if (aggressor != player || !target || target == player || target->IsDead()) {
+        CallOrigCalculateSneakAttack(hitData, /*bypassEmulation=*/false);
         return;
       }
 
@@ -272,25 +299,13 @@ namespace SITD::Engine
               (g_hooks.config->enableSwordNightBlade && g_hooks.config->allowSwordsInShroud && isSword))
            : weapon->IsMelee());
 
+      if (hitData->flags.any(RE::HitData::Flag::kPredictDamage)) {
+        CallOrigCalculateSneakAttack(hitData, /*bypassEmulation=*/!weaponQualifiesAmbush);
+        return;
+      }
+
       const std::uint32_t targetId     = target->GetFormID();
       const bool          targetMarked = g_hooks.isTargetMarked && g_hooks.isTargetMarked(targetId);
-
-      // 1. Universal Shadow Mark debuff (save-safe armor shred & incoming stagger boost for all weapons).
-      if (targetMarked) {
-        const float armorShred = g_hooks.getTargetArmorShred ? g_hooks.getTargetArmorShred(targetId) : 0.0f;
-        if (armorShred > 0.001f) {
-          const auto* avOwner = target->AsActorValueOwner();
-          const float armor   = avOwner ? avOwner->GetActorValue(RE::ActorValue::kDamageResist) : 0.0f;
-          const float mult    = Domain::ComputeArmorShredDamageMult(armor, armorShred);
-          if (mult > 1.001f) {
-            hitData->totalDamage *= mult;
-          }
-        }
-        const float stagMult = g_hooks.getTargetStaggerMult ? g_hooks.getTargetStaggerMult(targetId) : 1.0f;
-        if (stagMult > 1.001f && hitData->stagger > 0.0f) {
-          hitData->stagger *= stagMult;
-        }
-      }
 
       const float rawHeading = target->GetHeading(false);
       const float targetYaw  = std::isfinite(rawHeading) ? rawHeading : target->GetAngleZ();
@@ -299,9 +314,13 @@ namespace SITD::Engine
       const Domain::Vec3 targetVec{targetPos.x, targetPos.y, targetPos.z};
       const Domain::Vec3 playerVec{playerPos.x, playerPos.y, playerPos.z};
 
-      // 2. Secondary NightBlade shadow crescent cleave wave: apply mark shred/stagger (above),
+      // 1. Secondary NightBlade shadow crescent cleave wave: bypass emulated sneak crits, apply mark shred/stagger,
       //    scale by NightBladeCleaveDamageMult, grant combat Shadow Points via ICD, do NOT consume AmbushWindow.
       if (g_hooks.isNightBladeCleaveHit && g_hooks.isNightBladeCleaveHit()) {
+        CallOrigCalculateSneakAttack(hitData, /*bypassEmulation=*/true);
+        if (targetMarked) {
+          ApplyShadowMarkHitDebuffs(hitData, target, targetId);
+        }
         const float cleaveMult = std::clamp(g_hooks.config->nightBladeCleaveDamageMult, 0.10f, 2.0f);
         hitData->totalDamage *= cleaveMult;
         const bool isBehind = Domain::IsPlayerBehindEnemy(targetVec, targetYaw, playerVec);
@@ -311,10 +330,9 @@ namespace SITD::Engine
         return;
       }
 
-      // 3. Non-Ambush hits (including arrows/swords): grant universal combat Shadow Points (+3, ICD 0.35s)
-      //    and optional dagger/melee mark backstab multiplier without consuming Ambush.
-      //    Inside a Strong Dark Mist dome, qualifying melee hits can also trigger out-of-Shroud Ambush (per-target ICD).
-      const bool ambushOpen = g_hooks.isAmbushWindowOpen && g_hooks.isAmbushWindowOpen();
+      // 2. Decide Ambush consumption BEFORE invoking original sneak-attack calculation so non-qualifying hits
+      //    and multi-target secondary hits bypass emulated sneak crits while real crouch (Ctrl) stays untouched.
+      const bool ambushOpen     = g_hooks.isAmbushWindowOpen && g_hooks.isAmbushWindowOpen();
       const bool isCombatTarget = target->IsInCombat() || target->IsHostileToActor(player);
       bool       consumedAmbush = false;
       if (weaponQualifiesAmbush) {
@@ -324,7 +342,12 @@ namespace SITD::Engine
           consumedAmbush = g_hooks.tryConsumeStrongMistAmbush(targetId, playerVec, targetVec);
         }
       }
+
       if (!consumedAmbush) {
+        CallOrigCalculateSneakAttack(hitData, /*bypassEmulation=*/true);
+        if (targetMarked) {
+          ApplyShadowMarkHitDebuffs(hitData, target, targetId);
+        }
         if (isSword && g_hooks.onNightBladePhysicalHit) {
           g_hooks.onNightBladePhysicalHit(target, targetMarked);
         }
@@ -354,29 +377,38 @@ namespace SITD::Engine
         g_hooks.invokeCallbacks(ctx);
       }
 
-      // Apply full standing sneak attack calculation through BGSEntryPoint::kModSneakAttackMult
-      // so Requiem perks (3x/6x/15x) AND immunities (undead/automaton/dragon setting mult <= 1.0)
-      // work identically to native crouched sneak attacks.
+      // Run original sneak-attack calculation (vanilla + STB.dll) AND fallback BGSEntryPoint::kModSneakAttackMult
+      // inside ScopedAmbushSneakContext while SneakStateEmulation is still intact (teardown is deferred via AddTask).
       float loggedBaseMult = hitData->bonusHealthDamageMult;
-      if (ctx.applySneakAttack && !hitData->flags.any(RE::HitData::Flag::kSneakAttack)) {
+      if (ctx.applySneakAttack) {
         ScopedAmbushSneakContext sneakCtx(player, target, g_hooks.detectionSnapshot);
+        CallOrigCalculateSneakAttack(hitData, /*bypassEmulation=*/false);
+        loggedBaseMult = hitData->bonusHealthDamageMult;
 
-        const float baseMult           = GetBaseWeaponSneakMult(weapon);
-        loggedBaseMult                 = baseMult;
-        hitData->bonusHealthDamageMult = baseMult;
+        if (!hitData->flags.any(RE::HitData::Flag::kSneakAttack)) {
+          const float baseMult           = GetBaseWeaponSneakMult(weapon);
+          loggedBaseMult                 = baseMult;
+          hitData->bonusHealthDamageMult = baseMult;
 
-        RE::BGSEntryPoint::HandleEntryPoint(
-          RE::BGSEntryPoint::ENTRY_POINT::kModSneakAttackMult,
-          player,
-          weapon,
-          target,
-          &hitData->bonusHealthDamageMult);
+          RE::BGSEntryPoint::HandleEntryPoint(
+            RE::BGSEntryPoint::ENTRY_POINT::kModSneakAttackMult,
+            player,
+            weapon,
+            target,
+            &hitData->bonusHealthDamageMult);
 
-        const float finalMult = hitData->bonusHealthDamageMult;
-        if (std::isfinite(finalMult) && finalMult > 1.0f) {
-          hitData->totalDamage *= finalMult;
-          hitData->flags.set(RE::HitData::Flag::kSneakAttack);
+          const float finalMult = hitData->bonusHealthDamageMult;
+          if (std::isfinite(finalMult) && finalMult > 1.0f) {
+            hitData->totalDamage *= finalMult;
+            hitData->flags.set(RE::HitData::Flag::kSneakAttack);
+          }
         }
+      } else {
+        CallOrigCalculateSneakAttack(hitData, /*bypassEmulation=*/true);
+      }
+
+      if (targetMarked) {
+        ApplyShadowMarkHitDebuffs(hitData, target, targetId);
       }
 
       const float cfgMult   = (std::isfinite(g_hooks.config->ambushDamageMult) && g_hooks.config->ambushDamageMult > 0.0f)

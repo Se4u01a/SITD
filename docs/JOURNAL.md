@@ -999,3 +999,26 @@
 - **План и тесты ([PLAN.md](file:///D:/projects/ShadowsInTheDarkness/docs/PLAN.md), [SPEC.md](file:///D:/projects/ShadowsInTheDarkness/docs/SPEC.md), [MainTests.cpp](file:///D:/projects/ShadowsInTheDarkness/tests/MainTests.cpp)):**
   - Добавлен `Этап 14` (окклюзия конусов по геометрии стен и башен) в [PLAN.md](file:///D:/projects/ShadowsInTheDarkness/docs/PLAN.md) и `TestHighGroundOverlookAndRangedLookouts` в [MainTests.cpp](file:///D:/projects/ShadowsInTheDarkness/tests/MainTests.cpp).
 - **Верификация:** `.\tools\Dev.ps1 check` — **5/5 инвариантов**, 3 таргета `/W4 /WX` (0 ошибок/предупреждений), `ShadowsInTheDarkness.Tests`: **1911 assertions passed, 0 failed**.
+
+---
+
+## 2026-12-28 — Стабилизационный спринт по `docs/CARBON_AUDIT.md` (`P0`, `P1`, `P2`, ребаланс INI и `SPEC.md`)
+
+- **Запрос пользователя:** изучить независимый аудит ([CARBON_AUDIT.md](CARBON_AUDIT.md)) и реализовать правки (`P0-1..P0-4`, `P1-1..P1-5`, `P2-1`, `P2-2`, `P2-4` и геймдизайн/INI-тюнинг; рефакторинг `P2-3` и `Этап 14` оставлены на отдельные этапы).
+- **Спецификация и конфиг (`P2-4`):** полностью синхронизирован [SPEC.md](SPEC.md) с `HEAD` без исторических противоречий; в [ShadowsInTheDarkness.ini](config/ShadowsInTheDarkness.ini), [OpenStealthConfig.h](src/domain/OpenStealthConfig.h)/[OpenStealthConfig.cpp](src/domain/OpenStealthConfig.cpp) обновлены дефолты (`CooldownOnTimerExpired=1`, `ShadowBlinkAllowOutOfShroud=0`, `DarkMistStrongEnableAmbush=0`, `DarkMistDensity=0.018`, `DarkMistMaxOpacity=0.82`, `DarkMistClearBubbleRadius=190.0`, `ShadowBaseShards=4`, `ShadowRegenInCombat=0.5`, `ShadowBlinkCost=60.0`, `ShadowGainOnHit=4.0`, `CircleLightIntensity=0.50`).
+- **Домен ([DetectionSnapshot.h](src/domain/DetectionSnapshot.h), [OpenStealthController.cpp](src/domain/OpenStealthController.cpp)):**
+  - `P2-2`: пословный атомарный seqlock (`std::array<std::atomic<std::uint64_t>, kWordCount>`) вместо неатомарного копирования структуры.
+  - `P1-4`: добавлен `pendingBlinkRefundCost_ = spentCost;` для отложенного блинка Варианта Б (`DashInputMode = 1`).
+  - Авто-фокус при нехватке очков теперь оставляет тусклый ромб без зарядки (одиночное `X` даёт `InsufficientShadowPoints` и мигает осколками, `X+X` делает рывок за `Stamina`); `Weak Mist` на `X+X` ограничен боем/`Reflex Window`, на убийстве — только без `Auto-Shroud` и без обхода `DarkMistCloseVisionRadius = 155 u` (но с мгновенным сбросом задержки `LostSightDelaySec`).
+- **Движок ([ShadowDash.h](src/engine/ShadowDash.h)/[ShadowDash.cpp](src/engine/ShadowDash.cpp), [SneakStateEmulation.h](src/engine/SneakStateEmulation.h)/[SneakStateEmulation.cpp](src/engine/SneakStateEmulation.cpp), [AmbushSystem.cpp](src/engine/AmbushSystem.cpp), [EnemySensor.h](src/engine/EnemySensor.h)/[EnemySensor.cpp](src/engine/EnemySensor.cpp), [HavokRayQueries.cpp](src/engine/HavokRayQueries.cpp), [DetectionOverrides.h](src/engine/DetectionOverrides.h)/[DetectionOverrides.cpp](src/engine/DetectionOverrides.cpp), [Plugin.cpp](src/Plugin.cpp)):**
+  - `P0-1`: сброс `BSTimer` в `1.0f` при отказе `PlayIdle`, в `ExitReflexWindow` и `OnFrameTick`.
+  - `P0-2`: cosave-запись `'KLMV'` и очистка `kIsInKillMove` + `killMoveTimer` в `kPostLoadGame`/`kNewGame`.
+  - `P0-3`: переупорядочен `CalculateSneakAttackThunk` с публичным `SneakStateEmulation::ScopedBypass`, `ScopedAmbushSneakContext` вокруг `g_origCalculateSneakAttack` и отложенным `ExecuteCommands(DisableStealth)` через `AddTask` (`expectedSessionId`).
+  - `P0-4` / `P2-1`: `SampleWorldDetection` учитывает сектор зрения (`ClassifyVisionZone != Outside`); `IsActorRanged` требует `IsWeaponDrawn()`.
+  - `P1-1`: `ProbeOverlookDrop` удерживает один `BSReadLockGuard`, пробивает поверх зубцов парапета, отсекает лестницы/склоны (`nearGroundZ` / фильтр крутизны) и проверяет LOS с lean-over точкой.
+  - `P1-5`: добавлены проверки готовности/анимаций/оружия в `onDarkMistHotkey` (`C`) и `closeVisionRadius` в `BreakMistLOS`.
+- **Рендер ([VolumetricMistPass.cpp](src/engine/VolumetricMistPass.cpp), [D3D11DecalPass.h](src/engine/D3D11DecalPass.h)/[D3D11DecalPass.cpp](src/engine/D3D11DecalPass.cpp), [ImGuiOpenStealthRenderer.cpp](src/engine/ImGuiOpenStealthRenderer.cpp)):**
+  - `P1-2`: HDR-пол рассеяния в `RaymarchFogCS` и расширенный 3P-коридор `55..140 u` (`0.08x`, `+115 u` за игроком).
+  - `P1-3`: luma-aware гашение пересвета на ярких поверхностях, `darkMistCloseVisionRadius` в `vignetteParams[3]` (сохраняет конус вблизи `<= 155 u`), применение `g_VisionParams.z` (`PeripheralRadiusMult`) в `sdPie`, смягчённый 48-сегментный ImGui fallback-круг.
+- **Тесты ([MainTests.cpp](tests/MainTests.cpp)):** обновлены ожидания существующих тестов под новые дефолты/правила (убрана лишняя `&& canAfford` в `OpenStealthController.cpp:1145`), добавлен `TestAuditStabilizationSprint()` (`P1-4`, `P2-2`, `CooldownOnTimerExpired=1` combat vs OOC, `Sneak 0` связка `80 - 20 - 60 = 0`, подавление `Weak Mist` на `Auto-Shroud`, `Weak Mist` на `Reflex` dash).
+- **Верификация:** `.\tools\Dev.ps1 check` — **5/5 инвариантов**, 3 таргета `/W4 /WX` (0 ошибок/предупреждений), `ShadowsInTheDarkness.Tests`: **1964 assertions passed, 0 failed**. Ручная проверка в живой игре ожидается пользователем.

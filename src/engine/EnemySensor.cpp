@@ -94,6 +94,10 @@ namespace SITD::Engine
       if (!actor) {
         return false;
       }
+      const auto* state = actor->AsActorState();
+      if (!state || !state->IsWeaponDrawn()) {
+        return false;
+      }
       auto isBowOrCrossbow = [](const RE::TESForm* form) noexcept -> bool {
         if (!form) return false;
         const auto* weap = form->As<RE::TESObjectWEAP>();
@@ -235,8 +239,9 @@ namespace SITD::Engine
     float                                        dt,
     float                                        scanRadius,
     std::span<const Domain::DarkMistCloudVisual> mistClouds,
-    float                                        closeVisionRadius)
+    const Domain::OpenStealthConfig&             config)
   {
+    const float closeVisionRadius = config.darkMistCloseVisionRadius;
     Domain::WorldDetectionSample out{};
     if (!player) {
       return out;
@@ -365,7 +370,11 @@ namespace SITD::Engine
         }
       }
 
-      const bool effectiveLOS = !mistBlocked && (world ? geomLOS : knowledgeLOS);
+      const float facingYaw    = GetActorFacingYaw(actor);
+      const bool  inVisionCone =
+        !config.visionConeOnly ||
+        (Domain::ClassifyVisionZone(actorFoot, facingYaw, playerFoot, config) != Domain::VisionZone::Outside);
+      const bool effectiveLOS = !mistBlocked && inVisionCone && (world ? geomLOS : knowledgeLOS);
       const bool seesPlayer =
         effectiveLOS && ((knowledgeLevel > 0) || (groupDetectLevel > 0 && groupTargetKnown && !groupTargetLost));
       const bool searching =

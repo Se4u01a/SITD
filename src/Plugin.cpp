@@ -40,6 +40,7 @@ namespace
   constexpr std::uint32_t kSerFovDeltaRecord = 0x464F5644;  // 'FOVD'
   constexpr std::uint32_t kSerShadowShaderRc = 0x53484457;  // 'SHDW'
   constexpr std::uint32_t kSerReflexSlowRec  = 0x52464C58;  // 'RFLX'
+  constexpr std::uint32_t kSerKillMoveRec    = 0x4B4C4D56;  // 'KLMV'
   constexpr std::uint32_t kSerRecordVersion  = 1;
 
   struct RegisteredAmbushHandler
@@ -70,6 +71,7 @@ namespace
     bool                                          reflexSlowMoActive_{false};
     bool                                          reflexUsedSymmetricTimer_{false};
     bool                                          pendingTimeScaleCleanup{false};
+    bool                                          pendingKillMoveCleanup{false};
     float                                         reflexWorldScale_{0.28f};
     float                                         reflexPlayerScale_{0.75f};
     std::unique_ptr<Engine::IOpenStealthRenderer> renderer{};
@@ -90,9 +92,9 @@ namespace
     std::atomic<float>         remainingDuration{0.0f};
     std::atomic<float>         remainingCooldown{0.0f};
     std::atomic<float>         maxThreatProgress{0.0f};
-    std::atomic<float>         shadowPoints{60.0f};
-    std::atomic<float>         maxShadowPoints{60.0f};
-    std::atomic<std::uint32_t> shadowShardCount{3u};
+    std::atomic<float>         shadowPoints{80.0f};
+    std::atomic<float>         maxShadowPoints{80.0f};
+    std::atomic<std::uint32_t> shadowShardCount{4u};
     std::atomic<float>         lightLevel{55.0f};
     std::atomic<float>         lightRadiusMult{1.0f};
     std::atomic<bool>          reflexActive{false};
@@ -401,8 +403,9 @@ namespace
                   vats->SetMagicTimeSlowdown(0.0f, 1.0f);
                 }
               }
-              if (usedSym) {
-                if (auto* timer = RE::BSTimer::GetSingleton()) {
+              if (auto* timer = RE::BSTimer::GetSingleton()) {
+                const float curGtm = RE::BSTimer::QGlobalTimeMultiplier();
+                if (usedSym || (std::isfinite(curGtm) && std::fabs(curGtm - g_runtime->reflexWorldScale_) < 0.05f)) {
                   timer->SetGlobalTimeMultiplier(1.0f, false);
                 }
               }
@@ -440,7 +443,11 @@ namespace
             Engine::GameEvents::BlockHoldUntilReleaseIfHeld();
           }
           Engine::DetectionOverrides::BreakMistLOS(
-            player, cmd.mistPosition, cmd.mistRadius, g_runtime->config.scanRadius);
+            player,
+            cmd.mistPosition,
+            cmd.mistRadius,
+            g_runtime->config.scanRadius,
+            g_runtime->config.darkMistCloseVisionRadius);
 
           if (cmd.mistTier == Domain::DarkMistTier::Strong && g_runtime->config.darkMistStrongBurstStagger) {
             if (auto* processLists = RE::ProcessLists::GetSingleton()) {
@@ -603,6 +610,12 @@ namespace
         }
         g_runtime->reflexUsedSymmetricTimer_ = true;
       } else if (auto* vats = RE::VATS::GetSingleton(); vats && vats->mode == RE::VATS::VATS_MODE::kNone) {
+        if (g_runtime->reflexUsedSymmetricTimer_) {
+          if (auto* timer = RE::BSTimer::GetSingleton()) {
+            timer->SetGlobalTimeMultiplier(1.0f, false);
+          }
+          g_runtime->reflexUsedSymmetricTimer_ = false;
+        }
         vats->SetMagicTimeSlowdown(g_runtime->reflexWorldScale_, g_runtime->reflexPlayerScale_);
       }
     }
@@ -655,7 +668,7 @@ namespace
         dt,
         g_runtime->config.scanRadius,
         g_runtime->controller.GetRenderFrame().darkMistClouds,
-        g_runtime->config.darkMistCloseVisionRadius);
+        g_runtime->config);
     }
 
     const bool isSwordProfile =
@@ -663,11 +676,9 @@ namespace
     const bool allowFocusQuery =
       g_runtime->controller.IsActive() ||
       (isSwordProfile ? g_runtime->config.nightBladeAllowOutOfShroud : g_runtime->config.shadowBlinkAllowOutOfShroud);
-    const bool canQueryFocus =
-      !g_runtime->config.enableAutoFocus || g_runtime->controller.CanAffordFocusAction(weaponProfile);
     const bool focusFeatureEnabled =
       isSwordProfile ? g_runtime->config.enableSwordNightBlade : g_runtime->config.enableShadowDash;
-    if (allowFocusQuery && hasValidAmbushWeapon && canQueryFocus && focusFeatureEnabled &&
+    if (allowFocusQuery && hasValidAmbushWeapon && focusFeatureEnabled &&
         (g_runtime->config.enableAmbushMark || g_runtime->config.enableAutoFocus || g_runtime->config.shadowDashOnHoldHotkey)) {
       const float queryMaxDist = isSwordProfile
                                    ? Domain::ComputeNightBladeStepRangeUnits(g_runtime->config)
@@ -1015,6 +1026,11 @@ namespace
       const std::uint8_t flag = 1u;
       a_intfc->WriteRecordData(flag);
     }
+    if (g_runtime && g_runtime->dash.OwnsPlayerKillMove() &&
+        a_intfc->OpenRecord(kSerKillMoveRec, kSerRecordVersion)) {
+      const std::uint8_t flag = 1u;
+      a_intfc->WriteRecordData(flag);
+    }
   }
 
   void OnLoad(SKSE::SerializationInterface* a_intfc)
@@ -1056,6 +1072,11 @@ namespace
         std::uint8_t flag = 0u;
         if (a_intfc->ReadRecordData(flag) && flag != 0u && g_runtime) {
           g_runtime->pendingTimeScaleCleanup = true;
+        }
+      } else if (type == kSerKillMoveRec && length == sizeof(std::uint8_t)) {
+        std::uint8_t flag = 0u;
+        if (a_intfc->ReadRecordData(flag) && flag != 0u && g_runtime) {
+          g_runtime->pendingKillMoveCleanup = true;
         }
       }
     }
@@ -1120,11 +1141,21 @@ namespace
               .tryConsumeAmbushHit = []() -> bool {
                 if (!g_runtime) return false;
                 std::vector<Domain::Command> cmds;
-                const bool                   consumed = g_runtime->controller.TryConsumeAmbushHit(cmds);
+                const bool                   consumed          = g_runtime->controller.TryConsumeAmbushHit(cmds);
+                const std::uint64_t          expectedSessionId = g_runtime->activeSessionId;
+                SyncMirrors();
                 if (!cmds.empty()) {
-                  ExecuteCommands(cmds, RE::PlayerCharacter::GetSingleton());
-                } else if (consumed) {
-                  SyncMirrors();
+                  if (auto* tasks = SKSE::GetTaskInterface()) {
+                    tasks->AddTask([cmds = std::move(cmds), expectedSessionId]() {
+                      if (!g_runtime || g_runtime->controller.IsActive() ||
+                          g_runtime->activeSessionId != expectedSessionId) {
+                        return;
+                      }
+                      ExecuteCommands(cmds, RE::PlayerCharacter::GetSingleton());
+                    });
+                  } else {
+                    ExecuteCommands(cmds, RE::PlayerCharacter::GetSingleton());
+                  }
                 }
                 return consumed;
               },
@@ -1331,6 +1362,16 @@ namespace
           }
           logger::info("Cleaned up leaked SITD slow-mo time scale from loaded save");
         }
+        if (g_runtime->pendingKillMoveCleanup) {
+          g_runtime->pendingKillMoveCleanup = false;
+          if (auto* player = RE::PlayerCharacter::GetSingleton()) {
+            player->GetActorRuntimeData().boolFlags.reset(RE::Actor::BOOL_FLAGS::kIsInKillMove);
+            if (auto* proc = player->GetActorRuntimeData().currentProcess; proc && proc->middleHigh) {
+              proc->middleHigh->killMoveTimer = 0.0f;
+            }
+          }
+          logger::info("Cleaned up leaked SITD kIsInKillMove flag from loaded save");
+        }
         break;
       }
       default:
@@ -1454,9 +1495,21 @@ SKSEPluginLoad(const SKSE::LoadInterface* skse)
         }
       },
       .onDarkMistHotkey = []() {
-        if (!g_runtime) return;
+        if (!g_runtime || !g_runtime->dataLoaded || !g_runtime->hooksInstalled) return;
+        if (g_runtime->dash.IsBusyWithAmbush() || g_runtime->nightBlade.IsStepping()) {
+          return;
+        }
         auto* player = RE::PlayerCharacter::GetSingleton();
         if (!player || player->IsDead()) return;
+        if (g_runtime->config.requireDaggerToEnter &&
+            !Engine::GameEvents::HasValidStealthLoadout(player, &g_runtime->config)) {
+          RE::SendHUDMessage::ShowHUDMessage(
+            g_runtime->config.enableSwordNightBlade && g_runtime->config.allowSwordsInShroud
+              ? "Dark Mist requires a dagger or sword"
+              : "Dark Mist requires a dagger");
+          logger::debug("Dark Mist cast rejected: disallowed weapon equipped (RequireDaggerToEnter=1)");
+          return;
+        }
         const auto                   pos = player->GetPosition();
         std::vector<Domain::Command> cmds;
         const auto                   rej = g_runtime->controller.TryCastDarkMistImmediate(

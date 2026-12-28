@@ -487,9 +487,11 @@ bool EvaluateFogAtPoint(
 			if (camToPlayerLen > 45.0f) {
 				const float3 dirToPlayer = camToPlayer / camToPlayerLen;
 				const float along = dot(absPosWS - camPosWS, dirToPlayer);
-				if (along > 0.0f && along < camToPlayerLen) {
+				if (along > 0.0f && along < camToPlayerLen + 115.0f) {
 					const float tubeDist = length(absPosWS - (camPosWS + dirToPlayer * along));
-					nearFade *= lerp(1.0f, 0.15f, 1.0f - smoothstep(26.0f, 75.0f, tubeDist));
+					const float backFade = 1.0f - smoothstep(camToPlayerLen, camToPlayerLen + 115.0f, along);
+					const float corridor = (1.0f - smoothstep(55.0f, 140.0f, tubeDist)) * backFade;
+					nearFade *= lerp(1.0f, 0.08f, corridor);
 				}
 			}
 		}
@@ -612,13 +614,15 @@ void RaymarchFogCS(uint3 dispatchID : SV_DispatchThreadID)
 		float ext;
 		float heightShade;
 		if (EvaluateFogAtPoint(absPosWS, t, sunDir, disturbanceMask, albedoExt, ext, heightShade)) {
-			// FogManager volumetric fog lighting: dark-grey atmospheric scattering instead of crushed shadow tinting.
-			const float verticalLight = lerp(0.66f, 1.18f, heightShade);
+			// Keep dark slate-grey volumetric fog readable against bright HDR snow/daylight instead of crushing to #030303.
+			const float verticalLight = lerp(0.72f, 1.24f, heightShade);
 			const float3 sceneLight =
-				sunColor * (sunPhase * 0.55f * verticalLight) +
-				ambientColor * lerp(0.75f, 1.05f, heightShade) +
-				skyColor * (0.35f * verticalLight);
-			const float3 baseRelief = (0.18f * verticalLight).xxx;
+				sunColor * (sunPhase * 0.65f * verticalLight) +
+				ambientColor * lerp(0.95f, 1.30f, heightShade) +
+				skyColor * (0.55f * verticalLight);
+			const float envLuma = dot(sunColor * 0.45f + ambientColor * 0.85f + skyColor * 0.55f, kLuminanceWeights);
+			const float minRelief = max(0.32f, envLuma * 0.52f);
+			const float3 baseRelief = (minRelief * verticalLight).xxx;
 			const float3 lighting = max(LimitLightingChroma(sceneLight, 0.12f), baseRelief) +
 				LimitLightingChroma(EvaluatePointLights(absPosWS, rayDir), 0.38f);
 

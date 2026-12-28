@@ -16,6 +16,15 @@ namespace SITD::Engine
   class SneakStateEmulation
   {
   public:
+    struct ScopedBypass
+    {
+      ScopedBypass() noexcept;
+      ~ScopedBypass() noexcept;
+
+      ScopedBypass(const ScopedBypass&)            = delete;
+      ScopedBypass& operator=(const ScopedBypass&) = delete;
+    };
+
     static bool InstallHooks();
     static void SetActive(bool active, RE::PlayerCharacter* player);
     static void Reset() noexcept;

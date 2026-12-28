@@ -155,12 +155,14 @@ float4 PSMain(VSOut input) : SV_Target
 
                 float mainHalf        = g_VisionParams.x;
                 float totalHalf       = max(mainHalf, g_VisionParams.y);
+                float periphRadMult   = clamp(g_VisionParams.z, 0.30, 1.00);
                 float coneOnly        = g_VisionParams.w;
                 float vUpRatio        = max(0.05, g_VerticalParams.x);
                 float vDownRatio      = max(0.05, g_VerticalParams.y);
                 float hgRangePerDrop  = max(0.0, g_VerticalParams.z);
                 float hgMaxRangeMult  = max(1.0, g_VerticalParams.w);
                 float hgDeadZoneSlope = max(0.0, g_VignetteParams.z);
+                float mistCloseVisR   = max(0.0, g_VignetteParams.w);
 
                 float mistGroundSuppress = 0.0;
                 [unroll]
@@ -233,14 +235,18 @@ float4 PSMain(VSOut input) : SV_Target
                     float  lookDiff  = atan2(localSide, localFwd);  // [0, pi]
 
                     // Exact Euclidean rounded circular-sector SDF (sdPie + smooth-max corner rounding).
-                    float sd = r - localRadius;
+                    float sectorRadius = localRadius;
+                    if (coneOnly > 0.5 && periphRadMult < 0.999 && totalHalf > mainHalf + 1e-4) {
+                        sectorRadius = localRadius * lerp(1.0, periphRadMult, smoothstep(mainHalf, totalHalf, lookDiff));
+                    }
+                    float sd = r - sectorRadius;
                     if (coneOnly > 0.5) {
                         float2 q       = float2(localSide, localFwd);
                         float2 cs      = float2(sin(totalHalf), cos(totalHalf));
-                        float  l       = r - localRadius;
-                        float  m       = length(q - cs * clamp(dot(q, cs), 0.0, localRadius));
+                        float  l       = r - sectorRadius;
+                        float  m       = length(q - cs * clamp(dot(q, cs), 0.0, sectorRadius));
                         float  dSide   = m * sign(cs.y * q.x - cs.x * q.y);
-                        float  cornerR = clamp(localRadius * 0.16, 26.0, 68.0);
+                        float  cornerR = clamp(sectorRadius * 0.16, 26.0, 68.0);
                         float  hc      = saturate(0.5 - 0.5 * (dSide - l) / cornerR);
                         sd             = lerp(dSide, l, hc) + cornerR * hc * (1.0 - hc);
                     }
@@ -274,9 +280,13 @@ float4 PSMain(VSOut input) : SV_Target
                     float angFade    = (coneOnly > 0.5)
                                        ? lerp(0.38, 1.00, pow(cos(angFrac * 1.5707963), 0.72))
                                        : lerp(0.55, 1.00, 0.5 + 0.5 * cos(lookDiff));
-                    float normR      = saturate(r / max(localRadius, 1.0));
-                    float radFade    = lerp(1.00, 0.74, normR * normR);
-                    float enemyLit   = shapeMask * angFade * radFade * groundMask * losAlpha * npcAlpha * mistVisKeep;
+                    float normR         = saturate(r / max(sectorRadius, 1.0));
+                    float radFade       = lerp(1.00, 0.74, normR * normR);
+                    float closeKeep     = (mistCloseVisR > 1.0)
+                                          ? (1.0 - smoothstep(mistCloseVisR * 0.80, mistCloseVisR * 1.08, r))
+                                          : 0.0;
+                    float enemyMistKeep = max(mistVisKeep, closeKeep);
+                    float enemyLit      = shapeMask * angFade * radFade * groundMask * losAlpha * npcAlpha * enemyMistKeep;
 
                     float4 baseCol   = isSpotter ? float4(1.0, 0.42, 0.14, 0.95) : (isHighAlert ? g_HighAlertColor : g_CircleColor);
                     float  threatMul = isSpotter ? 1.55 : (isHighAlert ? 1.35 : (isHighLevel ? 1.18 : 1.0));
@@ -330,7 +340,7 @@ float4 PSMain(VSOut input) : SV_Target
                                                ? (1.25 + 0.25 * sin(g_Params.z * 14.0))
                                                : (1.0 + 0.10 * smoothstep(0.65, 1.0, coneProg) * sin(g_Params.z * 8.0));
 
-                            maxConeAlpha = max(maxConeAlpha, saturate(coneMask * radialGrad * g_ConeColor.a * pulse * mistVisKeep));
+                            maxConeAlpha = max(maxConeAlpha, saturate(coneMask * radialGrad * g_ConeColor.a * pulse * enemyMistKeep));
                         }
                     }
                 }
@@ -351,20 +361,22 @@ float4 PSMain(VSOut input) : SV_Target
                 unionFill       = unionFill * unionFill * (3.0 - 2.0 * unionFill) * unionGround;
                 float finalLit  = saturate(max(combinedLit, unionFill * 0.52));
 
-                // Adaptive silvery-white ground illumination: lifts dark caves/grass cleanly while soft-shoulder
-                // compressing bright daytime cobblestone/snow so terrain cracks & texture never clip to flat white.
+                // Adaptive silvery-blue ground illumination: lifts dark caves/grass cleanly while tapering
+                // multiplicative boost to zero on sunlit cobblestone/snow so surface detail never clips white.
                 if (finalLit > 0.002) {
                     float3 mergedTint    = (accumWeight > 1e-5) ? (accumTint / accumWeight) : g_CircleColor.rgb;
                     float  mergedBoost   = (accumWeight > 1e-5) ? (accumBoost / accumWeight) : (g_ShadowParams.w * g_CircleColor.a);
                     float  w             = saturate(pow(finalLit, 0.82) * fade);
                     float  boostAmt      = saturate(mergedBoost * 1.05);
-                    float3 neutralGround = lerp(float3(luma, luma, luma), sceneRGB, 0.16);
-                    float  darkLift      = (1.0 - smoothstep(0.18, 0.68, luma)) * 0.24 * boostAmt;
-                    float  brightGuard   = lerp(1.0 + 0.58 * boostAmt, 0.88 + 0.10 * boostAmt, smoothstep(0.28, 0.72, luma));
-                    float3 rawLit        = neutralGround * brightGuard * lerp(float3(1.0, 1.0, 1.0), mergedTint, 0.78) +
+                    float  brightAtten   = 1.0 - smoothstep(0.42, 0.78, luma);
+                    float3 neutralGround = lerp(float3(luma, luma, luma), sceneRGB, lerp(0.45, 0.18, brightAtten));
+                    float  darkLift      = (1.0 - smoothstep(0.16, 0.62, luma)) * 0.22 * boostAmt;
+                    float  brightGuard   = 1.0 + 0.52 * boostAmt * brightAtten;
+                    float3 rawLit        = neutralGround * brightGuard * lerp(float3(1.0, 1.0, 1.0), mergedTint, 0.72) +
                                            mergedTint * darkLift;
-                    float3 litGround     = rawLit / (1.0 + max(rawLit - 0.66, 0.0) * 1.05);
-                    litGround            = lerp(litGround, mergedTint * (0.52 + 0.40 * luma), 0.18 * boostAmt);
+                    float3 litGround     = rawLit / (1.0 + max(rawLit - 0.58, 0.0) * 1.45);
+                    float3 brightTint    = lerp(sceneRGB, sceneRGB * lerp(float3(0.92, 0.96, 1.04), mergedTint, 0.45), 0.35 * boostAmt);
+                    litGround            = lerp(brightTint, litGround, brightAtten);
                     col                  = lerp(col, litGround, w);
                 }
 
@@ -865,7 +877,7 @@ float4 PSMain(VSOut input) : SV_Target
     gpu->vignetteParams[0] = frame.vignetteStrength;
     gpu->vignetteParams[1] = frame.maxThreatProgress;
     gpu->vignetteParams[2] = frame.enableHighGroundVision ? frame.highGroundDeadZoneSlope : 0.0f;
-    gpu->vignetteParams[3] = 0.0f;
+    gpu->vignetteParams[3] = frame.darkMistCloseVisionRadius;
     gpu->visionParams[0]   = frame.visionMainHalfRad;
     gpu->visionParams[1]   = frame.visionTotalHalfRad;
     gpu->visionParams[2]   = frame.visionPeripheralRadiusMult;

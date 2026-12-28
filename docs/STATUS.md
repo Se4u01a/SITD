@@ -1,7 +1,7 @@
 # Status — ShadowsInTheDarkness (`SITD`)
 
 ## Быстрое восстановление контекста (Handover)
-- **Текущая веха:** `High-Ground Overlook & Ranged Lookouts` (`DONE`, собрано и покрыто автотестами; ожидает ручной проверки в игре) — умный обзор с возвышенностей (стены/башни без протекания сквозь полы), мёртвая зона под стеной, замедленный дальний сектор и `+30%` радиус дальнобойным врагам; честная обрезка конусов по геометрии стен добавлена в [PLAN.md](PLAN.md) (`Этап 14`).
+- **Текущая веха:** `Stabilization & Polish Sprint (CARBON_AUDIT)` (`DONE`, собрано и покрыто автотестами; ожидает ручной проверки в игре) — закрыты все `P0-1..P0-4`, `P1-1..P1-5`, `P2-1`, `P2-2`, `P2-4` и геймдизайн-/INI-тюнинг из [CARBON_AUDIT.md](CARBON_AUDIT.md).
 - **Автономность:** `ShadowsInTheDarkness.dll` полностью независим от `SOF9.dll` / `SOF9.esp` и от `WizardingTraversal.esl` (использует собственный минимальный `ShadowsInTheDarkness.esl`, 0 слотов ESP, мастер только `Skyrim.esm`).
 - **Единая команда проверки:** `.\tools\Dev.ps1 check`
 - **Блокеры:** нет.
@@ -13,7 +13,7 @@
   - Добавлен Papyrus API: `scripts/Source/ShadowsInTheDarkness.psc` + скомпилирован `scripts/ShadowsInTheDarkness.pex` (`StartOpenStealth`, `StopOpenStealth`, `ToggleOpenStealth`, `IsOpenStealthActive`, `GetRemainingDuration`, `GetRemainingCooldown`, `GetMaxThreatProgress`, `IsAmbushWindowOpen`), зарегистрирован через `SKSE::GetPapyrusInterface()->Register(...)` в `src/Plugin.cpp`.
   - Добавлен 5-й инвариант `papyrus_sync` в `tools/VerifyInvariants.py`, команда `.\tools\Dev.ps1 papyrus` и деплой/упаковка `Scripts/ShadowsInTheDarkness.pex` + `Scripts/Source/ShadowsInTheDarkness.psc`.
 - **Фактически запущенные автоматические проверки:**
-  - `.\tools\Dev.ps1 check` — **5/5 инвариантов пройдено**, сборка всех 3 таргетов под `/W4 /WX` (0 ошибок, 0 предупреждений), `ShadowsInTheDarkness.Tests` (**1911 assertions passed, 0 failed**).
+  - `.\tools\Dev.ps1 check` — **5/5 инвариантов пройдено**, сборка всех 3 таргетов под `/W4 /WX` (0 ошибок, 0 предупреждений), `ShadowsInTheDarkness.Tests` (**1964 assertions passed, 0 failed**).
 
 ## Подтверждено в реальной / ручной проверке (Skyrim SE `1.5.97`, MO2 `SBORKA`)
 - Прогоны #1–#5 (Этапы 3.1–4.1 + визуал): подтверждены работа хуков, D3D11 постпроцесса, десатурации, мультипликативного освещения земли, тени-фантома, проверки меча и `Shadow Dash`.
@@ -65,7 +65,20 @@
     - `HavokRayQueries::ProbeOverlookDrop` (4 проверки впереди взгляда, кэш `0.65 с`, лимит `3` актора/кадр) определяет обрывы/стены без протекания сквозь полы внутри помещений; `VerticalUpRatio = 0.35` не меняется.
     - Внизу добавляется дальность (`HighGroundRangePerDrop = 0.85`, кап `HighGroundMaxRangeMult = 1.85`), слепая зона прямо под стеной (`HighGroundDeadZoneSlope = 0.55`, включая `ReflexOutcome::Escaped` и вырезку в `D3D11DecalPass`) и замедление заполнения в дальней зоне (`HighGroundFarSpeedMult = 0.65`).
     - Луки и арбалеты дают `+30%` к базовому радиусу обнаружения; честная обрезка конусов по геометрии стен запланирована в `Этапе 14` ([PLAN.md](PLAN.md)).
+- **Stabilization & Polish Sprint по [CARBON_AUDIT.md](CARBON_AUDIT.md) (собрано и покрыто автотестами; ожидает проверки в игре):**
+  - **Технические исправления (`P0-1..P0-4`, `P1-1..P1-5`, `P2-1`, `P2-2`, `P2-4`):**
+    - `P0-1`: сброс `BSTimer` в `1.0f` при отказе `PlayIdle` в `TryStartPairedBackstab`, а также в `ExitReflexWindow` и `OnFrameTick` (устранена вечная утечка `0.28x` slow-mo).
+    - `P0-2`: cosave-запись `'KLMV'` (`ShadowDash::OwnsPlayerKillMove()`) с очисткой `kIsInKillMove` и `killMoveTimer = 0` в `kPostLoadGame`/`kNewGame`.
+    - `P0-3`: переупорядочен `AmbushSystem::CalculateSneakAttackThunk` (`SneakStateEmulation::ScopedBypass` для не-кинжалов/mid-dash/cleave/вторичных целей, `ScopedAmbushSneakContext` вокруг `g_origCalculateSneakAttack` для всех `Ambush`-ударов, отложенный `ExecuteCommands(DisableStealth)` через `AddTask` с проверкой `activeSessionId`).
+    - `P0-4`: в `EnemySensor::SampleWorldDetection` учтён сектор зрения (`ClassifyVisionZone != Outside` при `VisionConeOnly=1`), чтобы враги спиной не держали глаз в `DETECTED`.
+    - `P1-1`: `HavokRayQueries::ProbeOverlookDrop` — единый `BSReadLockGuard(world->worldLock)`, луч поверх парапетов/зубцов, фильтр резкого обрыва от лестниц/холмов и lean-over проверка LOS у кромки стены.
+    - `P1-2`: `VolumetricMistPass` — HDR-пол рассеяния от сценического света (`sun/ambient/sky`), расширенный 3P-коридор `55..140 u` (`0.08x`) и продление `+115 u` за игрока.
+    - `P1-3`: `D3D11DecalPass` — luma-aware гашение пересвета на брусчатке/снеге, передача `darkMistCloseVisionRadius` в `vignetteParams[3]` (конусы видны `<= 155 u`), применение `g_VisionParams.z` (`PeripheralRadiusMult`) в `sdPie`, смягчённый 48-сегментный fallback-круг в `ImGuiOpenStealthRenderer`.
+    - `P1-4`: добавлен `pendingBlinkRefundCost_ = spentCost;` в отложенный блинк Варианта Б (`DashInputMode = 1`).
+    - `P1-5`: полные гейты готовности/анимации/оружия в `onDarkMistHotkey` (`C`) и учёт `closeVisionRadius` в `DetectionOverrides::BreakMistLOS`.
+    - `P2-1` / `P2-2` / `P2-4`: `IsActorRanged` требует `IsWeaponDrawn()`, UB-free пословный атомарный `DetectionSnapshot`, полная синхронизация `docs/SPEC.md` с `HEAD`.
+  - **Геймдизайн и INI-тюнинг:** `ShadowBaseShards=4` (`80..160`), `ShadowBlinkCost=60.0`, `ShadowRegenInCombat=0.5`, `ShadowGainOnHit=4.0`, `CooldownOnTimerExpired=1` (`0с` вне боя, `4с` в бою), `DarkMistStrongEnableAmbush=0`, `ShadowBlinkAllowOutOfShroud=0`, тусклый ромб авто-фокуса при нехватке очков, `Weak Mist` на убийстве только без `Auto-Shroud` (без обхода `155 u`), `Weak Mist` на `X+X` только в бою/`Reflex Window`, `DarkMistDensity=0.018`, `DarkMistMaxOpacity=0.82`, `DarkMistClearBubbleRadius=190.0`, `CircleLightIntensity=0.50`.
 
 ## Следующие шаги
-1. Проверить обновлённую сборку в игре (центрирование HUD, PNG-иконки, КД `Dark Mist`, `DarkMistHotkeyScanCode`, `DA02ArmorShadow` после выхода из `Shroud`) вместе с оставшимися пунктами [MANUAL_TEST_CHECKLIST.md](MANUAL_TEST_CHECKLIST.md).
-2. После проверки — **`Этап 13`** (ветка Скрытности и кейворды `SITD_*` + «Бегущий в тени») либо **`Этап 12.5`** (тактический лук) / **`Этап 10`** (бессмертный фантом) на выбор. Мечи `[NightBlade]` остаются в ящике.
+1. Проверить обновлённую сборку в игре (проверка `P0` фиксов, пересвета брусчатки Вайтрана, видимости в `Dark Mist` на снегу, `ProbeOverlookDrop` на зубцах стен, тусклого ромба и нового баланса `4..8` осколков / `Blink 60`).
+2. После проверки — **`Этап 14`** (2D обрезка конусов по геометрии стен и колонн в `D3D11DecalPass`), затем **`Этап 13`** (ветка Скрытности `SITD_*`). Мечи `[NightBlade]` остаются в ящике.

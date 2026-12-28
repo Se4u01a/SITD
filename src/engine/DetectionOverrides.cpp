@@ -290,7 +290,8 @@ namespace SITD::Engine
     RE::PlayerCharacter* player,
     const Domain::Vec3&  mistCenter,
     float                mistRadius,
-    float                scanRadius)
+    float                scanRadius,
+    float                closeVisionRadius)
   {
     if (!player || mistRadius <= 1.0f) return;
 
@@ -303,7 +304,8 @@ namespace SITD::Engine
     const Domain::Vec3 playerHead{playerPos.x, playerPos.y, playerPos.z + 110.0f};
     const bool         playerInMist = Domain::IsPointInSphere(playerFoot, mistCenter, mistRadius) ||
                                       Domain::IsPointInSphere(playerHead, mistCenter, mistRadius);
-    const float radiusSq = scanRadius * scanRadius;
+    const float radiusSq      = scanRadius * scanRadius;
+    const float closeRadiusSq = closeVisionRadius * closeVisionRadius;
 
     Domain::AnchorPose mistAnchor = CaptureAnchorPose(player);
     mistAnchor.x                  = mistCenter.x;
@@ -322,9 +324,18 @@ namespace SITD::Engine
       const RE::NiPoint3 actorPos = actor->GetPosition();
       if (actorPos.GetSquaredDistance(playerPos) > radiusSq) continue;
 
+      const float        actorHeight = std::clamp(actor->GetHeight(), 50.0f, 220.0f);
       const Domain::Vec3 actorFoot{actorPos.x, actorPos.y, actorPos.z};
-      const Domain::Vec3 actorEye{actorPos.x, actorPos.y, actorPos.z + 110.0f};
-      const bool         affected =
+      const Domain::Vec3 actorEye{actorPos.x, actorPos.y, actorPos.z + actorHeight * 0.80f};
+      if (closeVisionRadius > 0.0f) {
+        const float dx = actorEye.x - playerHead.x;
+        const float dy = actorEye.y - playerHead.y;
+        const float dz = actorEye.z - playerHead.z;
+        if (dx * dx + dy * dy + dz * dz <= closeRadiusSq) {
+          continue;
+        }
+      }
+      const bool affected =
         playerInMist || Domain::IsPointInSphere(actorFoot, mistCenter, mistRadius) ||
         Domain::IsPointInSphere(actorEye, mistCenter, mistRadius) ||
         Domain::DoesSegmentIntersectSphere(actorEye, playerHead, mistCenter, mistRadius);

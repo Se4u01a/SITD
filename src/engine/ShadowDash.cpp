@@ -808,8 +808,13 @@ namespace SITD::Engine
 
     const bool started = proc->PlayIdle(player, idle, target);
     if (!started) {
-      if (savedVatsWorld > 0.0f && vats && vats->mode == RE::VATS::VATS_MODE::kNone) {
-        vats->SetMagicTimeSlowdown(savedVatsWorld, savedVatsPlayer);
+      if (savedVatsWorld > 0.0f) {
+        if (auto* timer = RE::BSTimer::GetSingleton()) {
+          timer->SetGlobalTimeMultiplier(1.0f, false);
+        }
+        if (vats && vats->mode == RE::VATS::VATS_MODE::kNone) {
+          vats->SetMagicTimeSlowdown(savedVatsWorld, savedVatsPlayer);
+        }
       }
       g_pairedVictimFormId.store(0u, std::memory_order_release);
       activePairedGen_ = 0u;

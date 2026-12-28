@@ -33,6 +33,7 @@ namespace SITD::Engine
       RE::PlayerCharacter* player,
       const Domain::Vec3&  mistCenter,
       float                mistRadius,
-      float                scanRadius);
+      float                scanRadius,
+      float                closeVisionRadius = 155.0f);
   };
 }  // namespace SITD::Engine

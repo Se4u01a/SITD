@@ -341,6 +341,16 @@ namespace SITD::Domain
       return TryEmitDirectionalDash(ctx, outCommands);
     }
 
+    if (config_.enableAutoFocus && renderFrame_.ambushMarker.valid && !renderFrame_.ambushMarker.hasEnoughPoints &&
+        ctx.hasValidAmbushWeapon) {
+      shadowPoints_.TriggerInsufficientFlash();
+      if (config_.enableDirectionalDash) {
+        dashDoubleTapRemaining_ = config_.dashDoubleTapWindowSec;
+      }
+      SyncRenderFrameMetadata(renderFrame_.playerPosition, renderFrame_.playerYawRad);
+      return StartResult::InsufficientShadowPoints;
+    }
+
     if (config_.hotkeyCanCancelShroud) {
       Stop(BreakReason::ManualToggle, outCommands);
       return StartResult::Accepted;
@@ -389,7 +399,8 @@ namespace SITD::Domain
     cmd.directionalDashStaminaCost       = staminaCost;
     outCommands.push_back(cmd);
 
-    if (config_.enableDarkMist && config_.darkMistWeakOnDash) {
+    if (config_.enableDarkMist && config_.darkMistWeakOnDash &&
+        (ctx.isInCombat || lastKnownInCombat_ || reflexActive_)) {
       const Vec3 origin     = ctx.hasPlayerPosition ? ctx.playerPosition : renderFrame_.playerPosition;
       const Vec3 mistCenter{origin.x, origin.y, origin.z + 55.0f};
       darkMist_.Spawn(mistCenter, config_, DarkMistTier::Weak);
@@ -849,7 +860,8 @@ namespace SITD::Domain
           if (shadowPoints_.TrySpend(actionCost, config_)) {
             const float spentCost = std::max(0.0f, beforePts - shadowPoints_.GetCurrent());
             if (!isSword) {
-              lastBlinkRollback_ = PreBlinkSnapshot{
+              pendingBlinkRefundCost_ = spentCost;
+              lastBlinkRollback_      = PreBlinkSnapshot{
                 .valid             = true,
                 .hadShroudActive   = true,
                 .hadUnlimited      = unlimited_,
@@ -1130,7 +1142,7 @@ namespace SITD::Domain
     renderFrame_.ambushMarker = {};
     ShadowDashPlan activeDashPlan{};
     if (allowAction && actionEnabled && input.hasCrosshairTarget && input.crosshairTarget.isValidTarget &&
-        input.crosshairTarget.actorFormId != 0u && (!config_.enableAutoFocus || (input.hasValidAmbushWeapon && canAfford))) {
+        input.crosshairTarget.actorFormId != 0u && (!config_.enableAutoFocus || input.hasValidAmbushWeapon)) {
       if (isSwordProfile) {
         activeDashPlan = ComputeNightBladeStepPlan(
           input.playerPosition,
@@ -1191,9 +1203,19 @@ namespace SITD::Domain
     if (allowAction && actionEnabled && config_.enableAutoFocus) {
       dashHoldElapsed_  = 0.0f;
       dashHoldTargetId_ = 0u;
-      if (!canAfford || !input.hasValidAmbushWeapon) {
+      if (!input.hasValidAmbushWeapon) {
         renderFrame_.ambushMarker = {};
         ClearAutoFocusState();
+        return;
+      }
+      if (!canAfford) {
+        ClearAutoFocusState();
+        if (renderFrame_.ambushMarker.valid) {
+          renderFrame_.ambushMarker.hasEnoughPoints = false;
+          renderFrame_.ambushMarker.chargeProgress  = 0.0f;
+          renderFrame_.ambushMarker.focusReady      = false;
+          renderFrame_.ambushMarker.focusJustReady  = false;
+        }
         return;
       }
       if (renderFrame_.ambushMarker.valid && activeDashPlan.shouldDash) {
@@ -1558,8 +1580,9 @@ namespace SITD::Domain
     } else if (input.worldDetection.valid) {
       const bool mistEyeUnlock =
         (darkMistBurstEyeUnlockRemaining_ > 0.0f) ||
-        (playerInMist && (darkMistKillEyeUnlockRemaining_ > 0.0f || config_.darkMistCloseVisionRadius <= 0.0f));
-      const bool instantUnlock = mistEyeUnlock || (input.worldDetection.highestDetectLevel <= 0);
+        (playerInMist && config_.darkMistCloseVisionRadius <= 0.0f);
+      const bool instantUnlock =
+        mistEyeUnlock || playerInMist || (input.worldDetection.highestDetectLevel <= 0);
       if (!mistEyeUnlock && input.worldDetection.anyEnemySeesPlayer) {
         rawState          = DetectionEyeState::Detected;
         seeingCount       = std::max(1u, input.worldDetection.seeingEnemyCount);
@@ -1803,20 +1826,24 @@ namespace SITD::Domain
       CancelReflexWindow(outCommands, ReflexOutcome::Killed);
     }
 
-    if (config_.enableDarkMist && config_.darkMistWeakOnKill && hasVictimPos) {
+    const bool willAutoEnterShroud =
+      grantsFreeShroud && config_.enableShadowPoints && !active_ && config_.autoEnterShroudOnMarkedKill;
+    if (config_.enableDarkMist && config_.darkMistWeakOnKill && hasVictimPos &&
+        (!willAutoEnterShroud || nightBladeVanishTriggered)) {
       const Vec3 mistCenter{victimPos.x, victimPos.y, victimPos.z + 55.0f};
       darkMist_.Spawn(mistCenter, config_, DarkMistTier::Weak);
-      darkMistKillEyeUnlockRemaining_ = std::max(darkMistKillEyeUnlockRemaining_, 1.25f);
-      const Vec3 pPos                 = renderFrame_.playerPosition;
+      const Vec3 pPos = renderFrame_.playerPosition;
       const Vec3 pHead{pPos.x, pPos.y, pPos.z + 110.0f};
       const bool playerInNewMist =
         IsPointInSphere(pPos, mistCenter, config_.darkMistWeakRadius) ||
         IsPointInSphere(pHead, mistCenter, config_.darkMistWeakRadius);
-      if (!active_ && playerInNewMist && detectionEye_.state == DetectionEyeState::Detected) {
-        detectionEye_.state            = DetectionEyeState::LostSight;
-        detectionEye_.canEnterShroud   = true;
-        detectionEye_.seeingEnemyCount = 0u;
-        lostSightElapsed_              = config_.lostSightDelaySec;
+      if (playerInNewMist) {
+        lostSightElapsed_ = config_.lostSightDelaySec;
+        if (!active_ && config_.darkMistCloseVisionRadius <= 0.0f && detectionEye_.state == DetectionEyeState::Detected) {
+          detectionEye_.state            = DetectionEyeState::LostSight;
+          detectionEye_.canEnterShroud   = true;
+          detectionEye_.seeingEnemyCount = 0u;
+        }
       }
       if (outCommands) {
         Command mistCmd{};

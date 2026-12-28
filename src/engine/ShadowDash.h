@@ -73,6 +73,7 @@ namespace SITD::Engine
     [[nodiscard]] bool IsInPreStrikeTransit() const noexcept { return blinkDelayActive_ || active_ || pendingArrivalStrike_; }
     [[nodiscard]] bool          IsBusyWithAmbush() const noexcept { return IsInPreStrikeTransit() || pairedActive_; }
     [[nodiscard]] bool          IsPairedOrPendingStrike() const noexcept { return pairedActive_ || pendingArrivalStrike_; }
+    [[nodiscard]] bool          OwnsPlayerKillMove() const noexcept { return ownsPlayerKillMove_ || pairedActive_; }
     [[nodiscard]] bool          NeedsVatsClearedForPaired() const noexcept { return pendingArrivalStrike_ || pairedActive_; }
     [[nodiscard]] std::uint32_t TargetFormId() const noexcept { return targetFormId_; }
     [[nodiscard]] bool IsHitstopActive() const noexcept { return hitstopActive_; }
