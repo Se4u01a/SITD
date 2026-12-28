@@ -273,8 +273,9 @@ namespace SITD::Engine
           changed |= api.sliderFloat("Enemy Inside Mist Radius Mult", &g_uiConfig.darkMistInsideRadiusMult, 0.15f, 1.0f, "%.2fx", 0);
           changed |= api.checkbox("Volumetric 3D Black Smoke (D3D11 CS)", &g_uiConfig.darkMistVolumetric);
           if (g_uiConfig.darkMistVolumetric) {
-            changed |= api.sliderFloat("Volumetric Smoke Density", &g_uiConfig.darkMistDensity, 0.002f, 0.060f, "%.3f", 0);
-            changed |= api.sliderFloat("Clear Camera Bubble (u)", &g_uiConfig.darkMistClearBubbleRadius, 0.0f, 300.0f, "%.0f", 0);
+            changed |= api.sliderFloat("Volumetric Smoke Density", &g_uiConfig.darkMistDensity, 0.001f, 0.060f, "%.4f", 0);
+            changed |= api.sliderFloat("Max Mist Opacity", &g_uiConfig.darkMistMaxOpacity, 0.10f, 0.95f, "%.2f", 0);
+            changed |= api.sliderFloat("Clear Camera Bubble (u)", &g_uiConfig.darkMistClearBubbleRadius, 0.0f, 600.0f, "%.0f", 0);
             if (api.colorEdit4) {
               changed |= api.colorEdit4("Mist Smoke Color", g_uiConfig.darkMistColorRGBA.data(), SMF::kColorEditNoInputs);
             }

@@ -15,8 +15,8 @@ namespace SITD::Domain
     constexpr float kMistGroundSink       = 85.0f;
     constexpr float kMistHeightFalloff    = 1.35f;
     constexpr float kMistEdgeSoftness     = 0.44f;
-    constexpr float kMistNoiseScale       = 0.0085f;
-    constexpr float kMistNoiseContrast    = 0.56f;
+    constexpr float kMistNoiseScale       = 0.0056f;
+    constexpr float kMistNoiseContrast    = 0.64f;
     constexpr float kMistWindX            = 16.0f;
     constexpr float kMistWindY            = 11.0f;
     constexpr float kMistFadeInSec        = 0.30f;
@@ -104,6 +104,7 @@ namespace SITD::Domain
     GpuMistBuffer buffer{};
     buffer.timeSeconds     = std::isfinite(simTimeSec) ? simTimeSec : 0.0f;
     buffer.globalIntensity = config.darkMistVolumetric ? 1.0f : 0.0f;
+    buffer.maxOpacity      = std::clamp(config.darkMistMaxOpacity, 0.10f, 0.95f);
     if (!config.darkMistVolumetric || clouds.empty()) {
       return buffer;
     }
@@ -111,7 +112,7 @@ namespace SITD::Domain
     const float linR    = SrgbToLinear(config.darkMistColorRGBA[0]);
     const float linG    = SrgbToLinear(config.darkMistColorRGBA[1]);
     const float linB    = SrgbToLinear(config.darkMistColorRGBA[2]);
-    const float density = std::clamp(config.darkMistDensity, 0.002f, 0.060f);
+    const float density = std::clamp(config.darkMistDensity, 0.001f, 0.060f);
     const float clearR  = std::max(0.0f, config.darkMistClearBubbleRadius);
 
     std::uint32_t outCount = 0u;

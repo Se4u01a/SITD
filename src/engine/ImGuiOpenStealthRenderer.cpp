@@ -461,6 +461,7 @@ namespace SITD::Engine
     }
 
     const bool volumetricMistActive     = config.darkMistVolumetric && VolumetricMistPass::GetSingleton().IsActive();
+    next.volumetricMistActive           = volumetricMistActive;
     const bool needsAnalyticMistInDecal = !frame.darkMistClouds.empty() && !volumetricMistActive;
     const bool needsD3D11Decal = frame.isActive || shadowFade_ > 0.002f || frame.reflexActive || needsAnalyticMistInDecal;
     if (config.enableRenderer && needsD3D11Decal && player) {
@@ -1098,8 +1099,8 @@ namespace SITD::Engine
       }
     }
 
-    // 2b. World-space Shadow Turn-Slow Mark sigils with radial countdown arcs (persists after Shroud ends).
-    if (!snap.useD3D11 && !snap.darkMistClouds.empty() && snap.camera.valid) {
+    // 2b. ImGui fallback ground circle for Dark Mist (ONLY when both D3D11 decal pass and 3D VolumetricMistPass are inactive).
+    if (!snap.useD3D11 && !snap.volumetricMistActive && !snap.darkMistClouds.empty() && snap.camera.valid) {
       const auto& m    = snap.camera.worldToCam;
       const auto& port = snap.camera.port;
       const float minW = snap.camera.nearPlane;

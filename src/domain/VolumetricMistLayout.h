@@ -67,7 +67,7 @@ namespace SITD::Domain
     std::uint32_t                             volumeCount{0u};
     float                                     timeSeconds{0.0f};
     float                                     globalIntensity{1.0f};
-    std::uint32_t                             flags{0u};
+    float                                     maxOpacity{0.62f};
     std::array<GpuMistVolume, kMaxGpuMistVolumes> volumes{};
   };
   static_assert(sizeof(GpuMistBuffer) == 1296);

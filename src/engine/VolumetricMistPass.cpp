@@ -102,7 +102,7 @@ cbuffer LocalFogVolumesCB : register(b0)
 	uint LocalFogVolumeCount : packoffset(c0.x);
 	float LocalFogTimeSeconds : packoffset(c0.y);
 	float LocalFogGlobalIntensity : packoffset(c0.z);
-	uint LocalFogFlags : packoffset(c0.w);
+	float LocalFogMaxOpacity : packoffset(c0.w);
 	LocalFogVolumeData LocalFogVolumes[LOCAL_FOG_MAX_VOLUMES] : packoffset(c1);
 };
 
@@ -402,14 +402,14 @@ bool EvaluateFogAtPoint(
 		const float clumpSignal = lerp(0.12f, 1.85f, billow);
 		const float clump = lerp(1.0f, clumpSignal, saturate(vol.noiseAndDrift.y));
 
-		// Clear inner visibility bubble around player/camera so backstab targets inside mist remain readable.
+		// Clear inner visibility bubble around player/camera (original FogManager transition: 0.55x clear -> 1.55x smooth wall).
 		const float nearFadeDist = vol.shapeAndMisc.z;
 		float nearFade = 1.0f;
 		if (nearFadeDist > 1.0f) {
-			const float edgeRipple = (billow - 0.5f) * min(nearFadeDist * 0.35f, 90.0f);
+			const float edgeRipple = (billow - 0.5f) * min(nearFadeDist * 0.35f, 110.0f);
 			const float warpedCamDist = camDist + edgeRipple;
-			const float innerClear = nearFadeDist * 0.35f;
-			const float outerWall = nearFadeDist;
+			const float innerClear = nearFadeDist * 0.55f;
+			const float outerWall = nearFadeDist * 1.55f;
 			const float rawNear = smoothstep(innerClear, outerWall, warpedCamDist);
 			nearFade = rawNear * rawNear * (1.8f - 0.8f * rawNear);
 		}
@@ -621,10 +621,12 @@ void CompositeFogCS(uint3 dispatchID : SV_DispatchThreadID)
 	}
 
 	const float4 fog = accumFog / weightSum;
-	const float transmittance = saturate(fog.a);
-	const float opacity = 1.0f - transmittance;
-	const float3 scattering = max(fog.rgb, 0.0f.xxx);
-	// Pure Beer-Lambert absorption + low-albedo scatter (no white-fog luminance lift on thin wisps).
+	const float maxOpacity = clamp(LocalFogMaxOpacity, 0.05f, 0.98f);
+	const float rawOpacity = 1.0f - saturate(fog.a);
+	// Cap opacity smoothly so enemy silhouettes and terrain remain readable to the player inside their own shadow mist.
+	const float opacity = rawOpacity * maxOpacity;
+	const float transmittance = 1.0f - opacity;
+	const float3 scattering = max(fog.rgb, 0.0f.xxx) * maxOpacity;
 	float3 blended = max(sceneColor.rgb * transmittance + scattering, 0.0f.xxx);
 	if (SkyColorAndMisc.w > 0.5f) {
 		blended = DitherPackedHdr(blended, dispatchID.xy, opacity);

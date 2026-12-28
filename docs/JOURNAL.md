@@ -816,3 +816,17 @@
   - В HUD добавлено обсидианово-фиолетовое кольцо зарядки `DARK MIST` вокруг якоря глаза обнаружения, подсказка `Enemies can see you (Hold X for Dark Mist)` при `DetectedByEnemy` и одноразовые уведомления об отказе (`OnCooldown` / `Not enough Shadow Points`).
   - В `DebugMenu` добавлены все 5 новых настроек в секцию `Dark Mist`.
 - **Верификация и деплой:** `.\tools\Dev.ps1 check` — **5/5 инвариантов**, 3 таргета `/W4 /WX` (0 ошибок/предупреждений), `ShadowsInTheDarkness.Tests`: **1607 assertions passed, 0 failed**. `.\tools\Dev.ps1 deploy -NoBuild` — задеплоено в `D:\Games\stb\[STB] Mod Organizer\mods\ShadowsInTheDarkness`.
+
+---
+
+## 2026-12-28 — Фикс визуала `Dark Mist`: прозрачность силуэтов, пузырь видимости `FogManager` и удаление лишнего ImGui-круга
+
+- **Диагностика по живому скриншоту:**
+  1. **24-угольный фиолетовый круг под ногами:** вне `Shroud` при активном `VolumetricMistPass` отключался `D3D11DecalPass` (`next.useD3D11 = false`), из-за чего `RenderHud()` ошибочно включал ImGui fallback-полигон `Dark Mist` поверх 3D-тумана.
+  2. **Глухая чернота и отсутствие чистой зоны:** `DarkMistDensity=0.016` + почти нулевое альбедо `(0.022,0.018,0.042)` роняли `transmittance -> 0.0`, а `DarkMistClearBubbleRadius=78 u` (`0.35x -> 1.0x`) в 3-м лице не доходило даже до самого игрока.
+- **Исправления:**
+  - [ImGuiOpenStealthRenderer.h](file:///D:/projects/ShadowsInTheDarkness/src/engine/ImGuiOpenStealthRenderer.h) / [ImGuiOpenStealthRenderer.cpp](file:///D:/projects/ShadowsInTheDarkness/src/engine/ImGuiOpenStealthRenderer.cpp): добавлен `RenderSnapshot::volumetricMistActive`, подавляющий 2D ImGui-круг при работе `VolumetricMistPass`.
+  - [VolumetricMistPass.cpp](file:///D:/projects/ShadowsInTheDarkness/src/engine/VolumetricMistPass.cpp), [VolumetricMistLayout.h](file:///D:/projects/ShadowsInTheDarkness/src/domain/VolumetricMistLayout.h), [MistDisturbances.cpp](file:///D:/projects/ShadowsInTheDarkness/src/domain/MistDisturbances.cpp), [OpenStealthConfig.h](file:///D:/projects/ShadowsInTheDarkness/src/domain/OpenStealthConfig.h)/[OpenStealthConfig.cpp](file:///D:/projects/ShadowsInTheDarkness/src/domain/OpenStealthConfig.cpp), [ShadowsInTheDarkness.ini](file:///D:/projects/ShadowsInTheDarkness/config/ShadowsInTheDarkness.ini), [DebugMenu.cpp](file:///D:/projects/ShadowsInTheDarkness/src/engine/DebugMenu.cpp):
+    - восстановлена оригинальная формула чистой зоны `FogManager` (`0.55x` чисто → `1.55x` плавный переход) с дефолтом `DarkMistClearBubbleRadius=240.0` (`[0..600]`);
+    - добавлен настраиваемый предел непрозрачности `DarkMistMaxOpacity=0.62` (`[0.10..0.95]`, передаётся в `GpuMistBuffer::maxOpacity` / `LocalFogMaxOpacity`), гарантирующий игроку читаемость силуэтов врагов и окружения сквозь собственный туман;
+    - скорректированы дефолты плотности и цвета: `DarkMistDensity=0.0075`, `DarkMistColorRGBA=0.09,0.08,0.13,1.0`, `kMistNoiseScale=0.0056`.

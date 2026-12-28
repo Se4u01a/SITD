@@ -4115,31 +4115,35 @@ DetectionEyeScale=5.0
     // 1. New [DarkMist] INI keys parsing & sanitization.
     const OpenStealthConfig defaults{};
     EXPECT(defaults.darkMistVolumetric);
-    EXPECT(NearlyEqual(defaults.darkMistDensity, 0.016f));
-    EXPECT(NearlyEqual(defaults.darkMistClearBubbleRadius, 78.0f));
-    EXPECT(NearlyEqual(defaults.darkMistColorRGBA[0], 0.022f));
-    EXPECT(NearlyEqual(defaults.darkMistColorRGBA[1], 0.018f));
-    EXPECT(NearlyEqual(defaults.darkMistColorRGBA[2], 0.042f));
+    EXPECT(NearlyEqual(defaults.darkMistDensity, 0.0075f));
+    EXPECT(NearlyEqual(defaults.darkMistMaxOpacity, 0.62f));
+    EXPECT(NearlyEqual(defaults.darkMistClearBubbleRadius, 240.0f));
+    EXPECT(NearlyEqual(defaults.darkMistColorRGBA[0], 0.09f));
+    EXPECT(NearlyEqual(defaults.darkMistColorRGBA[1], 0.08f));
+    EXPECT(NearlyEqual(defaults.darkMistColorRGBA[2], 0.13f));
     EXPECT(NearlyEqual(defaults.darkMistColorRGBA[3], 1.0f));
 
     const auto parsed = ParseIniConfig(
       "[DarkMist]\n"
       "DarkMistVolumetric = 0\n"
       "DarkMistDensity = 0.25\n"
-      "DarkMistClearBubbleRadius = 420.0\n"
+      "DarkMistMaxOpacity = 1.50\n"
+      "DarkMistClearBubbleRadius = 900.0\n"
       "DarkMistColorRGBA = 0.05, 0.04, 0.10, 0.90\n");
     EXPECT(!parsed.darkMistVolumetric);
     EXPECT(NearlyEqual(parsed.darkMistDensity, 0.060f));
-    EXPECT(NearlyEqual(parsed.darkMistClearBubbleRadius, 300.0f));
+    EXPECT(NearlyEqual(parsed.darkMistMaxOpacity, 0.95f));
+    EXPECT(NearlyEqual(parsed.darkMistClearBubbleRadius, 600.0f));
     EXPECT(NearlyEqual(parsed.darkMistColorRGBA[0], 0.05f));
     EXPECT(NearlyEqual(parsed.darkMistColorRGBA[2], 0.10f));
     EXPECT(NearlyEqual(parsed.darkMistColorRGBA[3], 0.90f));
 
-    // 2. BuildGpuMistBuffer packing, fade-in/out, linear RGB conversion, and 16-volume cap.
+    // 2. BuildGpuMistBuffer packing, fade-in/out, linear RGB conversion, maxOpacity, and 16-volume cap.
     std::vector<DarkMistCloudVisual> emptyClouds;
     const auto                       emptyBuf = BuildGpuMistBuffer(emptyClouds, defaults, 1.5f);
     EXPECT(emptyBuf.volumeCount == 0u);
     EXPECT(NearlyEqual(emptyBuf.timeSeconds, 1.5f));
+    EXPECT(NearlyEqual(emptyBuf.maxOpacity, 0.62f));
 
     std::vector<DarkMistCloudVisual> clouds{
       DarkMistCloudVisual{{100.0f, 200.0f, 155.0f}, 280.0f, 2.0f, 4.0f},  // fully faded in & out
@@ -4148,6 +4152,7 @@ DetectionEyeScale=5.0
     };
     const auto buf = BuildGpuMistBuffer(clouds, defaults, 12.0f);
     EXPECT(buf.volumeCount == 3u);
+    EXPECT(NearlyEqual(buf.maxOpacity, defaults.darkMistMaxOpacity));
     EXPECT(NearlyEqual(buf.volumes[0].centerAndRadius.z, 100.0f));  // baseZ = center.z - 55
     EXPECT(NearlyEqual(buf.volumes[0].centerAndRadius.w, 280.0f));
     EXPECT(NearlyEqual(buf.volumes[0].heightAndDensity.z, defaults.darkMistDensity));
