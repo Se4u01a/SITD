@@ -136,7 +136,6 @@ namespace SITD::Domain
     config.highLevelThreshold   = ClampFinite(config.highLevelThreshold, -50.0f, 100.0f, 0.0f);
     config.highLevelRadiusMult  = ClampFinite(config.highLevelRadiusMult, 1.0f, 2.5f, 1.25f);
     config.highAlertRadiusMult         = ClampFinite(config.highAlertRadiusMult, 1.0f, 2.5f, 1.15f);
-    config.combatRadiusMult            = ClampFinite(config.combatRadiusMult, 1.0f, 4.0f, 1.5f);
     config.hardMaxMultiplier           = ClampFinite(config.hardMaxMultiplier, 1.0f, 3.0f, 1.50f);
     config.closeActivationRatio        = ClampFinite(config.closeActivationRatio, 0.0f, 2.0f, 0.60f);
     config.closeActivationGraceSeconds = ClampFinite(config.closeActivationGraceSeconds, 0.0f, 5.0f, 0.80f);
@@ -235,9 +234,9 @@ namespace SITD::Domain
     config.darkMistStrongBurstStaggerMag = ClampFinite(config.darkMistStrongBurstStaggerMag, 0.10f, 1.00f, 0.50f);
     config.darkMistStrongTurnSpeedMult   = ClampFinite(config.darkMistStrongTurnSpeedMult, 0.10f, 1.00f, 0.70f);
     config.darkMistStrongAmbushIcdSec    = ClampFinite(config.darkMistStrongAmbushIcdSec, 0.0f, 10.0f, 1.50f);
-    config.darkMistWeakRadius            = ClampFinite(config.darkMistWeakRadius, 80.0f, 500.0f, 175.0f);
-    config.darkMistWeakDurationSec       = ClampFinite(config.darkMistWeakDurationSec, 0.5f, 15.0f, 2.8f);
-    config.darkMistWeakDensityMult       = ClampFinite(config.darkMistWeakDensityMult, 0.15f, 1.00f, 0.65f);
+    config.darkMistWeakRadius            = ClampFinite(config.darkMistWeakRadius, 80.0f, 500.0f, 210.0f);
+    config.darkMistWeakDurationSec       = ClampFinite(config.darkMistWeakDurationSec, 0.5f, 15.0f, 3.2f);
+    config.darkMistWeakDensityMult       = ClampFinite(config.darkMistWeakDensityMult, 0.15f, 1.00f, 0.80f);
 
     config.markDuration            = ClampFinite(config.markDuration, 0.5f, 30.0f, 5.0f);
     config.markDurationMin         = ClampFinite(config.markDurationMin, 0.5f, 30.0f, 4.0f);
@@ -396,7 +395,6 @@ namespace SITD::Domain
         else if (key == "highlevelthreshold") cfg.highLevelThreshold = ParseFloat(val, cfg.highLevelThreshold);
         else if (key == "highlevelradiusmult") cfg.highLevelRadiusMult = ParseFloat(val, cfg.highLevelRadiusMult);
         else if (key == "highalertradiusmult") cfg.highAlertRadiusMult = ParseFloat(val, cfg.highAlertRadiusMult);
-        else if (key == "combatradiusmult") cfg.combatRadiusMult = ParseFloat(val, cfg.combatRadiusMult);
         else if (key == "hardmaxmultiplier") cfg.hardMaxMultiplier = ParseFloat(val, cfg.hardMaxMultiplier);
         else if (key == "closeactivationratio") cfg.closeActivationRatio = ParseFloat(val, cfg.closeActivationRatio);
         else if (key == "closeactivationgraceseconds") cfg.closeActivationGraceSeconds = ParseFloat(val, cfg.closeActivationGraceSeconds);
@@ -537,7 +535,7 @@ namespace SITD::Domain
         else if (key == "darkmiststrongenableambush") cfg.darkMistStrongEnableAmbush = ParseBool(val, cfg.darkMistStrongEnableAmbush);
         else if (key == "darkmiststrongambushicdsec") cfg.darkMistStrongAmbushIcdSec = ParseFloat(val, cfg.darkMistStrongAmbushIcdSec);
         else if (key == "darkmistweakonkill") cfg.darkMistWeakOnKill = ParseBool(val, cfg.darkMistWeakOnKill);
-        else if (key == "darkmistweakoncombatdash") cfg.darkMistWeakOnCombatDash = ParseBool(val, cfg.darkMistWeakOnCombatDash);
+        else if (key == "darkmistweakondash") cfg.darkMistWeakOnDash = ParseBool(val, cfg.darkMistWeakOnDash);
         else if (key == "darkmistweakradius") cfg.darkMistWeakRadius = ParseFloat(val, cfg.darkMistWeakRadius);
         else if (key == "darkmistweakdurationsec") cfg.darkMistWeakDurationSec = ParseFloat(val, cfg.darkMistWeakDurationSec);
         else if (key == "darkmistweakdensitymult") cfg.darkMistWeakDensityMult = ParseFloat(val, cfg.darkMistWeakDensityMult);

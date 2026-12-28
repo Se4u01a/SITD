@@ -917,3 +917,21 @@
   - В `DebugMenu` пресет `Use C (46)` поставлен первым, исправлена видимость цены/КД при отключённом hold-`X`, добавлены настройки сильного и слабого тумана.
 - **Тесты ([MainTests.cpp](file:///D:/projects/ShadowsInTheDarkness/tests/MainTests.cpp)):** обновлены `TestDarkMistGeometryAndDetection` и `TestCustomWidgetConfigImmediateMistAndReflexCanceled`, добавлен `TestTwoTierDarkMistSystem` (с двумя тиками по `0.80 с` из-за `SanitizeDelta <= 1.0`).
 - **Верификация:** `.\tools\Dev.ps1 check` — **5/5 инвариантов**, 3 таргета `/W4 /WX` (0 ошибок/предупреждений), `ShadowsInTheDarkness.Tests`: **1717 assertions passed, 0 failed**.
+
+---
+
+## 2026-12-28 — Фикс видимости слабой дымки и удаление `CombatRadiusMult`
+
+- **Причины незаметности слабой дымки в логе/прогоне `F9` (`12:47–12:51`):**
+  1. За сессию не было ни одного убийства (`Dark Mist (Strong)` спавнился 7 раз на `C`, но `Weak` не триггерился вообще), а внебоевой рывок `X+X` слабую дымку не создавал.
+  2. Пузырь видимости `DarkMistClearBubbleRadius=80` вычищал `0..124 u`, практически съедая дымку радиусом `175 u` (`fade` с `112 u`).
+  3. Возмущение от `ExecuteDirectionalDash` (`strength=1.25, r=125`) стартовало прямо в точке спавна слабой дымки и само же пробивало в ней дыру.
+- **Исправления слабой дымки ([OpenStealthConfig.h](file:///D:/projects/ShadowsInTheDarkness/src/domain/OpenStealthConfig.h)/[OpenStealthConfig.cpp](file:///D:/projects/ShadowsInTheDarkness/src/domain/OpenStealthConfig.cpp), [ShadowsInTheDarkness.ini](file:///D:/projects/ShadowsInTheDarkness/config/ShadowsInTheDarkness.ini), [DarkMist.cpp](file:///D:/projects/ShadowsInTheDarkness/src/domain/DarkMist.cpp), [MistDisturbances.cpp](file:///D:/projects/ShadowsInTheDarkness/src/domain/MistDisturbances.cpp), [OpenStealthController.cpp](file:///D:/projects/ShadowsInTheDarkness/src/domain/OpenStealthController.cpp), [Plugin.cpp](file:///D:/projects/ShadowsInTheDarkness/src/Plugin.cpp), [DebugMenu.cpp](file:///D:/projects/ShadowsInTheDarkness/src/engine/DebugMenu.cpp)):**
+  - `DarkMistWeakOnCombatDash` переименован в `DarkMistWeakOnDash=1` — дымка появляется в точке старта любого рывка `Shadow Dash (X+X)`.
+  - Параметры подняты до `DarkMistWeakRadius=210.0`, `DarkMistWeakDurationSec=3.2`, `DarkMistWeakDensityMult=0.80`, ускорен `fadeIn` (`0.14 с`, `fadeOut=0.75 с`), пузырь видимости для слабой дымки ограничен `min(clearR, r * 0.22)` (`~46 u`).
+  - Возмущение от `ExecuteDirectionalDash` ограничено активными сильными куполами и сдвинуто вперёд на `min(115 u, 0.45 * dist)`.
+  - В `Reflex Window` проверка `sInMist` приведена к `IsPointInsideStrong` (согласовано с `Tick`).
+- **Удаление `CombatRadiusMult` ([DetectionFormula.h](file:///D:/projects/ShadowsInTheDarkness/src/domain/DetectionFormula.h)/[DetectionFormula.cpp](file:///D:/projects/ShadowsInTheDarkness/src/domain/DetectionFormula.cpp), [OpenStealthConfig.h](file:///D:/projects/ShadowsInTheDarkness/src/domain/OpenStealthConfig.h)/[OpenStealthConfig.cpp](file:///D:/projects/ShadowsInTheDarkness/src/domain/OpenStealthConfig.cpp), [ShadowsInTheDarkness.ini](file:///D:/projects/ShadowsInTheDarkness/config/ShadowsInTheDarkness.ini), [OpenStealthController.cpp](file:///D:/projects/ShadowsInTheDarkness/src/domain/OpenStealthController.cpp), [DebugMenu.cpp](file:///D:/projects/ShadowsInTheDarkness/src/engine/DebugMenu.cpp), [SPEC.md](file:///D:/projects/ShadowsInTheDarkness/docs/SPEC.md)):**
+  - Убран параметр `isInCombat` из `ComputeDetectionRadius`/`ComputeVisionDetectionRadius`, удалён `mCombat` из формул и `ComputeMaxCrosshairQueryDistance`, убран слайдер `Combat Radius Mult` из `DebugMenu`.
+- **Тесты ([MainTests.cpp](file:///D:/projects/ShadowsInTheDarkness/tests/MainTests.cpp)):** обновлены проверки радиусов (`High Alert` работает, один бой радиус не раздувает), `TestTwoTierDarkMistSystem` (OOC + combat рывок, пузырь `210 * 0.22`) и изолирован тест паузы конуса `0.22 с` в `dashCtrl`.
+- **Верификация:** `.\tools\Dev.ps1 check` — **5/5 инвариантов**, 3 таргета `/W4 /WX` (0 ошибок/предупреждений), `ShadowsInTheDarkness.Tests`: **1711 assertions passed, 0 failed**.

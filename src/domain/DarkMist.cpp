@@ -48,8 +48,8 @@ namespace SITD::Domain
     const bool        isStrong = (tier == DarkMistTier::Strong);
     const float       rawRad   = isStrong ? config.darkMistRadius : config.darkMistWeakRadius;
     const float       rawDur   = isStrong ? config.darkMistDurationSec : config.darkMistWeakDurationSec;
-    const float       radius   = std::isfinite(rawRad) ? std::max(80.0f, rawRad) : (isStrong ? 300.0f : 175.0f);
-    const float       duration = std::isfinite(rawDur) ? std::max(0.5f, rawDur) : (isStrong ? 6.0f : 2.8f);
+    const float       radius   = std::isfinite(rawRad) ? std::max(80.0f, rawRad) : (isStrong ? 300.0f : 210.0f);
+    const float       duration = std::isfinite(rawDur) ? std::max(0.5f, rawDur) : (isStrong ? 6.0f : 3.2f);
     const std::size_t maxCount = static_cast<std::size_t>(std::clamp(config.darkMistMaxClouds, 1u, 4u));
 
     const DarkMistCloud next{center, radius, duration, duration, tier};

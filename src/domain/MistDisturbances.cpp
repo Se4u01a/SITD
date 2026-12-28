@@ -27,6 +27,8 @@ namespace SITD::Domain
     constexpr float kMistWindY            = 22.0f;
     constexpr float kMistFadeInSec        = 0.30f;
     constexpr float kMistFadeOutSec       = 0.85f;
+    constexpr float kMistWeakFadeInSec    = 0.14f;
+    constexpr float kMistWeakFadeOutSec   = 0.75f;
 
     [[nodiscard]] bool IsFinite(const Vec3& p) noexcept
     {
@@ -128,11 +130,14 @@ namespace SITD::Domain
         continue;
       }
 
+      const bool  isWeak    = (cloud.tier == DarkMistTier::Weak);
+      const float fadeInSec = isWeak ? kMistWeakFadeInSec : kMistFadeInSec;
+      const float fadeOutSec = isWeak ? kMistWeakFadeOutSec : kMistFadeOutSec;
       const float fadeIn =
         (cloud.maxDuration > 1e-4f)
-          ? std::clamp((cloud.maxDuration - cloud.remainingSeconds) / kMistFadeInSec, 0.0f, 1.0f)
+          ? std::clamp((cloud.maxDuration - cloud.remainingSeconds) / fadeInSec, 0.0f, 1.0f)
           : 1.0f;
-      const float fadeOut      = std::clamp(cloud.remainingSeconds / kMistFadeOutSec, 0.0f, 1.0f);
+      const float fadeOut      = std::clamp(cloud.remainingSeconds / fadeOutSec, 0.0f, 1.0f);
       const float weight       = std::min(fadeIn, fadeOut);
       const float domeHeight   = ComputeMistDomeHeight(cloud.radius);
       const float topWispiness = std::clamp(cloud.radius * 0.22f, 36.0f, 110.0f);
@@ -142,9 +147,9 @@ namespace SITD::Domain
       }
 
       const float cloudDensity =
-        (cloud.tier == DarkMistTier::Weak)
-          ? (density * std::clamp(config.darkMistWeakDensityMult, 0.15f, 1.0f))
-          : density;
+        isWeak ? (density * std::clamp(config.darkMistWeakDensityMult, 0.15f, 1.0f)) : density;
+      // Smaller clear bubble on Weak puffs so the 80u player bubble never erases a reactive 210u puff.
+      const float cloudClearR = isWeak ? std::min(clearR, cloud.radius * 0.22f) : clearR;
 
       GpuMistVolume vol{};
       vol.centerAndRadius  = Float4{cloud.center.x, cloud.center.y, cloud.center.z - kMistCenterToFeetZ, cloud.radius};
@@ -154,7 +159,7 @@ namespace SITD::Domain
       vol.shapeAndMisc     = Float4{
         kMistGroundSink,
         topWispiness,
-        clearR,
+        cloudClearR,
         static_cast<float>(MistVolumeShape::Hemisphere),
       };
       buffer.volumes[outCount++] = vol;

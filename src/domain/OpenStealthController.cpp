@@ -377,8 +377,7 @@ namespace SITD::Domain
     cmd.directionalDashStaminaCost       = staminaCost;
     outCommands.push_back(cmd);
 
-    if (config_.enableDarkMist && config_.darkMistWeakOnCombatDash &&
-        (ctx.isInCombat || lastKnownInCombat_ || reflexActive_)) {
+    if (config_.enableDarkMist && config_.darkMistWeakOnDash) {
       const Vec3 origin     = ctx.hasPlayerPosition ? ctx.playerPosition : renderFrame_.playerPosition;
       const Vec3 mistCenter{origin.x, origin.y, origin.z + 55.0f};
       darkMist_.Spawn(mistCenter, config_, DarkMistTier::Weak);
@@ -608,10 +607,9 @@ namespace SITD::Domain
               sZone,
               IsEnemyHighAlert(spotterSample->actorFormId),
               config_,
-              spotterSample->isInCombat,
               lightRadiusMult_);
             const Vec3 sEye{spotterSample->position.x, spotterSample->position.y, spotterSample->position.z + 110.0f};
-            const bool sInMist = darkMist_.IsPointInside(spotterSample->position) || darkMist_.IsPointInside(sEye);
+            const bool sInMist = darkMist_.IsPointInsideStrong(spotterSample->position) || darkMist_.IsPointInsideStrong(sEye);
             const float effR   = sRadii.effectiveRadius * (sInMist ? config_.darkMistInsideRadiusMult : 1.0f);
             if (!sCanSee || effR <= 0.0f || sDist2D > effR * 1.05f ||
                 !IsWithinVerticalRange(spotterSample->position.z, input.playerPosition.z, effR, config_) ||
@@ -871,7 +869,7 @@ namespace SITD::Domain
       if (runCloseCheck && canSeeZone && effectiveLOS && config_.highAlertDuration > 0.0f &&
           config_.closeActivationRatio > 0.0f) {
         const auto baseRadii = ComputeVisionDetectionRadius(
-          input.playerSneak, enemy.level, zone, track.highAlertRemaining > 0.0f, config_, enemy.isInCombat, lightRadiusMult_);
+          input.playerSneak, enemy.level, zone, track.highAlertRemaining > 0.0f, config_, lightRadiusMult_);
         const float closeRadius = baseRadii.effectiveRadius * mistRadMult * config_.closeActivationRatio;
         if (closeRadius > 0.0f && dist2D <= closeRadius &&
             IsWithinVerticalRange(enemy.position.z, input.playerPosition.z, closeRadius, config_)) {
@@ -884,7 +882,7 @@ namespace SITD::Domain
 
       const bool isHighAlert = track.highAlertRemaining > 0.0f;
       auto       radii       = ComputeVisionDetectionRadius(
-        input.playerSneak, enemy.level, zone, isHighAlert, config_, enemy.isInCombat, lightRadiusMult_);
+        input.playerSneak, enemy.level, zone, isHighAlert, config_, lightRadiusMult_);
       radii.visualRadius *= mistRadMult;
       radii.effectiveRadius *= mistRadMult;
 
@@ -1067,7 +1065,6 @@ namespace SITD::Domain
                                  false,
                                  IsEnemyHighAlert(input.crosshairTarget.actorFormId),
                                  config_,
-                                 input.crosshairTarget.isInCombat,
                                  lightRadiusMult_)
                                  .visualRadius;
         }
@@ -1472,7 +1469,6 @@ namespace SITD::Domain
                                  false,
                                  IsEnemyHighAlert(intent.crosshairTarget.actorFormId),
                                  config_,
-                                 intent.crosshairTarget.isInCombat,
                                  lightRadiusMult_)
                                  .visualRadius;
         }

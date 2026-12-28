@@ -83,7 +83,6 @@ namespace
     EXPECT(NearlyEqual(defaults.highAlertRadiusMult, 1.15f));
     EXPECT(NearlyEqual(defaults.closeActivationGraceSeconds, 0.80f));
     EXPECT(NearlyEqual(defaults.highAlertSpeedMult, 2.10f));
-    EXPECT(NearlyEqual(defaults.combatRadiusMult, 1.5f));
     EXPECT(NearlyEqual(defaults.verticalUpRatio, 0.35f));
     EXPECT(NearlyEqual(defaults.verticalDownRatio, 0.35f));
     EXPECT(NearlyEqual(defaults.peripheralSpeedMult, 0.45f));
@@ -270,7 +269,6 @@ BackRadiusMult=0.65
 HighLevelThreshold=-5.0
 HighLevelRadiusMult=1.40
 HighAlertRadiusMult=1.35
-CombatRadiusMult=2.50
 HardMaxMultiplier=1.60
 CloseActivationRatio=0.9
 VerticalUpRatio=0.42
@@ -390,7 +388,6 @@ LogLevel=debug
     EXPECT(NearlyEqual(cfg.highLevelThreshold, -5.0f));
     EXPECT(NearlyEqual(cfg.highLevelRadiusMult, 1.40f));
     EXPECT(NearlyEqual(cfg.highAlertRadiusMult, 1.35f));
-    EXPECT(NearlyEqual(cfg.combatRadiusMult, 2.50f));
     EXPECT(NearlyEqual(cfg.hardMaxMultiplier, 1.60f));
     EXPECT(NearlyEqual(cfg.closeActivationRatio, 0.9f));
     EXPECT(NearlyEqual(cfg.verticalUpRatio, 0.42f));
@@ -487,7 +484,6 @@ MaxRadius=200
 MainVisionAngleDeg=500
 PeripheralAngleDeg=-10
 PeripheralRadiusMult=0.05
-CombatRadiusMult=0.2
 HighLevelThreshold=-999
 VerticalUpRatio=0.0
 VerticalDownRatio=9.0
@@ -515,7 +511,6 @@ LogLevel=nonsense
     EXPECT(NearlyEqual(cfg.mainVisionAngleDeg, 180.0f));
     EXPECT(NearlyEqual(cfg.peripheralAngleDeg, 0.0f));
     EXPECT(NearlyEqual(cfg.peripheralRadiusMult, 0.30f));
-    EXPECT(NearlyEqual(cfg.combatRadiusMult, 1.0f));
     EXPECT(NearlyEqual(cfg.highLevelThreshold, -50.0f));
     EXPECT(NearlyEqual(cfg.verticalUpRatio, 0.05f));
     EXPECT(NearlyEqual(cfg.verticalDownRatio, 2.0f));
@@ -1143,9 +1138,6 @@ LogLevel=nonsense
     EXPECT(NearlyEqual(ComputeMaxCrosshairQueryDistance(cfg), 550.0f));
 
     cfg.shadowDashCircleRatio = 1.20f;
-    cfg.combatRadiusMult      = 2.0f;
-    EXPECT(NearlyEqual(ComputeMaxCrosshairQueryDistance(cfg), 700.0f * 1.50f * 2.0f * 1.20f));
-    cfg.combatRadiusMult = 1.0f;
     EXPECT(NearlyEqual(ComputeMaxCrosshairQueryDistance(cfg), 700.0f * 1.50f * 1.20f));
 
     cfg.shadowDashMaxDistance = 1400.0f;
@@ -1384,28 +1376,18 @@ LogLevel=nonsense
     ctrl.Tick(input, cmds);
     EXPECT(NearlyEqual(ctrl.GetEnemyConeProgress(501u), 0.0f));
 
-    // 6. CombatRadiusMult doubles detection radius ONLY when enemy is actively in combat (not hostile patrol).
-    cfg.combatRadiusMult     = 2.0f;
+    // 6. Active combat alone does NOT inflate detection radius (High Alert handles heightened detection).
     cfg.closeActivationRatio = 0.0f;
-    const auto rCalm         = ComputeVisionDetectionRadius(15.0f, 10.0f, VisionZone::Main, false, cfg, /*isInCombat=*/false);
-    const auto rCombatMain   = ComputeVisionDetectionRadius(15.0f, 10.0f, VisionZone::Main, false, cfg, /*isInCombat=*/true);
-    const auto rCombatPeriph = ComputeVisionDetectionRadius(15.0f, 10.0f, VisionZone::Peripheral, false, cfg, /*isInCombat=*/true);
-    const auto rCombatOut    = ComputeVisionDetectionRadius(15.0f, 10.0f, VisionZone::Outside, false, cfg, /*isInCombat=*/true);
-    EXPECT(NearlyEqual(rCombatMain.visualRadius, rCalm.visualRadius * 2.0f));
-    EXPECT(NearlyEqual(rCombatMain.effectiveRadius, rCalm.effectiveRadius * 2.0f));
-    EXPECT(NearlyEqual(rCombatPeriph.effectiveRadius, rCombatMain.visualRadius));
-    EXPECT(NearlyEqual(rCombatOut.effectiveRadius, 0.0f));  // Blind spot behind remains 0 even in combat!
+    const auto rCalm         = ComputeVisionDetectionRadius(15.0f, 10.0f, VisionZone::Main, false, cfg);
+    const auto rHighAlert    = ComputeVisionDetectionRadius(15.0f, 10.0f, VisionZone::Main, true, cfg);
+    const auto rAlertOut     = ComputeVisionDetectionRadius(15.0f, 10.0f, VisionZone::Outside, true, cfg);
+    EXPECT(NearlyEqual(rHighAlert.visualRadius, rCalm.visualRadius * cfg.highAlertRadiusMult));
+    EXPECT(NearlyEqual(rAlertOut.effectiveRadius, 0.0f));  // Blind spot behind remains 0 even on High Alert!
 
-    // MaxRadius=700 base doubles to 1400 in combat (not clamped at 1050).
-    const auto rMaxCalm   = ComputeVisionDetectionRadius(0.0f, 100.0f, VisionZone::Main, false, cfg, false);
-    const auto rMaxCombat = ComputeVisionDetectionRadius(0.0f, 100.0f, VisionZone::Main, false, cfg, true);
-    EXPECT(NearlyEqual(rMaxCalm.visualRadius, 700.0f * cfg.highLevelRadiusMult));
-    EXPECT(NearlyEqual(rMaxCombat.visualRadius, rMaxCalm.visualRadius * 2.0f));
-
-    // Controller Tick: at 1.8x calm radius, hostile patrol (isInCombat=false) misses, active combat enemy detects.
-    const float testDist = rCalm.effectiveRadius * 1.8f;
-    std::vector<EnemySample> hostilePatrol{
-      EnemySample{601u, 0u, origin, 0.0f, 10.0f, true, true, /*isInCombat=*/false},
+    // Controller Tick: at 1.25x calm radius, an enemy in combat WITHOUT High Alert still misses.
+    const float testDist = rCalm.effectiveRadius * 1.25f;
+    std::vector<EnemySample> combatEnemy{
+      EnemySample{601u, 0u, origin, 0.0f, 10.0f, true, true, /*isInCombat=*/true},
     };
     ctrl.SetConfig(cfg);
     cmds.clear();
@@ -1414,13 +1396,9 @@ LogLevel=nonsense
     EXPECT(ctrl.ToggleHotkey(cmds) == StartResult::Accepted);
     input.playerPosition = posAtDeg(0.0f, testDist);
     input.deltaSeconds   = 0.25f;
-    input.enemies        = hostilePatrol;
+    input.enemies        = combatEnemy;
     ctrl.Tick(input, cmds);
     EXPECT(NearlyEqual(ctrl.GetEnemyConeProgress(601u), 0.0f));
-
-    hostilePatrol[0].isInCombat = true;
-    ctrl.Tick(input, cmds);
-    EXPECT(ctrl.GetEnemyConeProgress(601u) > 0.0f);
   }
   void TestVerticalDetectionRange()
   {
@@ -1444,7 +1422,7 @@ LogLevel=nonsense
     EXPECT(!IsWithinVerticalRange(0.0f, 0.0f, 0.0f, cfg));
     EXPECT(!IsWithinVerticalRange(0.0f, std::numeric_limits<float>::quiet_NaN(), 400.0f, cfg));
 
-    const auto radii = ComputeVisionDetectionRadius(15.0f, 10.0f, VisionZone::Main, false, cfg, false);
+    const auto radii = ComputeVisionDetectionRadius(15.0f, 10.0f, VisionZone::Main, false, cfg);
     const float r    = radii.effectiveRadius;
     std::vector<EnemySample> enemy{
       EnemySample{801u, 0u, {0.0f, 0.0f, 0.0f}, 0.0f, 10.0f, true, true, false},
@@ -3004,7 +2982,9 @@ DashDissolveAlpha=0.0
     EXPECT(!ctrl.GetRenderFrame().ambushMarker.valid);
 
     // 4. Shroud-only Stamina X + X directional Shadow Dash (1st X enters Shroud, does NOT arm dash double-tap; 2nd+3rd X dashes).
-    OpenStealthController dashCtrl(cfg);
+    OpenStealthConfig dashPauseCfg = cfg;
+    dashPauseCfg.darkMistWeakOnDash = false;  // isolate 0.22s cone pause from stationary Weak puff LOS break
+    OpenStealthController dashCtrl(dashPauseCfg);
     cmds.clear();
     FrameInput sneakIn{};
     sneakIn.playerSneak  = 60.0f;  // 120 max
@@ -3169,7 +3149,13 @@ DashDissolveAlpha=0.0
     cmds.clear();
     EXPECT(bCtrl.OnHotkeyPress(dashHk, cmds) == StartResult::Accepted);
     EXPECT(bCtrl.IsActive());
-    EXPECT(cmds.size() == 1u && cmds[0].type == CommandType::ExecuteDirectionalDash);
+    bool sawVarBDash = false;
+    bool sawVarBMist = false;
+    for (const auto& c : cmds) {
+      if (c.type == CommandType::ExecuteDirectionalDash) sawVarBDash = true;
+      if (c.type == CommandType::SpawnDarkMist && c.mistTier == DarkMistTier::Weak) sawVarBMist = true;
+    }
+    EXPECT(sawVarBDash && sawVarBMist);
 
     // Now test timeout firing Blink after 0.17s with no second X.
     cmds.clear();
@@ -4761,10 +4747,10 @@ DarkMistCastCooldownSec=500.0
     EXPECT(defaults.darkMistStrongEnableAmbush);
     EXPECT(NearlyEqual(defaults.darkMistStrongAmbushIcdSec, 1.50f));
     EXPECT(defaults.darkMistWeakOnKill);
-    EXPECT(defaults.darkMistWeakOnCombatDash);
-    EXPECT(NearlyEqual(defaults.darkMistWeakRadius, 175.0f));
-    EXPECT(NearlyEqual(defaults.darkMistWeakDurationSec, 2.8f));
-    EXPECT(NearlyEqual(defaults.darkMistWeakDensityMult, 0.65f));
+    EXPECT(defaults.darkMistWeakOnDash);
+    EXPECT(NearlyEqual(defaults.darkMistWeakRadius, 210.0f));
+    EXPECT(NearlyEqual(defaults.darkMistWeakDurationSec, 3.2f));
+    EXPECT(NearlyEqual(defaults.darkMistWeakDensityMult, 0.80f));
 
     const auto parsed = ParseIniConfig(R"(
 [DarkMist]
@@ -4774,8 +4760,8 @@ DarkMistStrongTurnSpeedMult=0.55
 DarkMistStrongEnableAmbush=0
 DarkMistStrongAmbushIcdSec=3.25
 DarkMistWeakOnKill=0
-DarkMistWeakOnCombatDash=0
-DarkMistWeakRadius=210.0
+DarkMistWeakOnDash=0
+DarkMistWeakRadius=240.0
 DarkMistWeakDurationSec=3.5
 DarkMistWeakDensityMult=0.50
 )");
@@ -4785,8 +4771,8 @@ DarkMistWeakDensityMult=0.50
     EXPECT(!parsed.darkMistStrongEnableAmbush);
     EXPECT(NearlyEqual(parsed.darkMistStrongAmbushIcdSec, 3.25f));
     EXPECT(!parsed.darkMistWeakOnKill);
-    EXPECT(!parsed.darkMistWeakOnCombatDash);
-    EXPECT(NearlyEqual(parsed.darkMistWeakRadius, 210.0f));
+    EXPECT(!parsed.darkMistWeakOnDash);
+    EXPECT(NearlyEqual(parsed.darkMistWeakRadius, 240.0f));
     EXPECT(NearlyEqual(parsed.darkMistWeakDurationSec, 3.5f));
     EXPECT(NearlyEqual(parsed.darkMistWeakDensityMult, 0.50f));
 
@@ -4830,15 +4816,17 @@ DarkMistWeakDensityMult=0.01
     EXPECT(mixTracker.IsPointInsideStrong({1000.0f, 0.0f, 0.0f}));
     EXPECT(!mixTracker.IsPointInside({500.0f, 0.0f, 0.0f}));
 
-    // 3. BuildGpuMistBuffer scales Weak mist volumetric density by darkMistWeakDensityMult.
+    // 3. BuildGpuMistBuffer scales Weak mist volumetric density and shrinks clear bubble so the puff stays visible.
     std::vector<DarkMistCloudVisual> tierClouds{
       DarkMistCloudVisual{{0.0f, 0.0f, 55.0f}, 300.0f, 3.0f, 6.0f, DarkMistTier::Strong},
-      DarkMistCloudVisual{{500.0f, 0.0f, 55.0f}, 175.0f, 1.5f, 2.8f, DarkMistTier::Weak},
+      DarkMistCloudVisual{{500.0f, 0.0f, 55.0f}, 210.0f, 1.5f, 3.2f, DarkMistTier::Weak},
     };
     const auto gpuBuf = BuildGpuMistBuffer(tierClouds, defaults, 1.0f);
     EXPECT(gpuBuf.volumeCount == 2u);
     EXPECT(NearlyEqual(gpuBuf.volumes[0].heightAndDensity.z, defaults.darkMistDensity));
     EXPECT(NearlyEqual(gpuBuf.volumes[1].heightAndDensity.z, defaults.darkMistDensity * defaults.darkMistWeakDensityMult, 1e-4f));
+    EXPECT(NearlyEqual(gpuBuf.volumes[0].shapeAndMisc.z, defaults.darkMistClearBubbleRadius));
+    EXPECT(NearlyEqual(gpuBuf.volumes[1].shapeAndMisc.z, 210.0f * 0.22f, 0.1f));
 
     // 4. CanCastDarkMist is true with dedicated hotkey C even when hold-X is disabled.
     OpenStealthConfig cfg = defaults;
@@ -4851,7 +4839,7 @@ DarkMistWeakDensityMult=0.01
     OpenStealthController ctrl(cfg);
     EXPECT(ctrl.CanCastDarkMist());
 
-    // 5. Combat / Reflex Shadow Dash (X+X) spawns Weak mist at dash origin; out-of-combat dash does NOT.
+    // 5. Shadow Dash (X+X) spawns Weak mist at dash origin both out of combat and in combat.
     std::vector<Command> cmds;
     HotkeyPressContext   hCtx{};
     hCtx.isInCombat        = false;
@@ -4862,15 +4850,16 @@ DarkMistWeakDensityMult=0.01
     cmds.clear();
     EXPECT(ctrl.OnHotkeyPress(hCtx, cmds) == StartResult::AlreadyActive);  // 1st tap
     cmds.clear();
-    EXPECT(ctrl.OnHotkeyPress(hCtx, cmds) == StartResult::Accepted);       // 2nd tap OOC dash
-    EXPECT(ctrl.GetActiveDarkMistCount() == 0u);
+    EXPECT(ctrl.OnHotkeyPress(hCtx, cmds) == StartResult::Accepted);       // 2nd tap OOC dash spawns Weak mist
+    EXPECT(ctrl.GetActiveDarkMistCount() == 1u);
+    EXPECT(!ctrl.HasActiveStrongDarkMist());
 
     hCtx.isInCombat = true;
     cmds.clear();
     EXPECT(ctrl.OnHotkeyPress(hCtx, cmds) == StartResult::AlreadyActive);
     cmds.clear();
-    EXPECT(ctrl.OnHotkeyPress(hCtx, cmds) == StartResult::Accepted);  // combat dash spawns Weak mist
-    EXPECT(ctrl.GetActiveDarkMistCount() == 1u);
+    EXPECT(ctrl.OnHotkeyPress(hCtx, cmds) == StartResult::Accepted);  // combat dash also spawns Weak mist
+    EXPECT(ctrl.GetActiveDarkMistCount() == 2u);
     EXPECT(!ctrl.HasActiveStrongDarkMist());
     bool sawWeakDashMist = false;
     for (const auto& c : cmds) {

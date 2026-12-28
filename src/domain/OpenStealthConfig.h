@@ -67,7 +67,6 @@ namespace SITD::Domain
     float highLevelThreshold{0.0f};
     float highLevelRadiusMult{1.25f};
     float highAlertRadiusMult{1.15f};
-    float combatRadiusMult{1.5f};
     float hardMaxMultiplier{1.50f};
     float closeActivationRatio{0.60f};
     float closeActivationGraceSeconds{0.80f};
@@ -215,10 +214,10 @@ namespace SITD::Domain
     bool                 darkMistStrongEnableAmbush{true};
     float                darkMistStrongAmbushIcdSec{1.50f};
     bool                 darkMistWeakOnKill{true};
-    bool                 darkMistWeakOnCombatDash{true};
-    float                darkMistWeakRadius{175.0f};
-    float                darkMistWeakDurationSec{2.8f};
-    float                darkMistWeakDensityMult{0.65f};
+    bool                 darkMistWeakOnDash{true};
+    float                darkMistWeakRadius{210.0f};
+    float                darkMistWeakDurationSec{3.2f};
+    float                darkMistWeakDensityMult{0.80f};
 
     // [ShadowMark]
     bool  enableTurnSlowMark{true};

@@ -66,7 +66,6 @@ namespace SITD::Domain
     bool                     isBehindEnemy,
     bool                     isHighAlert,
     const OpenStealthConfig& cfg,
-    bool                     isInCombat      = false,
     float                    lightRadiusMult = 1.0f) noexcept;
 
   [[nodiscard]] DetectionRadiusResult ComputeVisionDetectionRadius(
@@ -75,7 +74,6 @@ namespace SITD::Domain
     VisionZone               zone,
     bool                     isHighAlert,
     const OpenStealthConfig& cfg,
-    bool                     isInCombat      = false,
     float                    lightRadiusMult = 1.0f) noexcept;
 
   [[nodiscard]] float ComputeConeFillRate(

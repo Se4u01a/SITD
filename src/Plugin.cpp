@@ -335,22 +335,28 @@ namespace
         case Domain::CommandType::ExecuteDirectionalDash: {
           if (!g_runtime->dash.IsBusyWithAmbush() &&
               g_runtime->directionalDash.Start(player, cmd, g_runtime->config, &g_runtime->audio)) {
-            if (g_runtime->config.darkMistVolumetric && g_runtime->controller.GetActiveDarkMistCount() > 0) {
-              const auto         pPos = player->GetPosition();
-              const float        dist = std::max(60.0f, cmd.directionalDashDistance);
-              const Domain::Vec3 startPos{pPos.x, pPos.y, pPos.z + 55.0f};
+            // Only disturb Strong domes, starting ahead of the departure point so the dash trail never erases our fresh Weak puff.
+            if (g_runtime->config.darkMistVolumetric && g_runtime->controller.HasActiveStrongDarkMist()) {
+              const auto         pPos        = player->GetPosition();
+              const float        dist        = std::max(60.0f, cmd.directionalDashDistance);
+              const float        startOffset = std::min(115.0f, dist * 0.45f);
+              const Domain::Vec3 startPos{
+                pPos.x + cmd.directionalDashDir.x * startOffset,
+                pPos.y + cmd.directionalDashDir.y * startOffset,
+                pPos.z + 55.0f,
+              };
               const Domain::Vec3 endPos{
-                startPos.x + cmd.directionalDashDir.x * dist,
-                startPos.y + cmd.directionalDashDir.y * dist,
-                startPos.z,
+                pPos.x + cmd.directionalDashDir.x * dist,
+                pPos.y + cmd.directionalDashDir.y * dist,
+                pPos.z + 55.0f,
               };
               g_runtime->mistDisturbances.Add(
                 Domain::MistDisturbanceEvent{
                   .start           = startPos,
                   .end             = endPos,
-                  .radius          = 125.0f,
-                  .strength        = 1.25f,
-                  .lifetimeSeconds = 1.30f,
+                  .radius          = 110.0f,
+                  .strength        = 1.15f,
+                  .lifetimeSeconds = 1.10f,
                   .streamId        = 0u,
                 },
                 g_runtime->controller.GetRenderFrame().darkMistClouds);

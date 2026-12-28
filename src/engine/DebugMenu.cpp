@@ -308,8 +308,8 @@ namespace SITD::Engine
           }
           api.separator();
           changed |= api.checkbox("Weak Mist On Kill", &g_uiConfig.darkMistWeakOnKill);
-          changed |= api.checkbox("Weak Mist On Combat/Reflex Dash", &g_uiConfig.darkMistWeakOnCombatDash);
-          if (g_uiConfig.darkMistWeakOnKill || g_uiConfig.darkMistWeakOnCombatDash) {
+          changed |= api.checkbox("Weak Mist On Shadow Dash (X+X)", &g_uiConfig.darkMistWeakOnDash);
+          if (g_uiConfig.darkMistWeakOnKill || g_uiConfig.darkMistWeakOnDash) {
             changed |= api.sliderFloat("Weak Mist Radius (u)", &g_uiConfig.darkMistWeakRadius, 80.0f, 500.0f, "%.0f", 0);
             changed |= api.sliderFloat("Weak Mist Duration (s)", &g_uiConfig.darkMistWeakDurationSec, 0.5f, 15.0f, "%.1f", 0);
             changed |= api.sliderFloat("Weak Mist Density Mult", &g_uiConfig.darkMistWeakDensityMult, 0.15f, 1.00f, "%.2fx", 0);
@@ -519,7 +519,6 @@ namespace SITD::Engine
         changed |= api.sliderFloat("High-Level Threshold (k)", &g_uiConfig.highLevelThreshold, -50.0f, 50.0f, "%.0f", 0);
         changed |= api.sliderFloat("High-Level Radius Mult", &g_uiConfig.highLevelRadiusMult, 1.0f, 2.5f, "%.2f", 0);
         changed |= api.sliderFloat("High Alert Radius Mult", &g_uiConfig.highAlertRadiusMult, 1.0f, 2.5f, "%.2f", 0);
-        changed |= api.sliderFloat("Combat Radius Mult", &g_uiConfig.combatRadiusMult, 1.0f, 4.0f, "%.2fx", 0);
         changed |= api.sliderFloat("Hard Max Multiplier", &g_uiConfig.hardMaxMultiplier, 1.0f, 3.0f, "%.2f", 0);
         changed |= api.sliderFloat("Close Activation Ratio", &g_uiConfig.closeActivationRatio, 0.0f, 2.0f, "%.2f", 0);
         changed |= api.sliderFloat("Vertical Up Ratio", &g_uiConfig.verticalUpRatio, 0.05f, 2.0f, "%.2f", 0);
