@@ -22,9 +22,13 @@ namespace SITD::Engine
       std::atomic<float>      maxTurnDegPerSec{0.0f};
     };
 
-    // Lock-free mirror read by VTABLE_Character[0] slot 0x11A on parallel AI movement threads.
+    // Lock-free mirrors read by VTABLE_Character[0] slot 0x11A on parallel AI movement threads.
+    constexpr std::size_t                                         kMaxMistSlowActors = 16u;
     std::atomic<bool>                                             g_anyMarkActive{false};
     std::array<AtomicMarkSlot, Domain::kMaxActiveTurnSlowMarks>   g_atomicMarks{};
+    std::atomic<bool>                                             g_mistSlowActive{false};
+    std::atomic<float>                                            g_mistTurnSpeedMult{1.0f};
+    std::array<std::atomic<RE::FormID>, kMaxMistSlowActors>       g_atomicMistSlowIds{};
 
     using ModifyMovementDataFn =
       void (*)(RE::Actor* self, float a_delta, RE::NiPoint3& a_deltaPos, RE::NiPoint3& a_deltaAngle);
@@ -39,7 +43,9 @@ namespace SITD::Engine
     {
       g_origCharModifyMovementData(self, a_delta, a_deltaPos, a_deltaAngle);
 
-      if (!g_anyMarkActive.load(std::memory_order_acquire) || !self) {
+      const bool anyMark = g_anyMarkActive.load(std::memory_order_acquire);
+      const bool anyMist = g_mistSlowActive.load(std::memory_order_acquire);
+      if ((!anyMark && !anyMist) || !self) {
         return;
       }
       if (self->IsDead() || self->IsInKillMove()) {
@@ -54,19 +60,36 @@ namespace SITD::Engine
         return;
       }
 
-      for (const auto& slot : g_atomicMarks) {
-        if (slot.formId.load(std::memory_order_acquire) != actorId) {
-          continue;
+      bool  matched = false;
+      float mult    = 1.0f;
+      float maxDeg  = 0.0f;
+      if (anyMark) {
+        for (const auto& slot : g_atomicMarks) {
+          if (slot.formId.load(std::memory_order_acquire) == actorId) {
+            matched = true;
+            mult    = slot.turnSpeedMult.load(std::memory_order_relaxed);
+            maxDeg  = slot.maxTurnDegPerSec.load(std::memory_order_relaxed);
+            break;
+          }
         }
-        const float mult    = slot.turnSpeedMult.load(std::memory_order_relaxed);
-        const float maxDeg  = slot.maxTurnDegPerSec.load(std::memory_order_relaxed);
+      }
+      if (anyMist) {
+        for (const auto& slotId : g_atomicMistSlowIds) {
+          if (slotId.load(std::memory_order_acquire) == actorId) {
+            const float mistMult = g_mistTurnSpeedMult.load(std::memory_order_relaxed);
+            matched              = true;
+            mult                 = std::min(mult, mistMult);
+            break;
+          }
+        }
+      }
+      if (matched) {
         const float clamped = Domain::ComputeClampedTurnDeltaRad(a_deltaAngle.z, a_delta, mult, maxDeg);
         a_deltaAngle.z      = clamped;
 
         // Intentionally leave middleHigh->rotationSpeed.z untouched: MovementHandlerAgentAngleController (ID 90085)
         // reads it every frame as the previous angular velocity (v_n) of its acceleration-limited integrator.
         // Overwriting it creates exponential collapse: v_inf = (mult / (1 - mult)) * a_max * dt.
-        break;
       }
     }
 
@@ -155,6 +178,66 @@ namespace SITD::Engine
       }
     }
     pendingStaggers_.push_back(req);
+  }
+
+  void BackstabDebuffController::QueueMistBurstStagger(
+    RE::PlayerCharacter* player,
+    RE::Actor*           victim,
+    float                magnitude,
+    bool                 bypassImmunity)
+  {
+    if (!victim || victim->IsDead()) {
+      return;
+    }
+
+    const RE::FormID vid = victim->GetFormID();
+    if (vid == 0u) {
+      return;
+    }
+
+    const PendingStagger req{
+      .victimFormId       = vid,
+      .victimHandle       = victim->GetHandle(),
+      .aggressorHandle    = player ? player->GetHandle() : RE::ActorHandle{},
+      .magnitude          = std::clamp(magnitude, 0.10f, 1.00f),
+      .forceBehindDir     = false,
+      .bypassImmunity     = bypassImmunity,
+      .waitForHitstop     = false,
+      .minFramesRemaining = 0,
+      .timeoutRemaining   = kPendingStaggerTimeoutSec,
+    };
+
+    for (auto& existing : pendingStaggers_) {
+      if (existing.victimFormId == vid) {
+        existing = req;
+        return;
+      }
+    }
+    pendingStaggers_.push_back(req);
+  }
+
+  void BackstabDebuffController::SetMistSlowedActors(
+    std::span<const std::uint32_t> actorFormIds,
+    float                          turnSpeedMult) noexcept
+  {
+    const float clampedMult = std::clamp(turnSpeedMult, 0.10f, 1.00f);
+    if (actorFormIds.empty() || clampedMult >= 0.999f) {
+      for (auto& slotId : g_atomicMistSlowIds) {
+        slotId.store(0u, std::memory_order_release);
+      }
+      g_mistTurnSpeedMult.store(1.0f, std::memory_order_relaxed);
+      g_mistSlowActive.store(false, std::memory_order_release);
+      return;
+    }
+
+    const std::size_t count = std::min(actorFormIds.size(), kMaxMistSlowActors);
+    g_mistTurnSpeedMult.store(clampedMult, std::memory_order_relaxed);
+    for (std::size_t i = 0; i < kMaxMistSlowActors; ++i) {
+      g_atomicMistSlowIds[i].store(
+        i < count ? static_cast<RE::FormID>(actorFormIds[i]) : 0u,
+        std::memory_order_release);
+    }
+    g_mistSlowActive.store(count > 0u, std::memory_order_release);
   }
 
   void BackstabDebuffController::ApplyTurnSlowMark(
@@ -457,5 +540,6 @@ namespace SITD::Engine
     recentlyDeadMarks_.clear();
     tracker_.Clear();
     SyncAtomicMarks();
+    SetMistSlowedActors({}, 1.0f);
   }
 }  // namespace SITD::Engine

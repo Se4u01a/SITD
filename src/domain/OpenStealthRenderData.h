@@ -98,12 +98,19 @@ namespace SITD::Domain
     float         maxDuration{0.0f};
   };
 
+  enum class DarkMistTier : std::uint8_t
+  {
+    Weak   = 0,
+    Strong = 1
+  };
+
   struct DarkMistCloudVisual
   {
-    Vec3  center{};
-    float radius{280.0f};
-    float remainingSeconds{0.0f};
-    float maxDuration{4.0f};
+    Vec3         center{};
+    float        radius{300.0f};
+    float        remainingSeconds{0.0f};
+    float        maxDuration{6.0f};
+    DarkMistTier tier{DarkMistTier::Strong};
   };
 
   enum class DarkMistCastRejectReason : std::uint8_t

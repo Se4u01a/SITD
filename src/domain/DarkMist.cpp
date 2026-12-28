@@ -40,25 +40,46 @@ namespace SITD::Domain
     return (cx * cx + cy * cy + cz * cz) <= (radius * radius);
   }
 
-  void DarkMistTracker::Spawn(Vec3 center, const OpenStealthConfig& config)
+  void DarkMistTracker::Spawn(Vec3 center, const OpenStealthConfig& config, DarkMistTier tier)
   {
     if (!config.enableDarkMist) {
       return;
     }
-    const float       radius   = std::isfinite(config.darkMistRadius) ? std::max(80.0f, config.darkMistRadius) : 280.0f;
-    const float       duration = std::isfinite(config.darkMistDurationSec) ? std::max(0.5f, config.darkMistDurationSec) : 4.0f;
+    const bool        isStrong = (tier == DarkMistTier::Strong);
+    const float       rawRad   = isStrong ? config.darkMistRadius : config.darkMistWeakRadius;
+    const float       rawDur   = isStrong ? config.darkMistDurationSec : config.darkMistWeakDurationSec;
+    const float       radius   = std::isfinite(rawRad) ? std::max(80.0f, rawRad) : (isStrong ? 300.0f : 175.0f);
+    const float       duration = std::isfinite(rawDur) ? std::max(0.5f, rawDur) : (isStrong ? 6.0f : 2.8f);
     const std::size_t maxCount = static_cast<std::size_t>(std::clamp(config.darkMistMaxClouds, 1u, 4u));
 
+    const DarkMistCloud next{center, radius, duration, duration, tier};
     if (clouds_.size() >= maxCount) {
-      auto oldest = std::min_element(clouds_.begin(), clouds_.end(), [](const DarkMistCloud& l, const DarkMistCloud& r) {
-        return l.remainingSeconds < r.remainingSeconds;
-      });
-      if (oldest != clouds_.end()) {
-        *oldest = DarkMistCloud{center, radius, duration, duration};
+      auto findOldestByTier = [this](DarkMistTier targetTier) {
+        auto best = clouds_.end();
+        for (auto it = clouds_.begin(); it != clouds_.end(); ++it) {
+          if (it->tier == targetTier && (best == clouds_.end() || it->remainingSeconds < best->remainingSeconds)) {
+            best = it;
+          }
+        }
+        return best;
+      };
+
+      const auto oldestWeak = findOldestByTier(DarkMistTier::Weak);
+      if (oldestWeak != clouds_.end()) {
+        *oldestWeak = next;
         return;
       }
+      if (!isStrong) {
+        // Never allow a reactive Weak mist cloud to evict an active Strong dome.
+        return;
+      }
+      const auto oldestStrong = findOldestByTier(DarkMistTier::Strong);
+      if (oldestStrong != clouds_.end()) {
+        *oldestStrong = next;
+      }
+      return;
     }
-    clouds_.push_back(DarkMistCloud{center, radius, duration, duration});
+    clouds_.push_back(next);
   }
 
   void DarkMistTracker::Tick(float dt) noexcept
@@ -81,6 +102,26 @@ namespace SITD::Domain
   {
     for (const auto& cloud : clouds_) {
       if (IsPointInSphere(point, cloud.center, cloud.radius)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  bool DarkMistTracker::IsPointInsideStrong(Vec3 point) const noexcept
+  {
+    for (const auto& cloud : clouds_) {
+      if (cloud.tier == DarkMistTier::Strong && IsPointInSphere(point, cloud.center, cloud.radius)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  bool DarkMistTracker::HasStrongCloud() const noexcept
+  {
+    for (const auto& cloud : clouds_) {
+      if (cloud.tier == DarkMistTier::Strong) {
         return true;
       }
     }

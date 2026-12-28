@@ -228,10 +228,16 @@ namespace SITD::Domain
     config.darkMistMaxOpacity        = ClampFinite(config.darkMistMaxOpacity, 0.10f, 0.95f, 0.88f);
     config.darkMistClearBubbleRadius = ClampFinite(config.darkMistClearBubbleRadius, 0.0f, 600.0f, 80.0f);
     for (auto& c : config.darkMistColorRGBA) c = ClampFinite(c, 0.0f, 1.0f, 0.20f);
-    config.darkMistHoldDuration    = ClampFinite(config.darkMistHoldDuration, 0.10f, 2.0f, 0.35f);
-    config.darkMistCastCost        = ClampFinite(config.darkMistCastCost, 0.0f, 200.0f, 40.0f);
-    config.darkMistCastCooldownSec = ClampFinite(config.darkMistCastCooldownSec, 0.0f, 120.0f, 8.0f);
-    config.darkMistHotkeyScanCode  = std::clamp(config.darkMistHotkeyScanCode, 0u, 255u);
+    config.darkMistHoldDuration          = ClampFinite(config.darkMistHoldDuration, 0.10f, 2.0f, 0.35f);
+    config.darkMistCastCost              = ClampFinite(config.darkMistCastCost, 0.0f, 200.0f, 40.0f);
+    config.darkMistCastCooldownSec       = ClampFinite(config.darkMistCastCooldownSec, 0.0f, 120.0f, 14.0f);
+    config.darkMistHotkeyScanCode        = std::clamp(config.darkMistHotkeyScanCode, 0u, 255u);
+    config.darkMistStrongBurstStaggerMag = ClampFinite(config.darkMistStrongBurstStaggerMag, 0.10f, 1.00f, 0.50f);
+    config.darkMistStrongTurnSpeedMult   = ClampFinite(config.darkMistStrongTurnSpeedMult, 0.10f, 1.00f, 0.70f);
+    config.darkMistStrongAmbushIcdSec    = ClampFinite(config.darkMistStrongAmbushIcdSec, 0.0f, 10.0f, 1.50f);
+    config.darkMistWeakRadius            = ClampFinite(config.darkMistWeakRadius, 80.0f, 500.0f, 175.0f);
+    config.darkMistWeakDurationSec       = ClampFinite(config.darkMistWeakDurationSec, 0.5f, 15.0f, 2.8f);
+    config.darkMistWeakDensityMult       = ClampFinite(config.darkMistWeakDensityMult, 0.15f, 1.00f, 0.65f);
 
     config.markDuration            = ClampFinite(config.markDuration, 0.5f, 30.0f, 5.0f);
     config.markDurationMin         = ClampFinite(config.markDurationMin, 0.5f, 30.0f, 4.0f);
@@ -525,6 +531,16 @@ namespace SITD::Domain
         else if (key == "darkmistcastcooldownsec") cfg.darkMistCastCooldownSec = ParseFloat(val, cfg.darkMistCastCooldownSec);
         else if (key == "darkmistcastallowoutofshroud") cfg.darkMistCastAllowOutOfShroud = ParseBool(val, cfg.darkMistCastAllowOutOfShroud);
         else if (key == "darkmisthotkeyscancode") cfg.darkMistHotkeyScanCode = ParseUInt(val, cfg.darkMistHotkeyScanCode);
+        else if (key == "darkmiststrongburststagger") cfg.darkMistStrongBurstStagger = ParseBool(val, cfg.darkMistStrongBurstStagger);
+        else if (key == "darkmiststrongburststaggermag") cfg.darkMistStrongBurstStaggerMag = ParseFloat(val, cfg.darkMistStrongBurstStaggerMag);
+        else if (key == "darkmiststrongturnspeedmult") cfg.darkMistStrongTurnSpeedMult = ParseFloat(val, cfg.darkMistStrongTurnSpeedMult);
+        else if (key == "darkmiststrongenableambush") cfg.darkMistStrongEnableAmbush = ParseBool(val, cfg.darkMistStrongEnableAmbush);
+        else if (key == "darkmiststrongambushicdsec") cfg.darkMistStrongAmbushIcdSec = ParseFloat(val, cfg.darkMistStrongAmbushIcdSec);
+        else if (key == "darkmistweakonkill") cfg.darkMistWeakOnKill = ParseBool(val, cfg.darkMistWeakOnKill);
+        else if (key == "darkmistweakoncombatdash") cfg.darkMistWeakOnCombatDash = ParseBool(val, cfg.darkMistWeakOnCombatDash);
+        else if (key == "darkmistweakradius") cfg.darkMistWeakRadius = ParseFloat(val, cfg.darkMistWeakRadius);
+        else if (key == "darkmistweakdurationsec") cfg.darkMistWeakDurationSec = ParseFloat(val, cfg.darkMistWeakDurationSec);
+        else if (key == "darkmistweakdensitymult") cfg.darkMistWeakDensityMult = ParseFloat(val, cfg.darkMistWeakDensityMult);
       } else if (section == "shadowmark") {
         if (key == "enableturnslowmark") cfg.enableTurnSlowMark = ParseBool(val, cfg.enableTurnSlowMark);
         else if (key == "markonlyfrombehind") cfg.markOnlyFromBehind = ParseBool(val, cfg.markOnlyFromBehind);

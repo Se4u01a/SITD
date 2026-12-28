@@ -361,3 +361,19 @@ $$M_{\text{combat}} = \text{isInCombat}\ ?\ \text{CombatRadiusMult}\ :\ 1.0$$
   - *Given* игрок вне `Shroud` в бою под взглядом врага (`Detected`) с `>= 40` очками → *When* нажимает и держит `X` `0.35 с` → *Then* `OnHotkeyPress` возвращает `DetectedByEnemy` без блокировки удержания, через `0.35 с` появляется туман, глаз обнаружения на том же кадре разблокируется (`canEnterShroud = true`), и следующее нажатие `X` входит в `Shroud`.
   - *Given* активно `Reflex Window` (`dt` замедлен до `0.28x`) → *When* игрок удерживает `X` `0.35 с` реального времени (`realDt`) → *Then* появляется туман и на том же кадре `Reflex Window` отменяется с `ReflexOutcome::Escaped` без `High Alert` группы.
   - *Given* игрок нажимает `X` на `< 0.12 с` (или `X + X`) при нехватке очков / на КД тумана → *Then* кольцо `DARK MIST` не появляется и отказ не срабатывает. При удержании `>= 0.12 с` отказ срабатывает ровно один раз за нажатие, а убийство врага по-прежнему создаёт пассивный туман независимо от ручного КД.
+
+---
+
+### Этап 12.5 — Двухуровневый «Тёмный туман» (разделение с `Shroud`: `C` сильный купол + слабая реактивная дымка)
+
+- **Мотивация:** убрать пересечение по кнопке `X` и геймплейным ролям между `Shroud of Shadow` и `Dark Mist`. Клавиша `X` остаётся исключительно для `Shroud` / `Shadow Blink` / `Shadow Dash (X+X)` (`DarkMistCastOnHoldHotkey = 0` по умолчанию), а сильный туман выносится на **`C` (`DarkMistHotkeyScanCode = 46`)**.
+- **Сильный купол (`DarkMistTier::Strong`, клавиша `C`):**
+  - `DarkMistRadius = 300.0`, `DarkMistDurationSec = 6.0`, `DarkMistCastCost = 40.0`, `DarkMistCastCooldownSec = 14.0`, `DarkMistMaxClouds = 3`.
+  - При раскрытии наносит микро-стаггер (`DarkMistStrongBurstStagger = 1`, `DarkMistStrongBurstStaggerMag = 0.50`) враждебным/боевым NPC внутри купола и вызывает `BreakMistLOS`.
+  - Непрерывная `DoDetect`-изоляция LOS (через lock-free `DetectionSnapshot::mistClouds`) от врагов снаружи (лучники/маги не видят сквозь купол).
+  - Враги внутри сильного купола ослеплены (`DarkMistInsideRadiusMult = 0.50`) и медленнее поворачиваются (`DarkMistStrongTurnSpeedMult = 0.70`, через `Character::ModifyMovementData`).
+  - Разрешает кинжальные `Ambush`-атаки вне `Shroud`, пока игрок или цель внутри сильного купола (`DarkMistStrongEnableAmbush = 1`, независимый КД на цель `DarkMistStrongAmbushIcdSec = 1.50 с`).
+- **Слабая реактивная дымка (`DarkMistTier::Weak`):**
+  - Спавнится бесплатно при убийстве из тени / по метке (`DarkMistWeakOnKill = 1`) и в точке старта боевого или `Reflex` рывка `Shadow Dash (X+X)` (`DarkMistWeakOnCombatDash = 1`).
+  - `DarkMistWeakRadius = 175.0`, `DarkMistWeakDurationSec = 2.8`, `DarkMistWeakDensityMult = 0.65`.
+  - Разрывает LOS и спасает `Reflex Window`, но **не** даёт стаггера, замедления поворота, сжатия радиуса обзора и вне-Шрауд `Ambush`, и **никогда** не вытесняет активный сильный купол.

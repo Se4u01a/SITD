@@ -3950,17 +3950,25 @@ DarkMistInsideRadiusMult=0.01
     EXPECT(ctrl.IsReflexActive());
     const float normalRadius = ctrl.GetRenderFrame().enemies[0].visualRadius;
 
-    // Kill another enemy between player and spotter at (0, 200, 0) while Shroud is active -> spawns mist & cuts LOS!
+    // Kill another enemy between player and spotter at (0, 200, 0) while Shroud is active -> spawns WEAK mist & cuts LOS
+    // without shrinking enemy radius (only Strong domes shrink detection radius).
     cmds.clear();
     (void)ctrl.OnPlayerKill(502u, false, {0.0f, 200.0f, 0.0f}, true, &cmds);
     EXPECT(ctrl.GetActiveDarkMistCount() == 1u);
     in.deltaSeconds = 0.05f;
     cmds.clear();
     ctrl.Tick(in, cmds);
-    EXPECT(!ctrl.IsReflexActive());  // canceled by Dark Mist LOS cut!
+    EXPECT(!ctrl.IsReflexActive());  // canceled by Weak Dark Mist LOS cut!
     EXPECT(NearlyEqual(ctrl.GetEnemyConeProgress(501u), 0.0f));
     EXPECT(!ctrl.GetRenderFrame().enemies[0].hasLOS);
-    // Spotter at (0,400) is 200u from mist center (0,200) < 280u radius -> radius shrunk by 50%!
+    EXPECT(NearlyEqual(ctrl.GetRenderFrame().enemies[0].visualRadius, normalRadius));
+
+    // Cast STRONG mist at (0, 200, 0) -> spotter inside 300u Strong dome has radius shrunk by 50%!
+    cmds.clear();
+    EXPECT(ctrl.TryCastDarkMistImmediate({0.0f, 200.0f, 0.0f}, cmds) == DarkMistCastRejectReason::None);
+    in.deltaSeconds = 0.05f;
+    cmds.clear();
+    ctrl.Tick(in, cmds);
     EXPECT(NearlyEqual(ctrl.GetRenderFrame().enemies[0].visualRadius, normalRadius * 0.50f));
   }
 
@@ -4598,7 +4606,8 @@ DarkMistCastCooldownSec=500.0
 
     // 1. Defaults, parsing, and clamping for the 7 new INI keys.
     const OpenStealthConfig defaults{};
-    EXPECT(defaults.darkMistHotkeyScanCode == 0u);
+    EXPECT(defaults.darkMistHotkeyScanCode == 46u);
+    EXPECT(!defaults.darkMistCastOnHoldHotkey);
     EXPECT(defaults.useCustomWidgetIcons);
     EXPECT(defaults.tintCustomIcons);
     EXPECT(defaults.enableHudDpiScale);
@@ -4733,6 +4742,181 @@ DarkMistCastCooldownSec=500.0
     }
     EXPECT(sawResetCanceled);
   }
+
+  void TestTwoTierDarkMistSystem()
+  {
+    using namespace SITD::Domain;
+
+    // 1. Two-tier defaults, parsing, and clamping.
+    const OpenStealthConfig defaults{};
+    EXPECT(NearlyEqual(defaults.darkMistRadius, 300.0f));
+    EXPECT(NearlyEqual(defaults.darkMistDurationSec, 6.0f));
+    EXPECT(defaults.darkMistMaxClouds == 3u);
+    EXPECT(!defaults.darkMistCastOnHoldHotkey);
+    EXPECT(NearlyEqual(defaults.darkMistCastCooldownSec, 14.0f));
+    EXPECT(defaults.darkMistHotkeyScanCode == 46u);
+    EXPECT(defaults.darkMistStrongBurstStagger);
+    EXPECT(NearlyEqual(defaults.darkMistStrongBurstStaggerMag, 0.50f));
+    EXPECT(NearlyEqual(defaults.darkMistStrongTurnSpeedMult, 0.70f));
+    EXPECT(defaults.darkMistStrongEnableAmbush);
+    EXPECT(NearlyEqual(defaults.darkMistStrongAmbushIcdSec, 1.50f));
+    EXPECT(defaults.darkMistWeakOnKill);
+    EXPECT(defaults.darkMistWeakOnCombatDash);
+    EXPECT(NearlyEqual(defaults.darkMistWeakRadius, 175.0f));
+    EXPECT(NearlyEqual(defaults.darkMistWeakDurationSec, 2.8f));
+    EXPECT(NearlyEqual(defaults.darkMistWeakDensityMult, 0.65f));
+
+    const auto parsed = ParseIniConfig(R"(
+[DarkMist]
+DarkMistStrongBurstStagger=0
+DarkMistStrongBurstStaggerMag=0.75
+DarkMistStrongTurnSpeedMult=0.55
+DarkMistStrongEnableAmbush=0
+DarkMistStrongAmbushIcdSec=3.25
+DarkMistWeakOnKill=0
+DarkMistWeakOnCombatDash=0
+DarkMistWeakRadius=210.0
+DarkMistWeakDurationSec=3.5
+DarkMistWeakDensityMult=0.50
+)");
+    EXPECT(!parsed.darkMistStrongBurstStagger);
+    EXPECT(NearlyEqual(parsed.darkMistStrongBurstStaggerMag, 0.75f));
+    EXPECT(NearlyEqual(parsed.darkMistStrongTurnSpeedMult, 0.55f));
+    EXPECT(!parsed.darkMistStrongEnableAmbush);
+    EXPECT(NearlyEqual(parsed.darkMistStrongAmbushIcdSec, 3.25f));
+    EXPECT(!parsed.darkMistWeakOnKill);
+    EXPECT(!parsed.darkMistWeakOnCombatDash);
+    EXPECT(NearlyEqual(parsed.darkMistWeakRadius, 210.0f));
+    EXPECT(NearlyEqual(parsed.darkMistWeakDurationSec, 3.5f));
+    EXPECT(NearlyEqual(parsed.darkMistWeakDensityMult, 0.50f));
+
+    const auto clamped = ParseIniConfig(R"(
+[DarkMist]
+DarkMistStrongBurstStaggerMag=9.0
+DarkMistStrongTurnSpeedMult=0.01
+DarkMistStrongAmbushIcdSec=99.0
+DarkMistWeakRadius=20.0
+DarkMistWeakDurationSec=99.0
+DarkMistWeakDensityMult=0.01
+)");
+    EXPECT(NearlyEqual(clamped.darkMistStrongBurstStaggerMag, 1.00f));
+    EXPECT(NearlyEqual(clamped.darkMistStrongTurnSpeedMult, 0.10f));
+    EXPECT(NearlyEqual(clamped.darkMistStrongAmbushIcdSec, 10.0f));
+    EXPECT(NearlyEqual(clamped.darkMistWeakRadius, 80.0f));
+    EXPECT(NearlyEqual(clamped.darkMistWeakDurationSec, 15.0f));
+    EXPECT(NearlyEqual(clamped.darkMistWeakDensityMult, 0.15f));
+
+    // 2. Weak mist NEVER evicts active Strong domes; Strong prefers evicting oldest Weak first.
+    OpenStealthConfig capCfg = defaults;
+    capCfg.darkMistMaxClouds = 2u;
+    DarkMistTracker tracker;
+    tracker.Spawn({0.0f, 0.0f, 0.0f}, capCfg, DarkMistTier::Strong);
+    tracker.Tick(1.0f);
+    tracker.Spawn({500.0f, 0.0f, 0.0f}, capCfg, DarkMistTier::Strong);
+    EXPECT(tracker.Size() == 2u);
+    EXPECT(tracker.HasStrongCloud());
+    tracker.Spawn({1000.0f, 0.0f, 0.0f}, capCfg, DarkMistTier::Weak);
+    EXPECT(tracker.Size() == 2u);
+    EXPECT(tracker.IsPointInsideStrong({0.0f, 0.0f, 0.0f}));
+    EXPECT(tracker.IsPointInsideStrong({500.0f, 0.0f, 0.0f}));
+    EXPECT(!tracker.IsPointInside({1000.0f, 0.0f, 0.0f}));
+
+    // Replace one Strong with a Weak (via fresh tracker: 1 Strong + 1 Weak), then spawn Strong -> evicts Weak, keeps Strong.
+    DarkMistTracker mixTracker;
+    mixTracker.Spawn({0.0f, 0.0f, 0.0f}, capCfg, DarkMistTier::Strong);
+    mixTracker.Spawn({500.0f, 0.0f, 0.0f}, capCfg, DarkMistTier::Weak);
+    mixTracker.Spawn({1000.0f, 0.0f, 0.0f}, capCfg, DarkMistTier::Strong);
+    EXPECT(mixTracker.IsPointInsideStrong({0.0f, 0.0f, 0.0f}));
+    EXPECT(mixTracker.IsPointInsideStrong({1000.0f, 0.0f, 0.0f}));
+    EXPECT(!mixTracker.IsPointInside({500.0f, 0.0f, 0.0f}));
+
+    // 3. BuildGpuMistBuffer scales Weak mist volumetric density by darkMistWeakDensityMult.
+    std::vector<DarkMistCloudVisual> tierClouds{
+      DarkMistCloudVisual{{0.0f, 0.0f, 55.0f}, 300.0f, 3.0f, 6.0f, DarkMistTier::Strong},
+      DarkMistCloudVisual{{500.0f, 0.0f, 55.0f}, 175.0f, 1.5f, 2.8f, DarkMistTier::Weak},
+    };
+    const auto gpuBuf = BuildGpuMistBuffer(tierClouds, defaults, 1.0f);
+    EXPECT(gpuBuf.volumeCount == 2u);
+    EXPECT(NearlyEqual(gpuBuf.volumes[0].heightAndDensity.z, defaults.darkMistDensity));
+    EXPECT(NearlyEqual(gpuBuf.volumes[1].heightAndDensity.z, defaults.darkMistDensity * defaults.darkMistWeakDensityMult, 1e-4f));
+
+    // 4. CanCastDarkMist is true with dedicated hotkey C even when hold-X is disabled.
+    OpenStealthConfig cfg = defaults;
+    cfg.shadowScaleMaxWithSneak = false;
+    cfg.maxShadowPoints         = 100.0f;
+    cfg.enableDirectionalDash   = true;
+    cfg.dashCooldownSec         = 0.0f;
+    cfg.dashStaminaCost         = 0.0f;
+    cfg.requireLostSightToEnter = false;
+    OpenStealthController ctrl(cfg);
+    EXPECT(ctrl.CanCastDarkMist());
+
+    // 5. Combat / Reflex Shadow Dash (X+X) spawns Weak mist at dash origin; out-of-combat dash does NOT.
+    std::vector<Command> cmds;
+    HotkeyPressContext   hCtx{};
+    hCtx.isInCombat        = false;
+    hCtx.currentStamina    = 100.0f;
+    hCtx.playerPosition    = {10.0f, 20.0f, 30.0f};
+    hCtx.hasPlayerPosition = true;
+    EXPECT(ctrl.OnHotkeyPress(hCtx, cmds) == StartResult::Accepted);  // enter Shroud
+    cmds.clear();
+    EXPECT(ctrl.OnHotkeyPress(hCtx, cmds) == StartResult::AlreadyActive);  // 1st tap
+    cmds.clear();
+    EXPECT(ctrl.OnHotkeyPress(hCtx, cmds) == StartResult::Accepted);       // 2nd tap OOC dash
+    EXPECT(ctrl.GetActiveDarkMistCount() == 0u);
+
+    hCtx.isInCombat = true;
+    cmds.clear();
+    EXPECT(ctrl.OnHotkeyPress(hCtx, cmds) == StartResult::AlreadyActive);
+    cmds.clear();
+    EXPECT(ctrl.OnHotkeyPress(hCtx, cmds) == StartResult::Accepted);  // combat dash spawns Weak mist
+    EXPECT(ctrl.GetActiveDarkMistCount() == 1u);
+    EXPECT(!ctrl.HasActiveStrongDarkMist());
+    bool sawWeakDashMist = false;
+    for (const auto& c : cmds) {
+      if (c.type == CommandType::SpawnDarkMist && c.mistTier == DarkMistTier::Weak &&
+          !c.mistFromManualCast && NearlyEqual(c.mistPosition.x, 10.0f) &&
+          NearlyEqual(c.mistPosition.y, 20.0f) && NearlyEqual(c.mistPosition.z, 85.0f) &&
+          NearlyEqual(c.mistRadius, cfg.darkMistWeakRadius)) {
+        sawWeakDashMist = true;
+      }
+    }
+    EXPECT(sawWeakDashMist);
+
+    // Weak mist must NOT grant out-of-Shroud Ambush.
+    EXPECT(!ctrl.TryConsumeStrongMistAmbush(101u, {10.0f, 20.0f, 30.0f}, {30.0f, 20.0f, 30.0f}));
+
+    // 6. Strong Dark Mist grants out-of-Shroud dagger Ambush with independent per-target ICD (reset clears it).
+    cmds.clear();
+    EXPECT(ctrl.TryCastDarkMistImmediate({1000.0f, 0.0f, 0.0f}, cmds) == DarkMistCastRejectReason::None);
+    EXPECT(ctrl.HasActiveStrongDarkMist());
+    EXPECT(ctrl.TryConsumeStrongMistAmbush(201u, {1000.0f, 0.0f, 0.0f}, {1040.0f, 0.0f, 0.0f}));
+    EXPECT(!ctrl.TryConsumeStrongMistAmbush(201u, {1000.0f, 0.0f, 0.0f}, {1040.0f, 0.0f, 0.0f}));  // ICD active
+    EXPECT(ctrl.TryConsumeStrongMistAmbush(202u, {1000.0f, 0.0f, 0.0f}, {1040.0f, 0.0f, 0.0f}));   // other target OK
+    EXPECT(!ctrl.TryConsumeStrongMistAmbush(203u, {3000.0f, 0.0f, 0.0f}, {3040.0f, 0.0f, 0.0f}));  // outside dome
+
+    FrameInput tickIn{};
+    tickIn.deltaSeconds     = 0.80f;  // SanitizeDelta clamps single tick dt to 1.0s
+    tickIn.realDeltaSeconds = 0.80f;
+    cmds.clear();
+    ctrl.Tick(tickIn, cmds);
+    ctrl.Tick(tickIn, cmds);
+    EXPECT(ctrl.TryConsumeStrongMistAmbush(201u, {1000.0f, 0.0f, 0.0f}, {1040.0f, 0.0f, 0.0f}));  // ICD expired
+    ctrl.Reset(cmds);
+    EXPECT(!ctrl.HasActiveStrongDarkMist());
+
+    // 7. DetectionSnapshot fast mist flag mirrors published mistClouds.
+    DetectionSnapshot snap;
+    EXPECT(!snap.IsMistActiveFast());
+    DetectionStateView view{};
+    view.mistCount     = 1u;
+    view.mistClouds[0] = MistSphereSnapshot{1.0f, 2.0f, 3.0f, 300.0f, true};
+    snap.Publish(view);
+    EXPECT(snap.IsMistActiveFast());
+    EXPECT(snap.Read().mistClouds[0].isStrong);
+    snap.Clear();
+    EXPECT(!snap.IsMistActiveFast());
+  }
 }  // namespace
 
 int main()
@@ -4772,6 +4956,7 @@ int main()
   TestVolumetricMistAndLateBlinkRefund();
   TestManualDarkMistHoldCast();
   TestCustomWidgetConfigImmediateMistAndReflexCanceled();
+  TestTwoTierDarkMistSystem();
 
   std::cout << "ShadowsInTheDarkness.Tests: " << g_passed << " assertions passed, " << g_failed << " failed\n";
   return g_failed == 0 ? 0 : 1;

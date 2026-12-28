@@ -1,7 +1,7 @@
 # Status — ShadowsInTheDarkness (`SITD`)
 
 ## Быстрое восстановление контекста (Handover)
-- **Текущая веха:** `Фиксы ретро-аудита + кастомные PNG-иконки + точное центрирование HUD` (`DONE`, собрано и покрыто автотестами; ожидает ручной проверки в игре).
+- **Текущая веха:** `Двухуровневый Dark Mist` (`DONE`, собрано и покрыто автотестами; ожидает ручной проверки в игре) — разделён на **сильный купол по клавише `C`** (`DarkMistHotkeyScanCode=46`, `DarkMistCastOnHoldHotkey=0`) и **слабую реактивную дымку** на убийстве и старте боевого/`Reflex` рывка `X + X`.
 - **Автономность:** `ShadowsInTheDarkness.dll` полностью независим от `SOF9.dll` / `SOF9.esp` и от `WizardingTraversal.esl` (использует собственный минимальный `ShadowsInTheDarkness.esl`, 0 слотов ESP, мастер только `Skyrim.esm`).
 - **Единая команда проверки:** `.\tools\Dev.ps1 check`
 - **Блокеры:** нет.
@@ -13,7 +13,7 @@
   - Добавлен Papyrus API: `scripts/Source/ShadowsInTheDarkness.psc` + скомпилирован `scripts/ShadowsInTheDarkness.pex` (`StartOpenStealth`, `StopOpenStealth`, `ToggleOpenStealth`, `IsOpenStealthActive`, `GetRemainingDuration`, `GetRemainingCooldown`, `GetMaxThreatProgress`, `IsAmbushWindowOpen`), зарегистрирован через `SKSE::GetPapyrusInterface()->Register(...)` в `src/Plugin.cpp`.
   - Добавлен 5-й инвариант `papyrus_sync` в `tools/VerifyInvariants.py`, команда `.\tools\Dev.ps1 papyrus` и деплой/упаковка `Scripts/ShadowsInTheDarkness.pex` + `Scripts/Source/ShadowsInTheDarkness.psc`.
 - **Фактически запущенные автоматические проверки:**
-  - `.\tools\Dev.ps1 check` — **5/5 инвариантов пройдено**, сборка всех 3 таргетов под `/W4 /WX` (0 ошибок, 0 предупреждений), `ShadowsInTheDarkness.Tests` (**1647 assertions passed, 0 failed**).
+  - `.\tools\Dev.ps1 check` — **5/5 инвариантов пройдено**, сборка всех 3 таргетов под `/W4 /WX` (0 ошибок, 0 предупреждений), `ShadowsInTheDarkness.Tests` (**1717 assertions passed, 0 failed**).
 
 ## Подтверждено в реальной / ручной проверке (Skyrim SE `1.5.97`, MO2 `SBORKA`)
 - Прогоны #1–#5 (Этапы 3.1–4.1 + визуал): подтверждены работа хуков, D3D11 постпроцесса, десатурации, мультипликативного освещения земли, тени-фантома, проверки меча и `Shadow Dash`.
@@ -48,6 +48,11 @@
   - Закрыты находки [RETRO_AUDIT.md](RETRO_AUDIT.md) и [VISUAL_UI_FIXES.md](VISUAL_UI_FIXES.md): `DarkMistHotkeyScanCode` (`TryCastDarkMistImmediate`), `ReflexOutcome::Canceled` на `ManualToggle`/`Reset`, гашение альфы хвоста `DA02ArmorShadow`, удаление мёртвой `STB.esp|0x017AA9`, смягчение `brightGuard` в `D3D11DecalPass`, `pairedEligible` и повышение уровня лога пассивного `SpawnDarkMist` до `info`, ленивый `phantom.AcquireAPI()`.
 - **Полусфера `Dark Mist` (`MistVolumeShape::Hemisphere = 2`, собрано и покрыто автотестами; ожидает проверки в игре):**
   - Вместо плоского цилиндра объёмный туман переведён на 3D-полусферу (`domeHeight = clamp(0.95 * r, 80, 600)`, `kMistEdgeSoftness = 0.36`), добавлено аналитическое сужение луча `IntersectEllipsoid` для лучей выше основания купола, `56/64` шагов и затенение кривизны купола (`domeUp`, `sunWrap`, `shellRim`, `billow`) без изменения цвета/плотности.
+
+- **Двухуровневый `Dark Mist` (разделение кнопок и ролей с `Shroud`, собрано и покрыто автотестами; ожидает проверки в игре):**
+  - `X` полностью разгружен под `Shroud` / `Shadow Blink` / `Shadow Dash (X+X)` (`DarkMistCastOnHoldHotkey=0`).
+  - **Сильный купол** (`C`, `DarkMistHotkeyScanCode=46`): `300 u`, `6.0 с`, `40` очков, КД `14.0 с`, микро-стаггер раскрытия (`0.50`), постоянная `DoDetect`-изоляция LOS снаружи, `-50%` обзор и `-30%` скорость поворота врагов внутри (`ModifyMovementData`), боевой `Ambush` кинжалом внутри купола вне `Shroud` (КД на цель `1.50 с`).
+  - **Слабая реактивная дымка** (на убийстве и в точке старта `Shadow Dash X+X` в бою/`Reflex`): `175 u`, `2.8 с`, `0.65x` плотности, только разрыв LOS (без стаггера, замедления поворота, сжатия радиуса и `Ambush`); никогда не вытесняет активный сильный купол.
 
 ## Следующие шаги
 1. Проверить обновлённую сборку в игре (центрирование HUD, PNG-иконки, КД `Dark Mist`, `DarkMistHotkeyScanCode`, `DA02ArmorShadow` после выхода из `Shroud`) вместе с оставшимися пунктами [MANUAL_TEST_CHECKLIST.md](MANUAL_TEST_CHECKLIST.md).

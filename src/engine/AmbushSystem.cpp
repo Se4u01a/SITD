@@ -313,12 +313,21 @@ namespace SITD::Engine
 
       // 3. Non-Ambush hits (including arrows/swords): grant universal combat Shadow Points (+3, ICD 0.35s)
       //    and optional dagger/melee mark backstab multiplier without consuming Ambush.
+      //    Inside a Strong Dark Mist dome, qualifying melee hits can also trigger out-of-Shroud Ambush (per-target ICD).
       const bool ambushOpen = g_hooks.isAmbushWindowOpen && g_hooks.isAmbushWindowOpen();
-      if (!ambushOpen || !weaponQualifiesAmbush) {
+      const bool isCombatTarget = target->IsInCombat() || target->IsHostileToActor(player);
+      bool       consumedAmbush = false;
+      if (weaponQualifiesAmbush) {
+        if (ambushOpen && g_hooks.tryConsumeAmbushHit) {
+          consumedAmbush = g_hooks.tryConsumeAmbushHit();
+        } else if (!ambushOpen && isCombatTarget && g_hooks.tryConsumeStrongMistAmbush) {
+          consumedAmbush = g_hooks.tryConsumeStrongMistAmbush(targetId, playerVec, targetVec);
+        }
+      }
+      if (!consumedAmbush) {
         if (isSword && g_hooks.onNightBladePhysicalHit) {
           g_hooks.onNightBladePhysicalHit(target, targetMarked);
         }
-        const bool isCombatTarget = target->IsInCombat() || target->IsHostileToActor(player);
         if (!isCombatTarget) {
           return;
         }
@@ -329,10 +338,6 @@ namespace SITD::Engine
         if (g_hooks.onCombatMeleeHit) {
           g_hooks.onCombatMeleeHit(targetId, isBehind, targetMarked);
         }
-        return;
-      }
-
-      if (!g_hooks.tryConsumeAmbushHit || !g_hooks.tryConsumeAmbushHit()) {
         return;
       }
 

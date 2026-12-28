@@ -611,7 +611,8 @@ namespace SITD::Engine
             next.d3d11Frame.mistRelY[mistIdx]     = cloud.center.y - camPos.y;
             next.d3d11Frame.mistRelZ[mistIdx]     = cloud.center.z - camPos.z;
             next.d3d11Frame.mistRadius[mistIdx]   = cloud.radius;
-            next.d3d11Frame.mistFade[mistIdx]     = std::min(fadeIn, fadeOut);
+            const float tierAlpha = (cloud.tier == Domain::DarkMistTier::Weak) ? 0.75f : 1.0f;
+            next.d3d11Frame.mistFade[mistIdx]     = std::min(fadeIn, fadeOut) * tierAlpha;
             ++mistIdx;
           }
           next.d3d11Frame.mistCount        = mistIdx;

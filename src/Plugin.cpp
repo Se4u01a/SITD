@@ -78,6 +78,8 @@ namespace
     std::vector<Domain::TurnSlowMarkVisual>       scratchMarks{};
     std::vector<Domain::NightBladeSlashVisual>    scratchSlashes{};
     std::uint64_t                              nextSessionId{1};
+    std::uint64_t                              activeSessionId{0};
+    bool                                       stealthSnapshotActive{false};
     bool                                       hooksInstalled{false};
     bool                                       dataLoaded{false};
     bool                                       pendingSnapshotClear{false};
@@ -111,6 +113,30 @@ namespace
 
   // Intentionally leaked heap allocation so DLL_PROCESS_DETACH never executes cross-DLL SMF/D3D11/NiPointer destructors.
   RuntimeState* g_runtime{nullptr};
+
+  void PublishDetectionSnapshot() noexcept
+  {
+    if (!g_runtime) return;
+    Domain::DetectionStateView view{};
+    view.stealthActive = g_runtime->stealthSnapshotActive;
+    view.sessionId     = g_runtime->activeSessionId;
+    view.anchor        = g_runtime->activeAnchor;
+
+    const auto& clouds = g_runtime->controller.GetRenderFrame().darkMistClouds;
+    std::uint32_t outCount = 0u;
+    for (const auto& c : clouds) {
+      if (outCount >= view.mistClouds.size()) break;
+      view.mistClouds[outCount++] = Domain::MistSphereSnapshot{
+        .x        = c.center.x,
+        .y        = c.center.y,
+        .z        = c.center.z,
+        .radius   = c.radius,
+        .isStrong = (c.tier == Domain::DarkMistTier::Strong),
+      };
+    }
+    view.mistCount = outCount;
+    g_runtime->snapshot.Publish(view);
+  }
 
   spdlog::level::level_enum ParseLogLevel(std::string_view lvl) noexcept
   {
@@ -226,14 +252,12 @@ namespace
     for (const auto& cmd : commands) {
       switch (cmd.type) {
         case Domain::CommandType::EnableStealth: {
-          g_runtime->pendingSnapshotClear = false;
-          const auto sessionId            = g_runtime->nextSessionId++;
-          g_runtime->activeAnchor         = Engine::DetectionOverrides::CaptureAnchorPose(player);
-          Domain::DetectionStateView view{};
-          view.stealthActive = true;
-          view.sessionId     = sessionId;
-          view.anchor        = g_runtime->activeAnchor;
-          g_runtime->snapshot.Publish(view);
+          g_runtime->pendingSnapshotClear  = false;
+          const auto sessionId             = g_runtime->nextSessionId++;
+          g_runtime->activeSessionId       = sessionId;
+          g_runtime->stealthSnapshotActive = true;
+          g_runtime->activeAnchor          = Engine::DetectionOverrides::CaptureAnchorPose(player);
+          PublishDetectionSnapshot();
 
           Engine::DetectionOverrides::SuppressNearbyDetection(
             player, g_runtime->activeAnchor, g_runtime->config.scanRadius);
@@ -256,8 +280,10 @@ namespace
         }
         case Domain::CommandType::RevealToEnemy: {
           // Clear detection suppression BEFORE revealing so StartCombat / DoDetect immediately sees the player.
-          g_runtime->pendingSnapshotClear = false;
-          g_runtime->snapshot.Clear();
+          g_runtime->pendingSnapshotClear  = false;
+          g_runtime->stealthSnapshotActive = false;
+          g_runtime->activeSessionId       = 0u;
+          PublishDetectionSnapshot();
           Engine::DetectionReveal::RevealPlayerToEnemy(player, cmd);
           break;
         }
@@ -271,8 +297,10 @@ namespace
               g_runtime->controller.IsReflexActive()) {
             g_runtime->pendingSnapshotClear = true;
           } else {
-            g_runtime->pendingSnapshotClear = false;
-            g_runtime->snapshot.Clear();
+            g_runtime->pendingSnapshotClear  = false;
+            g_runtime->stealthSnapshotActive = false;
+            g_runtime->activeSessionId       = 0u;
+            PublishDetectionSnapshot();
           }
           visuals.RestoreVisuals(player);
           visuals.RemoveSpeedBonus(player);
@@ -398,22 +426,43 @@ namespace
             RE::NiPoint3{cmd.mistPosition.x, cmd.mistPosition.y, cmd.mistPosition.z}, g_runtime->config);
           if (cmd.mistFromManualCast) {
             Engine::GameEvents::BlockHoldUntilReleaseIfHeld();
-            Engine::DetectionOverrides::BreakMistLOS(
-              player, cmd.mistPosition, cmd.mistRadius, g_runtime->config.scanRadius);
-            logger::info(
-              "Dark Mist manually cast at ({:.0f},{:.0f},{:.0f}), radius={:.0f}",
-              cmd.mistPosition.x,
-              cmd.mistPosition.y,
-              cmd.mistPosition.z,
-              cmd.mistRadius);
-          } else {
-            logger::info(
-              "Dark Mist spawned on kill at ({:.0f},{:.0f},{:.0f}), radius={:.0f}",
-              cmd.mistPosition.x,
-              cmd.mistPosition.y,
-              cmd.mistPosition.z,
-              cmd.mistRadius);
           }
+          Engine::DetectionOverrides::BreakMistLOS(
+            player, cmd.mistPosition, cmd.mistRadius, g_runtime->config.scanRadius);
+
+          if (cmd.mistTier == Domain::DarkMistTier::Strong && g_runtime->config.darkMistStrongBurstStagger) {
+            if (auto* processLists = RE::ProcessLists::GetSingleton()) {
+              for (const auto& actorHandle : processLists->highActorHandles) {
+                auto  actorPtr = actorHandle.get();
+                auto* actor    = actorPtr.get();
+                if (!actor || actor->IsPlayerRef() || actor->IsDead() || actor->IsDisabled()) continue;
+                if (!actor->IsInCombat() && !actor->IsHostileToActor(player)) continue;
+                const auto         aPos = actor->GetPosition();
+                const Domain::Vec3 aFoot{aPos.x, aPos.y, aPos.z};
+                const Domain::Vec3 aHead{aPos.x, aPos.y, aPos.z + 110.0f};
+                if (Domain::IsPointInSphere(aFoot, cmd.mistPosition, cmd.mistRadius) ||
+                    Domain::IsPointInSphere(aHead, cmd.mistPosition, cmd.mistRadius)) {
+                  g_runtime->debuffs.QueueMistBurstStagger(
+                    player,
+                    actor,
+                    g_runtime->config.darkMistStrongBurstStaggerMag,
+                    g_runtime->config.ambushStaggerBypassImmunity);
+                }
+              }
+            }
+          }
+
+          PublishDetectionSnapshot();
+
+          const char* tierLabel = (cmd.mistTier == Domain::DarkMistTier::Strong) ? "Strong" : "Weak";
+          logger::info(
+            "Dark Mist ({}) spawned at ({:.0f},{:.0f},{:.0f}), radius={:.0f}, manual={}",
+            tierLabel,
+            cmd.mistPosition.x,
+            cmd.mistPosition.y,
+            cmd.mistPosition.z,
+            cmd.mistRadius,
+            cmd.mistFromManualCast);
           break;
         }
       }
@@ -428,7 +477,9 @@ namespace
     if (!g_runtime) return;
     std::vector<Domain::Command> cmds;
     g_runtime->controller.Reset(cmds);
-    g_runtime->pendingSnapshotClear = false;
+    g_runtime->pendingSnapshotClear  = false;
+    g_runtime->stealthSnapshotActive = false;
+    g_runtime->activeSessionId       = 0u;
     g_runtime->snapshot.Clear();
     Engine::SneakStateEmulation::Reset();
     g_runtime->sensor.Reset();
@@ -546,8 +597,10 @@ namespace
     g_runtime->debuffs.Tick(player, dt, g_runtime->dash.IsHitstopActive(), g_runtime->config);
     if (g_runtime->pendingSnapshotClear && !g_runtime->controller.IsActive() &&
         !g_runtime->controller.IsReflexActive() && !g_runtime->dash.IsInPreStrikeTransit()) {
-      g_runtime->pendingSnapshotClear = false;
-      g_runtime->snapshot.Clear();
+      g_runtime->pendingSnapshotClear  = false;
+      g_runtime->stealthSnapshotActive = false;
+      g_runtime->activeSessionId       = 0u;
+      PublishDetectionSnapshot();
     }
     g_runtime->audio.UpdateDucking(
       dt,
@@ -683,6 +736,41 @@ namespace
     g_runtime->mistSimTime_ += dt;
     g_runtime->mistDisturbances.Tick(dt);
     const auto& mistClouds = g_runtime->controller.GetRenderFrame().darkMistClouds;
+    if (!mistClouds.empty()) {
+      PublishDetectionSnapshot();
+    } else if (g_runtime->mistSnapshotActive_) {
+      PublishDetectionSnapshot();
+    }
+
+    if (g_runtime->controller.HasActiveStrongDarkMist() && g_runtime->config.darkMistStrongTurnSpeedMult < 0.999f) {
+      std::array<std::uint32_t, 16> slowedIds{};
+      std::size_t                   slowedCount = 0u;
+      if (auto* processLists = RE::ProcessLists::GetSingleton()) {
+        for (const auto& actorHandle : processLists->highActorHandles) {
+          if (slowedCount >= slowedIds.size()) break;
+          auto  actorPtr = actorHandle.get();
+          auto* actor    = actorPtr.get();
+          if (!actor || actor->IsPlayerRef() || actor->IsDead() || actor->IsDisabled()) continue;
+          const auto         aPos = actor->GetPosition();
+          const Domain::Vec3 aFoot{aPos.x, aPos.y, aPos.z};
+          const Domain::Vec3 aHead{aPos.x, aPos.y, aPos.z + 110.0f};
+          for (const auto& mc : mistClouds) {
+            if (mc.tier != Domain::DarkMistTier::Strong) continue;
+            if (Domain::IsPointInSphere(aFoot, mc.center, mc.radius) ||
+                Domain::IsPointInSphere(aHead, mc.center, mc.radius)) {
+              slowedIds[slowedCount++] = actor->GetFormID();
+              break;
+            }
+          }
+        }
+      }
+      g_runtime->debuffs.SetMistSlowedActors(
+        std::span<const std::uint32_t>(slowedIds.data(), slowedCount),
+        g_runtime->config.darkMistStrongTurnSpeedMult);
+    } else {
+      g_runtime->debuffs.SetMistSlowedActors({}, 1.0f);
+    }
+
     if (g_runtime->config.darkMistVolumetric && !mistClouds.empty()) {
       const auto mistBuf = Domain::BuildGpuMistBuffer(mistClouds, g_runtime->config, g_runtime->mistSimTime_);
       const auto distBuf = g_runtime->mistDisturbances.BuildGpuBuffer();
@@ -1022,6 +1110,14 @@ namespace
                 }
                 return consumed;
               },
+              .tryConsumeStrongMistAmbush = [](std::uint32_t targetId, const Domain::Vec3& pPos, const Domain::Vec3& tPos) -> bool {
+                if (!g_runtime) return false;
+                const bool ok = g_runtime->controller.TryConsumeStrongMistAmbush(targetId, pPos, tPos);
+                if (ok) {
+                  logger::debug("Strong Dark Mist Ambush triggered on target 0x{:08X}", targetId);
+                }
+                return ok;
+              },
               .invokeCallbacks = [](SITDAPI::AmbushContext& ctx) {
                 if (!g_runtime) return;
                 std::vector<RegisteredAmbushHandler> snapshotHandlers;
@@ -1288,12 +1384,15 @@ SKSEPluginLoad(const SKSE::LoadInterface* skse)
 
         const auto weaponProfile = Engine::GameEvents::GetEquippedStealthProfile(player, &g_runtime->config);
         Domain::HotkeyPressContext ctx{};
+        const auto                 pPos = player->GetPosition();
         ctx.isInCombat           = player->IsInCombat();
         ctx.hasValidAmbushWeapon = g_runtime->config.requireDagger
                                      ? (weaponProfile != Domain::StealthWeaponProfile::None)
                                      : true;
         ctx.weaponProfile        = weaponProfile;
         ctx.cameraYawRad         = ComputeLiveCameraYaw(player);
+        ctx.playerPosition       = Domain::Vec3{pPos.x, pPos.y, pPos.z};
+        ctx.hasPlayerPosition    = true;
         if (const auto* av = player->AsActorValueOwner()) {
           ctx.currentStamina = av->GetActorValue(RE::ActorValue::kStamina);
         }
@@ -1311,11 +1410,18 @@ SKSEPluginLoad(const SKSE::LoadInterface* skse)
           logger::debug("Shroud of Shadow / Shadow Dash on cooldown ({:.2f}s remaining)", g_runtime->controller.GetRemainingCooldown());
         } else if (res == Domain::StartResult::DetectedByEnemy) {
           SyncMirrors();
-          const bool hasDedicatedKey = (g_runtime->config.darkMistHotkeyScanCode != 0u);
-          RE::SendHUDMessage::ShowHUDMessage(
-            g_runtime->controller.CanCastDarkMist()
-              ? (hasDedicatedKey ? "Enemies can see you (Cast Dark Mist)" : "Enemies can see you (Hold X for Dark Mist)")
-              : "Enemies can see you");
+          const auto dmKey = g_runtime->config.darkMistHotkeyScanCode;
+          const char* hint = "Enemies can see you";
+          if (g_runtime->controller.CanCastDarkMist()) {
+            if (dmKey == 46u) {
+              hint = "Enemies can see you (Press C for Dark Mist)";
+            } else if (dmKey != 0u) {
+              hint = "Enemies can see you (Cast Dark Mist)";
+            } else {
+              hint = "Enemies can see you (Hold X for Dark Mist)";
+            }
+          }
+          RE::SendHUDMessage::ShowHUDMessage(hint);
           logger::debug("Shroud of Shadow entry rejected: player is currently detected by an enemy");
         } else if (res == Domain::StartResult::InsufficientStamina) {
           RE::FlashHUDMeter(RE::ActorValue::kStamina);

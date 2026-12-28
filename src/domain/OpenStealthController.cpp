@@ -377,6 +377,21 @@ namespace SITD::Domain
     cmd.directionalDashStaminaCost       = staminaCost;
     outCommands.push_back(cmd);
 
+    if (config_.enableDarkMist && config_.darkMistWeakOnCombatDash &&
+        (ctx.isInCombat || lastKnownInCombat_ || reflexActive_)) {
+      const Vec3 origin     = ctx.hasPlayerPosition ? ctx.playerPosition : renderFrame_.playerPosition;
+      const Vec3 mistCenter{origin.x, origin.y, origin.z + 55.0f};
+      darkMist_.Spawn(mistCenter, config_, DarkMistTier::Weak);
+
+      Command mistCmd{};
+      mistCmd.type               = CommandType::SpawnDarkMist;
+      mistCmd.mistPosition       = mistCenter;
+      mistCmd.mistRadius         = config_.darkMistWeakRadius;
+      mistCmd.mistFromManualCast = false;
+      mistCmd.mistTier           = DarkMistTier::Weak;
+      outCommands.push_back(mistCmd);
+    }
+
     SyncRenderFrameMetadata(renderFrame_.playerPosition, renderFrame_.playerYawRad);
     return StartResult::Accepted;
   }
@@ -426,6 +441,7 @@ namespace SITD::Domain
     darkMistHoldRejected_          = false;
     darkMistHoldConsumed_          = false;
     darkMistCastRejectReason_      = DarkMistCastRejectReason::None;
+    strongMistAmbushCooldowns_.clear();
     active_                        = false;
     unlimited_                     = false;
     explicitApiDuration_           = false;
@@ -500,6 +516,12 @@ namespace SITD::Domain
     }
     darkMistCastRejectReason_ = DarkMistCastRejectReason::None;
     darkMist_.Tick(dt);
+    if (!strongMistAmbushCooldowns_.empty()) {
+      for (auto& [id, rem] : strongMistAmbushCooldowns_) {
+        rem = std::max(0.0f, rem - dt);
+      }
+      std::erase_if(strongMistAmbushCooldowns_, [](const auto& pair) { return pair.second <= 0.0f; });
+    }
 
     // Process manual hold-X Dark Mist BEFORE playerInMist / Reflex checks so a cast during
     // Reflex Window or under Detected immediately cuts LOS and resolves on the exact same frame.
@@ -840,7 +862,7 @@ namespace SITD::Domain
       const VisionZone zone          = ClassifyVisionZone(enemy.position, enemy.facingYawRad, input.playerPosition, config_);
       const bool       canSeeZone    = (zone != VisionZone::Outside) || !config_.visionConeOnly;
       const Vec3       enemyEye{enemy.position.x, enemy.position.y, enemy.position.z + 110.0f};
-      const bool       enemyInMist   = darkMist_.IsPointInside(enemy.position) || darkMist_.IsPointInside(enemyEye);
+      const bool       enemyInMist   = darkMist_.IsPointInsideStrong(enemy.position) || darkMist_.IsPointInsideStrong(enemyEye);
       const bool       mistBlocksLOS = playerInMist || darkMist_.DoesSegmentIntersect(enemyEye, playerHead);
       const bool       effectiveLOS  = enemy.hasLOS && !mistBlocksLOS;
       const float      mistRadMult   = enemyInMist ? config_.darkMistInsideRadiusMult : 1.0f;
@@ -1213,7 +1235,8 @@ namespace SITD::Domain
 
   bool OpenStealthController::CanCastDarkMist() const noexcept
   {
-    return config_.enableDarkMist && config_.darkMistCastOnHoldHotkey &&
+    return config_.enableDarkMist &&
+           (config_.darkMistCastOnHoldHotkey || config_.darkMistHotkeyScanCode != 0u) &&
            (active_ || config_.darkMistCastAllowOutOfShroud) &&
            darkMistCastCooldownRemaining_ <= 0.0f &&
            shadowPoints_.CanAfford(config_.darkMistCastCost, config_);
@@ -1295,13 +1318,14 @@ namespace SITD::Domain
       dashDoubleTapRemaining_        = 0.0f;
 
       const Vec3 mistCenter{input.playerPosition.x, input.playerPosition.y, input.playerPosition.z + 55.0f};
-      darkMist_.Spawn(mistCenter, config_);
+      darkMist_.Spawn(mistCenter, config_, DarkMistTier::Strong);
 
       Command mistCmd{};
       mistCmd.type               = CommandType::SpawnDarkMist;
       mistCmd.mistPosition       = mistCenter;
       mistCmd.mistRadius         = config_.darkMistRadius;
       mistCmd.mistFromManualCast = true;
+      mistCmd.mistTier           = DarkMistTier::Strong;
       outCommands.push_back(mistCmd);
     }
   }
@@ -1334,13 +1358,14 @@ namespace SITD::Domain
     dashDoubleTapRemaining_        = 0.0f;
 
     const Vec3 mistCenter{playerPos.x, playerPos.y, playerPos.z + 55.0f};
-    darkMist_.Spawn(mistCenter, config_);
+    darkMist_.Spawn(mistCenter, config_, DarkMistTier::Strong);
 
     Command mistCmd{};
     mistCmd.type               = CommandType::SpawnDarkMist;
     mistCmd.mistPosition       = mistCenter;
     mistCmd.mistRadius         = config_.darkMistRadius;
     mistCmd.mistFromManualCast = true;
+    mistCmd.mistTier           = DarkMistTier::Strong;
     outCommands.push_back(mistCmd);
 
     if (reflexActive_) {
@@ -1520,6 +1545,33 @@ namespace SITD::Domain
     return true;
   }
 
+  bool OpenStealthController::TryConsumeStrongMistAmbush(
+    std::uint32_t targetFormId,
+    Vec3          playerPos,
+    Vec3          targetPos) noexcept
+  {
+    if (!config_.enableDarkMist || !config_.darkMistStrongEnableAmbush) {
+      return false;
+    }
+    const Vec3 playerHead{playerPos.x, playerPos.y, playerPos.z + 110.0f};
+    const Vec3 targetHead{targetPos.x, targetPos.y, targetPos.z + 110.0f};
+    const bool inStrong = darkMist_.IsPointInsideStrong(playerPos) || darkMist_.IsPointInsideStrong(playerHead) ||
+                          darkMist_.IsPointInsideStrong(targetPos) || darkMist_.IsPointInsideStrong(targetHead);
+    if (!inStrong) {
+      return false;
+    }
+    if (targetFormId != 0u) {
+      if (const auto it = strongMistAmbushCooldowns_.find(targetFormId);
+          it != strongMistAmbushCooldowns_.end() && it->second > 0.0f) {
+        return false;
+      }
+      if (config_.darkMistStrongAmbushIcdSec > 0.0f) {
+        strongMistAmbushCooldowns_[targetFormId] = config_.darkMistStrongAmbushIcdSec;
+      }
+    }
+    return true;
+  }
+
   void OpenStealthController::OnSpellCast(std::vector<Command>& outCommands)
   {
     if (active_ && config_.breakOnSpellCast) {
@@ -1593,14 +1645,17 @@ namespace SITD::Domain
       CancelReflexWindow(outCommands, ReflexOutcome::Killed);
     }
 
-    if (config_.enableDarkMist && hasVictimPos && (wasActive || isAmbushKill || markedKill || nightBladeVanishTriggered)) {
+    if (config_.enableDarkMist && config_.darkMistWeakOnKill && hasVictimPos &&
+        (wasActive || isAmbushKill || markedKill || nightBladeVanishTriggered)) {
       const Vec3 mistCenter{victimPos.x, victimPos.y, victimPos.z + 55.0f};
-      darkMist_.Spawn(mistCenter, config_);
+      darkMist_.Spawn(mistCenter, config_, DarkMistTier::Weak);
       if (outCommands) {
         Command mistCmd{};
-        mistCmd.type         = CommandType::SpawnDarkMist;
-        mistCmd.mistPosition = mistCenter;
-        mistCmd.mistRadius   = config_.darkMistRadius;
+        mistCmd.type               = CommandType::SpawnDarkMist;
+        mistCmd.mistPosition       = mistCenter;
+        mistCmd.mistRadius         = config_.darkMistWeakRadius;
+        mistCmd.mistFromManualCast = false;
+        mistCmd.mistTier           = DarkMistTier::Weak;
         outCommands->push_back(mistCmd);
       }
     }
@@ -2069,6 +2124,7 @@ namespace SITD::Domain
         .radius           = cloud.radius,
         .remainingSeconds = cloud.remainingSeconds,
         .maxDuration      = cloud.maxDuration,
+        .tier             = cloud.tier,
       });
     }
     renderFrame_.darkMistHoldProgress          = darkMistHoldVisualProgress_;

@@ -898,3 +898,22 @@
 - **Тесты и доки ([MainTests.cpp](file:///D:/projects/ShadowsInTheDarkness/tests/MainTests.cpp), [SPEC.md](file:///D:/projects/ShadowsInTheDarkness/docs/SPEC.md), [STATUS.md](file:///D:/projects/ShadowsInTheDarkness/docs/STATUS.md)):**
   - Проверены `heightAndDensity.x == 266.0` для `R = 280`, `shapeAndMisc.w == Hemisphere`, и масштабирование `R = 400 -> 380.0`.
 - **Верификация:** `.\tools\Dev.ps1 check` — **5/5 инвариантов**, 3 таргета `/W4 /WX` (0 ошибок/предупреждений), `ShadowsInTheDarkness.Tests`: **1647 assertions passed, 0 failed**.
+
+---
+
+## 2026-12-28 — Двухуровневый `Dark Mist`: сильный купол на `C` и слабая реактивная дымка
+
+- **Мотивация:** убрать пересечение по механикам и кнопке `X` между `Shroud of Shadow` и `Dark Mist`.
+- **Домен ([OpenStealthRenderData.h](file:///D:/projects/ShadowsInTheDarkness/src/domain/OpenStealthRenderData.h), [OpenStealthConfig.h](file:///D:/projects/ShadowsInTheDarkness/src/domain/OpenStealthConfig.h)/[OpenStealthConfig.cpp](file:///D:/projects/ShadowsInTheDarkness/src/domain/OpenStealthConfig.cpp), [DarkMist.h](file:///D:/projects/ShadowsInTheDarkness/src/domain/DarkMist.h)/[DarkMist.cpp](file:///D:/projects/ShadowsInTheDarkness/src/domain/DarkMist.cpp), [MistDisturbances.cpp](file:///D:/projects/ShadowsInTheDarkness/src/domain/MistDisturbances.cpp), [DetectionSnapshot.h](file:///D:/projects/ShadowsInTheDarkness/src/domain/DetectionSnapshot.h), [OpenStealthController.h](file:///D:/projects/ShadowsInTheDarkness/src/domain/OpenStealthController.h)/[OpenStealthController.cpp](file:///D:/projects/ShadowsInTheDarkness/src/domain/OpenStealthController.cpp)):**
+  - Введён `DarkMistTier` (`Weak`, `Strong`), дефолт `DarkMistHotkeyScanCode=46` (`C`), `DarkMistCastOnHoldHotkey=0`, `DarkMistRadius=300`, `DarkMistDurationSec=6.0`, `DarkMistMaxClouds=3`, `DarkMistCastCooldownSec=14.0`, плюс 10 новых ключей `[DarkMist]`.
+  - В `DarkMistTracker::Spawn` слабая дымка никогда не вытесняет сильный купол; в `BuildGpuMistBuffer` плотность слабой дымки умножается на `DarkMistWeakDensityMult=0.65`.
+  - `TryEmitDirectionalDash` создаёт слабую дымку в точке старта рывка в бою или `Reflex Window`; `OnPlayerKill` создаёт слабую дымку при `DarkMistWeakOnKill=1`.
+  - Добавлен `TryConsumeStrongMistAmbush` (с независимым КД `1.50 с` на цель), а `enemyInMist` сжимает радиус обзора только внутри сильного купола.
+  - В `DetectionSnapshot` добавлены `mistCount`, `mistClouds[4]` и lock-free флаг `IsMistActiveFast()`.
+- **Движок и UI ([BackstabDebuffController.h](file:///D:/projects/ShadowsInTheDarkness/src/engine/BackstabDebuffController.h)/[BackstabDebuffController.cpp](file:///D:/projects/ShadowsInTheDarkness/src/engine/BackstabDebuffController.cpp), [DetectionOverrides.cpp](file:///D:/projects/ShadowsInTheDarkness/src/engine/DetectionOverrides.cpp), [AmbushSystem.h](file:///D:/projects/ShadowsInTheDarkness/src/engine/AmbushSystem.h)/[AmbushSystem.cpp](file:///D:/projects/ShadowsInTheDarkness/src/engine/AmbushSystem.cpp), [Plugin.cpp](file:///D:/projects/ShadowsInTheDarkness/src/Plugin.cpp), [ImGuiOpenStealthRenderer.cpp](file:///D:/projects/ShadowsInTheDarkness/src/engine/ImGuiOpenStealthRenderer.cpp), [DebugMenu.cpp](file:///D:/projects/ShadowsInTheDarkness/src/engine/DebugMenu.cpp)):**
+  - `QueueMistBurstStagger` + `SetMistSlowedActors` (до `16` NPC внутри сильного купола через lock-free `CharModifyMovementDataThunk`, берётся `std::min(markMult, mistMult)`).
+  - Непрерывный разрыв LOS от тумана в `DoDetectThunk` (защита от дальнобойных врагов снаружи).
+  - В `AmbushSystem` подключён `tryConsumeStrongMistAmbush` (боевой `Ambush` кинжалом внутри сильного купола вне `Shroud`).
+  - В `DebugMenu` пресет `Use C (46)` поставлен первым, исправлена видимость цены/КД при отключённом hold-`X`, добавлены настройки сильного и слабого тумана.
+- **Тесты ([MainTests.cpp](file:///D:/projects/ShadowsInTheDarkness/tests/MainTests.cpp)):** обновлены `TestDarkMistGeometryAndDetection` и `TestCustomWidgetConfigImmediateMistAndReflexCanceled`, добавлен `TestTwoTierDarkMistSystem` (с двумя тиками по `0.80 с` из-за `SanitizeDelta <= 1.0`).
+- **Верификация:** `.\tools\Dev.ps1 check` — **5/5 инвариантов**, 3 таргета `/W4 /WX` (0 ошибок/предупреждений), `ShadowsInTheDarkness.Tests`: **1717 assertions passed, 0 failed**.

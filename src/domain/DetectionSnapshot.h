@@ -1,5 +1,6 @@
 #pragma once
 
+#include <array>
 #include <atomic>
 #include <cstdint>
 
@@ -15,15 +16,26 @@ namespace SITD::Domain
     std::uint32_t worldspaceFormId{0};
   };
 
+  struct MistSphereSnapshot
+  {
+    float x{0.0f};
+    float y{0.0f};
+    float z{0.0f};
+    float radius{0.0f};
+    bool  isStrong{false};
+  };
+
   struct DetectionStateView
   {
-    bool          stealthActive{false};
-    std::uint64_t sessionId{0};
-    AnchorPose    anchor{};
+    bool                                  stealthActive{false};
+    std::uint64_t                         sessionId{0};
+    AnchorPose                            anchor{};
+    std::uint32_t                         mistCount{0u};
+    std::array<MistSphereSnapshot, 4>     mistClouds{};
   };
 
   // Single-writer (game main thread), multi-reader (AI worker threads) lock-free snapshot.
-  // Uses a seqlock for consistent multi-field reads plus a dedicated fast-path atomic flag.
+  // Uses a seqlock for consistent multi-field reads plus dedicated fast-path atomic flags.
   class DetectionSnapshot
   {
   public:
@@ -39,6 +51,7 @@ namespace SITD::Domain
       sequence_.store(seq + 2, std::memory_order_release);  // even = stable
 
       stealthActive_.store(next.stealthActive, std::memory_order_release);
+      mistActive_.store(next.mistCount > 0u, std::memory_order_release);
     }
 
     void Clear() noexcept
@@ -49,6 +62,11 @@ namespace SITD::Domain
     [[nodiscard]] bool IsStealthActiveFast() const noexcept
     {
       return stealthActive_.load(std::memory_order_acquire);
+    }
+
+    [[nodiscard]] bool IsMistActiveFast() const noexcept
+    {
+      return mistActive_.load(std::memory_order_acquire);
     }
 
     [[nodiscard]] DetectionStateView Read() const noexcept
@@ -71,6 +89,7 @@ namespace SITD::Domain
   private:
     std::atomic<std::uint64_t> sequence_{0};
     std::atomic<bool>          stealthActive_{false};
+    std::atomic<bool>          mistActive_{false};
     DetectionStateView         data_{};
   };
 }  // namespace SITD::Domain

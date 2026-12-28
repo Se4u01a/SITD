@@ -194,21 +194,31 @@ namespace SITD::Domain
 
     // [DarkMist]
     bool                 enableDarkMist{true};
-    float                darkMistRadius{280.0f};
-    float                darkMistDurationSec{4.0f};
-    std::uint32_t        darkMistMaxClouds{2u};
+    float                darkMistRadius{300.0f};
+    float                darkMistDurationSec{6.0f};
+    std::uint32_t        darkMistMaxClouds{3u};
     float                darkMistInsideRadiusMult{0.50f};
     bool                 darkMistVolumetric{true};
     float                darkMistDensity{0.038f};
     float                darkMistMaxOpacity{0.88f};
     float                darkMistClearBubbleRadius{80.0f};
     std::array<float, 4> darkMistColorRGBA{0.20f, 0.18f, 0.26f, 1.0f};
-    bool                 darkMistCastOnHoldHotkey{true};
+    bool                 darkMistCastOnHoldHotkey{false};
     float                darkMistHoldDuration{0.35f};
     float                darkMistCastCost{40.0f};
-    float                darkMistCastCooldownSec{8.0f};
+    float                darkMistCastCooldownSec{14.0f};
     bool                 darkMistCastAllowOutOfShroud{true};
-    std::uint32_t        darkMistHotkeyScanCode{0u};
+    std::uint32_t        darkMistHotkeyScanCode{46u};
+    bool                 darkMistStrongBurstStagger{true};
+    float                darkMistStrongBurstStaggerMag{0.50f};
+    float                darkMistStrongTurnSpeedMult{0.70f};
+    bool                 darkMistStrongEnableAmbush{true};
+    float                darkMistStrongAmbushIcdSec{1.50f};
+    bool                 darkMistWeakOnKill{true};
+    bool                 darkMistWeakOnCombatDash{true};
+    float                darkMistWeakRadius{175.0f};
+    float                darkMistWeakDurationSec{2.8f};
+    float                darkMistWeakDensityMult{0.65f};
 
     // [ShadowMark]
     bool  enableTurnSlowMark{true};

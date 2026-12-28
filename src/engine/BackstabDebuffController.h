@@ -5,6 +5,7 @@
 #include "domain/OpenStealthRenderData.h"
 
 #include <cstdint>
+#include <span>
 #include <vector>
 
 namespace RE
@@ -30,8 +31,14 @@ namespace SITD::Engine
       bool                             forceBehindDir,
       bool                             waitForHitstop,
       int                              minFrames = 1);
+    void QueueMistBurstStagger(
+      RE::PlayerCharacter* player,
+      RE::Actor*           victim,
+      float                magnitude,
+      bool                 bypassImmunity);
 
     void ApplyTurnSlowMark(RE::Actor* victim, const Domain::OpenStealthConfig& config, float playerSneak = 0.0f);
+    void SetMistSlowedActors(std::span<const std::uint32_t> actorFormIds, float turnSpeedMult) noexcept;
     void OnConfigChanged(const Domain::OpenStealthConfig& config) noexcept;
 
     void Tick(

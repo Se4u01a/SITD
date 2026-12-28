@@ -256,45 +256,65 @@ namespace SITD::Engine
       if (api.collapsingHeader("Dark Mist", 0)) {
         changed |= api.checkbox("Enable Dark Mist", &g_uiConfig.enableDarkMist);
         if (g_uiConfig.enableDarkMist) {
-          changed |= api.checkbox("Manual Cast On Hold X", &g_uiConfig.darkMistCastOnHoldHotkey);
+          changed |= api.checkbox("Manual Cast On Hold X (legacy)", &g_uiConfig.darkMistCastOnHoldHotkey);
           if (g_uiConfig.darkMistCastOnHoldHotkey) {
             changed |= api.sliderFloat("Hold X Duration (s)", &g_uiConfig.darkMistHoldDuration, 0.10f, 2.0f, "%.2f", 0);
-            changed |= api.sliderFloat("Manual Cast Cost (Shadow Points)", &g_uiConfig.darkMistCastCost, 0.0f, 200.0f, "%.0f", 0);
-            changed |= api.sliderFloat("Manual Cast Cooldown (s)", &g_uiConfig.darkMistCastCooldownSec, 0.0f, 120.0f, "%.1f", 0);
-            changed |= api.checkbox("Allow Manual Cast Outside Shroud", &g_uiConfig.darkMistCastAllowOutOfShroud);
           }
           int dmKey = static_cast<int>(g_uiConfig.darkMistHotkeyScanCode);
-          if (api.sliderInt("Dedicated Hotkey ScanCode (0=Hold X)", &dmKey, 0, 211, "%d", 0)) {
+          if (api.sliderInt("Strong Mist Hotkey ScanCode (46=C, 0=Hold X)", &dmKey, 0, 211, "%d", 0)) {
             g_uiConfig.darkMistHotkeyScanCode = static_cast<std::uint32_t>(dmKey);
             changed                           = true;
           }
           if (api.button) {
-            if (api.button("Use Hold X (0)", {110.0f, 0.0f})) {
-              g_uiConfig.darkMistHotkeyScanCode = 0u;
+            if (api.button("Use C (46)", {90.0f, 0.0f})) {
+              g_uiConfig.darkMistHotkeyScanCode = 46u;
               changed                           = true;
             }
             if (api.button("Use V (47)", {90.0f, 0.0f})) {
               g_uiConfig.darkMistHotkeyScanCode = 47u;
               changed                           = true;
             }
-            if (api.button("Use C (46)", {90.0f, 0.0f})) {
-              g_uiConfig.darkMistHotkeyScanCode = 46u;
-              changed                           = true;
-            }
             if (api.button("Use G (34)", {90.0f, 0.0f})) {
               g_uiConfig.darkMistHotkeyScanCode = 34u;
               changed                           = true;
             }
+            if (api.button("Use Hold X (0)", {110.0f, 0.0f})) {
+              g_uiConfig.darkMistHotkeyScanCode = 0u;
+              changed                           = true;
+            }
+          }
+          if (g_uiConfig.darkMistCastOnHoldHotkey || g_uiConfig.darkMistHotkeyScanCode != 0u) {
+            changed |= api.sliderFloat("Strong Cast Cost (Shadow Points)", &g_uiConfig.darkMistCastCost, 0.0f, 200.0f, "%.0f", 0);
+            changed |= api.sliderFloat("Strong Cast Cooldown (s)", &g_uiConfig.darkMistCastCooldownSec, 0.0f, 120.0f, "%.1f", 0);
+            changed |= api.checkbox("Allow Strong Cast Outside Shroud", &g_uiConfig.darkMistCastAllowOutOfShroud);
           }
           api.separator();
-          changed |= api.sliderFloat("Mist Radius (u)", &g_uiConfig.darkMistRadius, 80.0f, 800.0f, "%.0f", 0);
-          changed |= api.sliderFloat("Mist Duration (s)", &g_uiConfig.darkMistDurationSec, 0.5f, 30.0f, "%.1f", 0);
+          changed |= api.sliderFloat("Strong Mist Radius (u)", &g_uiConfig.darkMistRadius, 80.0f, 800.0f, "%.0f", 0);
+          changed |= api.sliderFloat("Strong Mist Duration (s)", &g_uiConfig.darkMistDurationSec, 0.5f, 30.0f, "%.1f", 0);
           int maxClouds = static_cast<int>(g_uiConfig.darkMistMaxClouds);
           if (api.sliderInt("Max Active Clouds", &maxClouds, 1, 4, "%d", 0)) {
             g_uiConfig.darkMistMaxClouds = static_cast<std::uint32_t>(maxClouds);
             changed                      = true;
           }
-          changed |= api.sliderFloat("Enemy Inside Mist Radius Mult", &g_uiConfig.darkMistInsideRadiusMult, 0.15f, 1.0f, "%.2fx", 0);
+          changed |= api.sliderFloat("Enemy Inside Strong Mist Radius Mult", &g_uiConfig.darkMistInsideRadiusMult, 0.15f, 1.0f, "%.2fx", 0);
+          changed |= api.checkbox("Strong Burst Micro-Stagger", &g_uiConfig.darkMistStrongBurstStagger);
+          if (g_uiConfig.darkMistStrongBurstStagger) {
+            changed |= api.sliderFloat("Burst Stagger Magnitude", &g_uiConfig.darkMistStrongBurstStaggerMag, 0.10f, 1.00f, "%.2f", 0);
+          }
+          changed |= api.sliderFloat("Enemy Turn Speed Inside Strong Mist", &g_uiConfig.darkMistStrongTurnSpeedMult, 0.10f, 1.00f, "%.2fx", 0);
+          changed |= api.checkbox("Allow Dagger Ambush Inside Strong Mist", &g_uiConfig.darkMistStrongEnableAmbush);
+          if (g_uiConfig.darkMistStrongEnableAmbush) {
+            changed |= api.sliderFloat("Strong Mist Ambush Target ICD (s)", &g_uiConfig.darkMistStrongAmbushIcdSec, 0.0f, 10.0f, "%.2f", 0);
+          }
+          api.separator();
+          changed |= api.checkbox("Weak Mist On Kill", &g_uiConfig.darkMistWeakOnKill);
+          changed |= api.checkbox("Weak Mist On Combat/Reflex Dash", &g_uiConfig.darkMistWeakOnCombatDash);
+          if (g_uiConfig.darkMistWeakOnKill || g_uiConfig.darkMistWeakOnCombatDash) {
+            changed |= api.sliderFloat("Weak Mist Radius (u)", &g_uiConfig.darkMistWeakRadius, 80.0f, 500.0f, "%.0f", 0);
+            changed |= api.sliderFloat("Weak Mist Duration (s)", &g_uiConfig.darkMistWeakDurationSec, 0.5f, 15.0f, "%.1f", 0);
+            changed |= api.sliderFloat("Weak Mist Density Mult", &g_uiConfig.darkMistWeakDensityMult, 0.15f, 1.00f, "%.2fx", 0);
+          }
+          api.separator();
           changed |= api.checkbox("Volumetric 3D Black Smoke (D3D11 CS)", &g_uiConfig.darkMistVolumetric);
           if (g_uiConfig.darkMistVolumetric) {
             changed |= api.sliderFloat("Volumetric Smoke Density", &g_uiConfig.darkMistDensity, 0.001f, 0.060f, "%.4f", 0);

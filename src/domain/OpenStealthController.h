@@ -138,9 +138,10 @@ namespace SITD::Domain
     ReflexOutcome reflexOutcome{ReflexOutcome::None};
 
     // SpawnDarkMist payload
-    Vec3  mistPosition{};
-    float mistRadius{280.0f};
-    bool  mistFromManualCast{false};
+    Vec3         mistPosition{};
+    float        mistRadius{300.0f};
+    bool         mistFromManualCast{false};
+    DarkMistTier mistTier{DarkMistTier::Strong};
 
     // ActivateNightBlade payload
     float nightBladeDuration{5.0f};
@@ -226,13 +227,15 @@ namespace SITD::Domain
 
   struct HotkeyPressContext
   {
-    bool  isInCombat{false};
+    bool                 isInCombat{false};
     bool                 hasValidAmbushWeapon{true};
     StealthWeaponProfile weaponProfile{StealthWeaponProfile::Dagger};
     float                moveRight{0.0f};
-    float moveForward{0.0f};
-    float cameraYawRad{0.0f};
-    float currentStamina{100.0f};
+    float                moveForward{0.0f};
+    float                cameraYawRad{0.0f};
+    float                currentStamina{100.0f};
+    Vec3                 playerPosition{};
+    bool                 hasPlayerPosition{false};
   };
 
   // Computes unit XY dash direction in world space (Skyrim yaw: 0 = +Y North, +pi/2 = +X East).
@@ -260,6 +263,9 @@ namespace SITD::Domain
     bool OnPlayerAttack(const AttackIntent& intent, std::vector<Command>& outCommands);
     // Consumes the single-use Ambush charge if active or within AmbushWindow.
     bool TryConsumeAmbushHit(std::vector<Command>& outCommands);
+    // Grants out-of-Shroud dagger Ambush inside a Strong Dark Mist dome (respects per-target ICD).
+    bool TryConsumeStrongMistAmbush(std::uint32_t targetFormId, Vec3 playerPos, Vec3 targetPos) noexcept;
+    [[nodiscard]] bool HasActiveStrongDarkMist() const noexcept { return darkMist_.HasStrongCloud(); }
 
     void OnSpellCast(std::vector<Command>& outCommands);
     void OnActivateObject(std::vector<Command>& outCommands);
@@ -501,6 +507,7 @@ namespace SITD::Domain
     bool                                               darkMistHoldRejected_{false};
     bool                                               darkMistHoldConsumed_{false};
     DarkMistCastRejectReason                           darkMistCastRejectReason_{DarkMistCastRejectReason::None};
+    std::unordered_map<std::uint32_t, float>           strongMistAmbushCooldowns_{};
     std::unordered_map<std::uint32_t, EnemyTrackState> tracks_{};
     OpenStealthRenderFrame                             renderFrame_{};
   };

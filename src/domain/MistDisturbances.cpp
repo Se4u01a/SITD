@@ -141,9 +141,14 @@ namespace SITD::Domain
         continue;
       }
 
+      const float cloudDensity =
+        (cloud.tier == DarkMistTier::Weak)
+          ? (density * std::clamp(config.darkMistWeakDensityMult, 0.15f, 1.0f))
+          : density;
+
       GpuMistVolume vol{};
       vol.centerAndRadius  = Float4{cloud.center.x, cloud.center.y, cloud.center.z - kMistCenterToFeetZ, cloud.radius};
-      vol.heightAndDensity = Float4{domeHeight, kMistHeightFalloff, density, kMistEdgeSoftness};
+      vol.heightAndDensity = Float4{domeHeight, kMistHeightFalloff, cloudDensity, kMistEdgeSoftness};
       vol.colorAndWeight   = Float4{linR, linG, linB, weight};
       vol.noiseAndDrift    = Float4{kMistNoiseScale, kMistNoiseContrast, kMistWindX, kMistWindY};
       vol.shapeAndMisc     = Float4{

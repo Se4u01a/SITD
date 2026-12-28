@@ -3,6 +3,7 @@
 #include "ShadowsInTheDarknessAPI.h"
 #include "domain/DetectionSnapshot.h"
 #include "domain/OpenStealthConfig.h"
+#include "domain/OpenStealthRenderData.h"
 
 #include <functional>
 
@@ -22,7 +23,8 @@ namespace SITD::Engine
     std::function<bool()>                                 isSuppressingMidDashHit;
     std::function<bool()>                                 isNightBladeCleaveHit;
     std::function<void(RE::Actor*, bool)>                 onNightBladePhysicalHit;
-    std::function<bool()>                                 tryConsumeAmbushHit;
+    std::function<bool()>                                                         tryConsumeAmbushHit;
+    std::function<bool(std::uint32_t, const Domain::Vec3&, const Domain::Vec3&)>  tryConsumeStrongMistAmbush;
     std::function<void(SITDAPI::AmbushContext&)>                invokeCallbacks;
     std::function<bool(const RE::Actor*)>                       isBehindDashTarget;
     std::function<void(RE::PlayerCharacter*, RE::Actor*, bool)> onAmbushImpact;
