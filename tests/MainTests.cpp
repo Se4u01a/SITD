@@ -2140,6 +2140,74 @@ ShadowBlinkCost=800.0
     }
     EXPECT(NearlyEqual(zCtrl.GetShadowPoints(), 100.0f));
     EXPECT(!zCtrl.GetRenderFrame().shadowPoints.isRegenerating);
+
+    // 4. Exiting combat while inside a timed combat Shroud resets timer to unlimited (infinity)
+    //    and immediately restores OOC passive Shadow Points regen (unless finite API or config Duration is set).
+    OpenStealthConfig resetCfg = bal;
+    resetCfg.combatDuration = 20.0f;
+    resetCfg.duration       = 0.0f;
+    OpenStealthController rCtrl(resetCfg);
+    cmds.clear();
+    EXPECT(rCtrl.ToggleHotkey(cmds, true) == StartResult::Accepted);
+    EXPECT(NearlyEqual(rCtrl.GetShadowPoints(), 80.0f));
+    EXPECT(!rCtrl.IsUnlimited());
+    EXPECT(NearlyEqual(rCtrl.GetRemainingDuration(), 20.0f));
+
+    FrameInput rIn{};
+    rIn.deltaSeconds     = 1.0f;
+    rIn.isPlayerInCombat = true;
+    for (int i = 0; i < 5; ++i) {
+      rCtrl.Tick(rIn, cmds);
+    }
+    EXPECT(NearlyEqual(rCtrl.GetShadowPoints(), 80.0f));
+    EXPECT(!rCtrl.GetRenderFrame().shadowPoints.isRegenerating);
+    EXPECT(NearlyEqual(rCtrl.GetRemainingDuration(), 15.0f));
+
+    // Combat ends -> resets immediately to infinity and resumes OOC regen (+2.0/s) inside Shroud.
+    rIn.isPlayerInCombat = false;
+    rCtrl.Tick(rIn, cmds);
+    EXPECT(rCtrl.IsActive());
+    EXPECT(rCtrl.IsUnlimited());
+    EXPECT(rCtrl.GetRenderFrame().isUnlimited);
+    EXPECT(NearlyEqual(rCtrl.GetRemainingDuration(), 0.0f));
+    EXPECT(NearlyEqual(rCtrl.GetRenderFrame().maxDuration, 0.0f));
+    EXPECT(NearlyEqual(rCtrl.GetShadowPoints(), 82.0f));
+    EXPECT(rCtrl.GetRenderFrame().shadowPoints.isRegenerating);
+
+    for (int i = 0; i < 25; ++i) {
+      rCtrl.Tick(rIn, cmds);
+    }
+    EXPECT(rCtrl.IsActive());
+    EXPECT(rCtrl.IsUnlimited());
+    EXPECT(NearlyEqual(rCtrl.GetShadowPoints(), 100.0f));
+
+    // Re-entering combat re-arms 20.0s combat timer and pauses regen again.
+    rIn.isPlayerInCombat = true;
+    rCtrl.Tick(rIn, cmds);
+    EXPECT(!rCtrl.IsUnlimited());
+    EXPECT(NearlyEqual(rCtrl.GetRemainingDuration(), 19.0f));
+    EXPECT(!rCtrl.GetRenderFrame().shadowPoints.isRegenerating);
+
+    // Explicit API finite duration does NOT flip to unlimited when combat ends.
+    OpenStealthController apiCtrl(resetCfg);
+    cmds.clear();
+    EXPECT(apiCtrl.TryStart({false, 12.0f, true, true, false}, cmds) == StartResult::Accepted);
+    EXPECT(!apiCtrl.IsUnlimited());
+    rIn.isPlayerInCombat = false;
+    apiCtrl.Tick(rIn, cmds);
+    EXPECT(!apiCtrl.IsUnlimited());
+    EXPECT(NearlyEqual(apiCtrl.GetRemainingDuration(), 11.0f));
+
+    // Configured finite Duration > 0 does NOT flip to unlimited when combat ends.
+    OpenStealthConfig finiteCfg = resetCfg;
+    finiteCfg.duration = 30.0f;
+    OpenStealthController finCtrl(finiteCfg);
+    cmds.clear();
+    EXPECT(finCtrl.ToggleHotkey(cmds, true) == StartResult::Accepted);
+    EXPECT(!finCtrl.IsUnlimited());
+    finCtrl.Tick(rIn, cmds);
+    EXPECT(!finCtrl.IsUnlimited());
+    EXPECT(NearlyEqual(finCtrl.GetRemainingDuration(), 19.0f));
   }
 
   void TestFreeShroudOnMarkedKillAndChainOneShots()

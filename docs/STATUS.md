@@ -13,7 +13,7 @@
   - Добавлен Papyrus API: `scripts/Source/ShadowsInTheDarkness.psc` + скомпилирован `scripts/ShadowsInTheDarkness.pex` (`StartOpenStealth`, `StopOpenStealth`, `ToggleOpenStealth`, `IsOpenStealthActive`, `GetRemainingDuration`, `GetRemainingCooldown`, `GetMaxThreatProgress`, `IsAmbushWindowOpen`), зарегистрирован через `SKSE::GetPapyrusInterface()->Register(...)` в `src/Plugin.cpp`.
   - Добавлен 5-й инвариант `papyrus_sync` в `tools/VerifyInvariants.py`, команда `.\tools\Dev.ps1 papyrus` и деплой/упаковка `Scripts/ShadowsInTheDarkness.pex` + `Scripts/Source/ShadowsInTheDarkness.psc`.
 - **Фактически запущенные автоматические проверки:**
-  - `.\tools\Dev.ps1 check` — **5/5 инвариантов пройдено**, сборка всех 3 таргетов под `/W4 /WX` (0 ошибок, 0 предупреждений), `ShadowsInTheDarkness.Tests` (**1711 assertions passed, 0 failed**).
+  - `.\tools\Dev.ps1 check` — **5/5 инвариантов пройдено**, сборка всех 3 таргетов под `/W4 /WX` (0 ошибок, 0 предупреждений), `ShadowsInTheDarkness.Tests` (**1739 assertions passed, 0 failed**).
 
 ## Подтверждено в реальной / ручной проверке (Skyrim SE `1.5.97`, MO2 `SBORKA`)
 - Прогоны #1–#5 (Этапы 3.1–4.1 + визуал): подтверждены работа хуков, D3D11 постпроцесса, десатурации, мультипликативного освещения земли, тени-фантома, проверки меча и `Shadow Dash`.
@@ -54,6 +54,7 @@
   - **Сильный купол** (`C`, `DarkMistHotkeyScanCode=46`): `300 u`, `6.0 с`, `40` очков, КД `14.0 с`, микро-стаггер раскрытия (`0.50`), постоянная `DoDetect`-изоляция LOS снаружи, `-50%` обзор и `-30%` скорость поворота врагов внутри (`ModifyMovementData`), боевой `Ambush` кинжалом внутри купола вне `Shroud` (КД на цель `1.50 с`).
   - **Слабая реактивная дымка** (на убийстве и в точке старта любого рывка `Shadow Dash X+X`, `DarkMistWeakOnDash=1`): `210 u`, `3.2 с`, `0.80x` плотности, быстрый `fadeIn=0.14 с`, уменьшенный пузырь видимости `min(clearR, r * 0.22)` и смещение возмущения рывка вперёд (только по сильным куполам) — только разрыв LOS (без стаггера, замедления поворота, сжатия радиуса и `Ambush`); никогда не вытесняет активный сильный купол.
   - **Удалён `CombatRadiusMult`:** повышенный радиус обнаружения оставлен только у `HighAlertRadiusMult` (состояние боя само по себе не раздувает круги).
+  - **Сброс таймера `Shroud` в `∞` и возобновление OOC-регена после боя:** при выходе из боя внутри `Shroud` (`Duration <= 0.0`, не явный таймер API) `unlimited_` возвращается в `true`, сразу возобновляется `ShadowRegenOutOfCombat` (`+2.0/с`); `DA02ArmorShadow` запускается с бесконечной длительностью `-1.0f`; `EnemySensor::IsActorInCombatWithPlayer` отсекает сторонние стычки NPC vs NPC.
 
 ## Следующие шаги
 1. Проверить обновлённую сборку в игре (центрирование HUD, PNG-иконки, КД `Dark Mist`, `DarkMistHotkeyScanCode`, `DA02ArmorShadow` после выхода из `Shroud`) вместе с оставшимися пунктами [MANUAL_TEST_CHECKLIST.md](MANUAL_TEST_CHECKLIST.md).

@@ -734,11 +734,15 @@ namespace SITD::Domain
       return;
     }
 
-    // 4. Active session timer check (start combat timer if combat begins while in unlimited Shroud).
+    // 4. Active session timer check (start combat timer if combat begins; reset to unlimited when combat ends).
     if (unlimited_ && effectiveInCombat && !explicitApiDuration_ && config_.combatDuration > 0.0f) {
       unlimited_         = false;
       maxDuration_       = config_.combatDuration;
       remainingDuration_ = config_.combatDuration;
+    } else if (!unlimited_ && !effectiveInCombat && !explicitApiDuration_ && config_.duration <= 0.0f) {
+      unlimited_         = true;
+      maxDuration_       = 0.0f;
+      remainingDuration_ = 0.0f;
     }
     if (!unlimited_) {
       remainingDuration_ = std::max(0.0f, remainingDuration_ - dt);

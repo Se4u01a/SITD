@@ -266,7 +266,9 @@ namespace
             g_runtime->phantom.SpawnEntryPhantom(sessionId, player, cmd.entryPhantomDuration, g_runtime->config);
           }
 
-          const float shaderDuration = cmd.isUnlimited ? -1.0f : cmd.durationSeconds;
+          // Keep DA02ArmorShadow infinite while active so a combat Shroud that resets back to unlimited (infinity)
+          // when combat ends never loses its shadow visual; RestoreVisuals and cosave cleanup always stop it on exit.
+          constexpr float shaderDuration = -1.0f;
           g_runtime->audio.PlayShroudEnterSound(player, g_runtime->config);
           visuals.ApplyStealthVisuals(player, cmd.playerStealthAlpha, cmd.shadowEffectShader, shaderDuration);
           visuals.ApplySpeedBonus(player, cmd.speedBonus);

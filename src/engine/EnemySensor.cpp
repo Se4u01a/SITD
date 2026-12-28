@@ -59,6 +59,25 @@ namespace SITD::Engine
       return Domain::Vec3{p.x, p.y, p.z};
     }
 
+    bool IsActorInCombatWithPlayer(RE::Actor* actor, RE::ActorHandle playerHandle)
+    {
+      if (!actor || !actor->IsInCombat() || !playerHandle) {
+        return false;
+      }
+      if (actor->GetActorRuntimeData().currentCombatTarget == playerHandle) {
+        return true;
+      }
+      if (auto* group = actor->GetCombatGroup()) {
+        RE::BSReadLockGuard locker(group->lock);
+        for (const auto& ct : group->targets) {
+          if (ct.targetHandle == playerHandle) {
+            return true;
+          }
+        }
+      }
+      return false;
+    }
+
     float GetActorFacingYaw(const RE::Actor* actor) noexcept
     {
       if (!actor) {
@@ -97,8 +116,9 @@ namespace SITD::Engine
       entry.seen = false;
     }
 
-    const RE::NiPoint3 playerPos = player->GetPosition();
-    const float        radiusSq  = scanRadius * scanRadius;
+    const auto         playerHandle = player->GetHandle();
+    const RE::NiPoint3 playerPos    = player->GetPosition();
+    const float        radiusSq     = scanRadius * scanRadius;
     auto*              parentCell = player->GetParentCell();
     RE::bhkWorld*      world      = parentCell ? parentCell->GetbhkWorld() : nullptr;
 
@@ -150,7 +170,7 @@ namespace SITD::Engine
       }
       hasLOS = cacheIt->second.hasLOS;
 
-      const bool isInCombat          = actor->IsInCombat();
+      const bool isInCombat          = IsActorInCombatWithPlayer(actor, playerHandle);
       const bool isHostileOrInCombat = isInCombat || actor->IsHostileToActor(player);
 
       outSamples.push_back(Domain::EnemySample{
@@ -343,7 +363,7 @@ namespace SITD::Engine
       result.hasLOS        = hasPrecomputedLOS
                                ? knownLOS
                                : HavokRayQueries::HasCrosshairTargetLOS(world, player, candidate, allowPartialCover);
-      result.isInCombat    = candidate->IsInCombat();
+      result.isInCombat    = IsActorInCombatWithPlayer(candidate, player->GetHandle());
       result.isValidTarget = (result.actorFormId != 0u);
       return result.isValidTarget;
     };

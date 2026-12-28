@@ -935,3 +935,16 @@
   - Убран параметр `isInCombat` из `ComputeDetectionRadius`/`ComputeVisionDetectionRadius`, удалён `mCombat` из формул и `ComputeMaxCrosshairQueryDistance`, убран слайдер `Combat Radius Mult` из `DebugMenu`.
 - **Тесты ([MainTests.cpp](file:///D:/projects/ShadowsInTheDarkness/tests/MainTests.cpp)):** обновлены проверки радиусов (`High Alert` работает, один бой радиус не раздувает), `TestTwoTierDarkMistSystem` (OOC + combat рывок, пузырь `210 * 0.22`) и изолирован тест паузы конуса `0.22 с` в `dashCtrl`.
 - **Верификация:** `.\tools\Dev.ps1 check` — **5/5 инвариантов**, 3 таргета `/W4 /WX` (0 ошибок/предупреждений), `ShadowsInTheDarkness.Tests`: **1711 assertions passed, 0 failed**.
+
+---
+
+## 2026-12-28 — Сброс таймера `Shroud of Shadow` в `∞` и возврат OOC-регена после боя
+
+- **Проблема:** после перехода в бой `Shroud` переключался на `CombatDuration` (`20.0 с`), но при завершении боя не возвращался в `∞`, продолжая тикать до `TimerExpired`; кроме того, `DA02ArmorShadow` получал конечную длительность, а сторонние драки NPC vs NPC в `ScanRadius` держали `effectiveInCombat = true` и блокировали возврат внебоевого регена.
+- **Изменения:**
+  - [OpenStealthController.cpp](file:///D:/projects/ShadowsInTheDarkness/src/domain/OpenStealthController.cpp): в `Tick` добавлен обратный переход `!unlimited_ && !effectiveInCombat && !explicitApiDuration_ && config_.duration <= 0.0f` → сброс `unlimited_ = true`, `maxDuration_ = 0`, `remainingDuration_ = 0` (`shadowPoints_.Tick` автоматически возобновляет `ShadowRegenOutOfCombat`).
+  - [Plugin.cpp](file:///D:/projects/ShadowsInTheDarkness/src/Plugin.cpp): `shaderDuration = -1.0f` для `ApplyStealthVisuals`, чтобы `DA02ArmorShadow` не гас на `20.0 с` после возврата в `∞` (выключение всегда через `RestoreVisuals` и cosave cleanup).
+  - [EnemySensor.cpp](file:///D:/projects/ShadowsInTheDarkness/src/engine/EnemySensor.cpp): добавлен `IsActorInCombatWithPlayer` (проверяет `currentCombatTarget == playerHandle` или наличие игрока в `CombatGroup::targets`), подключён в `Scan` и `QueryCrosshairTarget`.
+  - [MainTests.cpp](file:///D:/projects/ShadowsInTheDarkness/tests/MainTests.cpp): добавлены проверки перехода combat → OOC (`∞` + возобновление `+2.0/с`), повторного входа в бой, конечного `Duration > 0` и явной API-длительности.
+  - Обновлены [SPEC.md](file:///D:/projects/ShadowsInTheDarkness/docs/SPEC.md) и [STATUS.md](file:///D:/projects/ShadowsInTheDarkness/docs/STATUS.md).
+- **Верификация:** `.\tools\Dev.ps1 check` — **5/5 инвариантов**, 3 таргета `/W4 /WX` (0 ошибок/предупреждений), `ShadowsInTheDarkness.Tests`: **1739 assertions passed, 0 failed**.
