@@ -848,3 +848,18 @@
   - Перенастроены плотность/цвет/турбулентность: `DarkMistDensity=0.026`, `DarkMistMaxOpacity=0.76` (мягкий нелинейный потолок `rawOpacity / (1 + rawOpacity * (1/maxOpacity - 1))`), `DarkMistColorRGBA=0.24,0.22,0.30,1.0`, `kMistNoiseScale=0.0155`, `kMistNoiseContrast=0.88`, `layerHeight=clamp(0.54*r, 125, 185)`, `topWispiness=clamp(0.25*r, 52, 90)`, `48/56` шагов и усиленное скульптурное освещение гребней (`coreShadow`, `baseRelief=0.34`).
 - **Бэклог UI:** создан [docs/VISUAL_UI_FIXES.md](file:///D:/projects/ShadowsInTheDarkness/docs/VISUAL_UI_FIXES.md) (`P0` центрирование текста во всех 6 точках HUD через `igCalcTextSize` / `igGetFontSize`, `P1` коллизия кольца `DARK MIST`, DPI/`STB`-композиция, разные иконки меток, проверка `brightGuard`, `P2` КД тумана и плавность снятия `DA02ArmorShadow`).
 - **Верификация:** `.\tools\Dev.ps1 check` — **5/5 инвариантов**, 3 таргета `/W4 /WX` (0 ошибок/предупреждений), `ShadowsInTheDarkness.Tests`: **1613 assertions passed, 0 failed**.
+
+---
+
+## 2026-12-28 — Live-аудит через DevBench ([RETRO_AUDIT.md](RETRO_AUDIT.md)) и уплотнение `Dark Mist`
+
+- **Live-аудит (`PID 13820`, `2560x1440`, `RiftenOvercastFog`):**
+  - Захвачены и проверены 9 скриншотов `Block A` (`01_clear_3p` .. `09_post_shroud_15s`): на `05_mist_outside_450u` `Dark Mist` впервые читается как настоящее 3D-облако между соснами, но в 1P/3P и снаружи слишком прозрачный и слегка уходит в пурпур на коре сосен; `Shroud of Shadow` (`07`) держит прозрачность `0.55` без бага `STB`, но хвост `DA02ArmorShadow` на `+0.3 с` (`08`) оставляет глухо-чёрный силуэт до `+1.5 с` (`09`).
+  - `Shadow Dash (X + X)` подтверждён вживую (`350.0 u`, `Stamina 125 -> 108.97`).
+  - Подтверждена UX-асимметрия hold-`X`: из `Hidden` вне `Shroud` первое удержание съедается входом в `Shroud` (`darkMistHoldConsumed_=true`).
+  - В `Block B` подтверждён живой запуск `Reflex Window` (`0xFF000B68`, `0.28x/0.75x`, `1.80 с`) и проанализирован полный лог боя с Ледяным троллем (`0x000825CA`): выявлены мёртвая глобалка `STB.esp|0x017AA9` (`stbStealthPts=-1.0`), `ReflexOutcome::Killed` при отмене `ManualToggle`/`Reset`, `logger::debug` на пассивном `SpawnDarkMist` и шумный `[warning] GhostTrails`.
+  - Создан подробный [docs/RETRO_AUDIT.md](file:///D:/projects/ShadowsInTheDarkness/docs/RETRO_AUDIT.md) для ретро.
+- **Уплотнение `Dark Mist`:**
+  - Обновлены дефолты: `DarkMistDensity=0.038`, `DarkMistMaxOpacity=0.88`, `DarkMistClearBubbleRadius=80.0`, `DarkMistColorRGBA=0.20,0.18,0.26,1.0` ([VolumetricMistLayout.h](file:///D:/projects/ShadowsInTheDarkness/src/domain/VolumetricMistLayout.h), [OpenStealthConfig.h](file:///D:/projects/ShadowsInTheDarkness/src/domain/OpenStealthConfig.h)/[OpenStealthConfig.cpp](file:///D:/projects/ShadowsInTheDarkness/src/domain/OpenStealthConfig.cpp), [ShadowsInTheDarkness.ini](file:///D:/projects/ShadowsInTheDarkness/config/ShadowsInTheDarkness.ini), [MainTests.cpp](file:///D:/projects/ShadowsInTheDarkness/tests/MainTests.cpp), [SPEC.md](file:///D:/projects/ShadowsInTheDarkness/docs/SPEC.md)).
+  - В [VolumetricMistPass.cpp](file:///D:/projects/ShadowsInTheDarkness/src/engine/VolumetricMistPass.cpp): поднят пол `clumpSignal` (`0.05 -> 0.22`), сужен и ослаблен коридор 3-го лица (`18..52 u -> 0.58x`), гиперболический потолок в `CompositeFogCS` заменён на гладкий `C1 smin` с коленом `k=0.14` (сохраняет 100% плотности до `0.74` и мягко загибается к `maxOpacity=0.88`).
+- **Верификация:** `.\tools\Dev.ps1 check` — **5/5 инвариантов**, 3 таргета `/W4 /WX` (0 ошибок/предупреждений), `ShadowsInTheDarkness.Tests`: **1613 assertions passed, 0 failed**.

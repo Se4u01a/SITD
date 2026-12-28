@@ -401,7 +401,7 @@ bool EvaluateFogAtPoint(
 		const float verticalMask = bottomMask * topMask * groundDensityBoost;
 
 		const float clumpCurve = billow * billow * (3.0f - 2.0f * billow);
-		const float clumpSignal = lerp(0.05f, 2.35f, clumpCurve);
+		const float clumpSignal = lerp(0.22f, 2.50f, clumpCurve);
 		const float clump = lerp(1.0f, clumpSignal, saturate(vol.noiseAndDrift.y));
 
 		// Clear inner visibility bubble anchored on the player (+ soft 3rd-person view corridor) with lens near-cut.
@@ -424,7 +424,7 @@ bool EvaluateFogAtPoint(
 				const float along = dot(absPosWS - camPosWS, dirToPlayer);
 				if (along > 0.0f && along < camToPlayerLen) {
 					const float tubeDist = length(absPosWS - (camPosWS + dirToPlayer * along));
-					nearFade *= lerp(1.0f, 0.35f, 1.0f - smoothstep(26.0f, 78.0f, tubeDist));
+					nearFade *= lerp(1.0f, 0.58f, 1.0f - smoothstep(18.0f, 52.0f, tubeDist));
 				}
 			}
 		}
@@ -641,11 +641,12 @@ void CompositeFogCS(uint3 dispatchID : SV_DispatchThreadID)
 	const float4 fog = accumFog / weightSum;
 	const float maxOpacity = clamp(LocalFogMaxOpacity, 0.10f, 0.95f);
 	const float rawOpacity = 1.0f - saturate(fog.a);
-	// Soft nonlinear opacity ceiling keeps thin billowing wisps crisp while preserving silhouette readability at peak depth.
-	const float invMaxMinusOne = (1.0f / maxOpacity) - 1.0f;
-	const float opacity = rawOpacity / (1.0f + rawOpacity * invMaxMinusOne);
+	// Smooth C1 smin ceiling preserves full mid-range smoke density while clamping peaks to maxOpacity for silhouette readability.
+	const float k = 0.14f;
+	const float h = max(k - abs(rawOpacity - maxOpacity), 0.0f) / k;
+	const float opacity = max(min(rawOpacity, maxOpacity) - h * h * k * 0.25f, 0.0f);
 	const float transmittance = 1.0f - opacity;
-	const float scatterScale = (rawOpacity > 1e-4f) ? (opacity / rawOpacity) : 1.0f;
+	const float scatterScale = (rawOpacity > 1e-4f) ? min(opacity / rawOpacity, 1.0f) : 1.0f;
 	const float3 scattering = max(fog.rgb, 0.0f.xxx) * scatterScale;
 	float3 blended = max(sceneColor.rgb * transmittance + scattering, 0.0f.xxx);
 	if (SkyColorAndMisc.w > 0.5f) {
