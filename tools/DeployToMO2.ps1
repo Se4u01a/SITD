@@ -16,6 +16,7 @@ $soundSource = Join-Path $repoRoot "sound\fx\ShadowsInTheDarkness"
 $eslSource     = Join-Path $repoRoot "ShadowsInTheDarkness.esl"
 $meshSource    = Join-Path $repoRoot "meshes\ShadowsInTheDarkness"
 $textureSource = Join-Path $repoRoot "textures\ShadowsInTheDarkness"
+$iconsSource   = Join-Path $repoRoot "assets\Icons"
 
 if (-not (Test-Path -LiteralPath $dllSource)) {
     throw "ShadowsInTheDarkness.dll not found at '$dllSource'. Build with '.\tools\Dev.ps1 build' first."
@@ -28,8 +29,9 @@ $sourceDir  = Join-Path $scriptsDir "Source"
 $soundDir   = Join-Path $modRoot "Sound\fx\ShadowsInTheDarkness"
 $meshDir    = Join-Path $modRoot "Meshes\ShadowsInTheDarkness"
 $textureDir = Join-Path $modRoot "Textures\ShadowsInTheDarkness"
+$iconsDir   = Join-Path $pluginsDir "ShadowsInTheDarkness\Icons"
 
-foreach ($dir in @($modRoot, $pluginsDir, $scriptsDir, $sourceDir, $soundDir, $meshDir, $textureDir)) {
+foreach ($dir in @($modRoot, $pluginsDir, $scriptsDir, $sourceDir, $soundDir, $meshDir, $textureDir, $iconsDir)) {
     [System.IO.Directory]::CreateDirectory($dir) | Out-Null
 }
 
@@ -62,6 +64,11 @@ if (Test-Path -LiteralPath $meshSource) {
 if (Test-Path -LiteralPath $textureSource) {
     Get-ChildItem -LiteralPath $textureSource -Filter "*.dds" -File | ForEach-Object {
         Copy-Item -LiteralPath $_.FullName -Destination (Join-Path $textureDir $_.Name) -Force
+    }
+}
+if (Test-Path -LiteralPath $iconsSource) {
+    Get-ChildItem -LiteralPath $iconsSource -Filter "*.png" -File | ForEach-Object {
+        Copy-Item -LiteralPath $_.FullName -Destination (Join-Path $iconsDir $_.Name) -Force
     }
 }
 

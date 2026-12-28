@@ -408,7 +408,7 @@ namespace SITD::Domain
   {
     const bool wasActive = active_;
     if (reflexActive_) {
-      CancelReflexWindow(&outCommands, ReflexOutcome::Killed);
+      CancelReflexWindow(&outCommands, ReflexOutcome::Canceled);
     }
     if (nightBladeActive_) {
       EndNightBladeInternal(&outCommands);
@@ -1306,6 +1306,50 @@ namespace SITD::Domain
     }
   }
 
+  DarkMistCastRejectReason OpenStealthController::TryCastDarkMistImmediate(
+    Vec3                  playerPos,
+    std::vector<Command>& outCommands)
+  {
+    darkMistCastRejectReason_ = DarkMistCastRejectReason::None;
+    if (!config_.enableDarkMist || (!active_ && !config_.darkMistCastAllowOutOfShroud)) {
+      return DarkMistCastRejectReason::None;
+    }
+    if (darkMistCastCooldownRemaining_ > 0.0f) {
+      darkMistCastRejectReason_ = DarkMistCastRejectReason::OnCooldown;
+      return DarkMistCastRejectReason::OnCooldown;
+    }
+    if (!shadowPoints_.CanAfford(config_.darkMistCastCost, config_)) {
+      darkMistCastRejectReason_ = DarkMistCastRejectReason::InsufficientShadowPoints;
+      shadowPoints_.TriggerInsufficientFlash();
+      return DarkMistCastRejectReason::InsufficientShadowPoints;
+    }
+
+    (void)shadowPoints_.TrySpend(config_.darkMistCastCost, config_);
+    darkMistCastCooldownRemaining_ = config_.darkMistCastCooldownSec;
+    darkMistCastCooldownMax_       = config_.darkMistCastCooldownSec;
+    darkMistHoldElapsed_           = 0.0f;
+    darkMistHoldVisualProgress_    = 0.0f;
+    darkMistHoldRejected_          = false;
+    darkMistHoldConsumed_          = true;
+    dashDoubleTapRemaining_        = 0.0f;
+
+    const Vec3 mistCenter{playerPos.x, playerPos.y, playerPos.z + 55.0f};
+    darkMist_.Spawn(mistCenter, config_);
+
+    Command mistCmd{};
+    mistCmd.type               = CommandType::SpawnDarkMist;
+    mistCmd.mistPosition       = mistCenter;
+    mistCmd.mistRadius         = config_.darkMistRadius;
+    mistCmd.mistFromManualCast = true;
+    outCommands.push_back(mistCmd);
+
+    if (reflexActive_) {
+      CancelReflexWindow(&outCommands, ReflexOutcome::Escaped);
+    }
+    SyncRenderFrameMetadata(playerPos, renderFrame_.playerYawRad);
+    return DarkMistCastRejectReason::None;
+  }
+
   void OpenStealthController::UpdateDetectionEye(
     const FrameInput& input,
     float             dt,
@@ -1939,7 +1983,7 @@ namespace SITD::Domain
   {
     if (reflexActive_ && reason != BreakReason::DaggerAttack && reason != BreakReason::NightBladeEntry &&
         reason != BreakReason::TimerExpired && reason != BreakReason::OutOfShadowPoints) {
-      CancelReflexWindow(&outCommands, ReflexOutcome::Killed);
+      CancelReflexWindow(&outCommands, ReflexOutcome::Canceled);
     }
     active_                        = false;
     unlimited_                     = false;

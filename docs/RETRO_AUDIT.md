@@ -87,21 +87,21 @@
 ## 3. Приоритизированный бэклог правок на ретро
 
 ### P0 (делать первыми)
-- [ ] **Проверить уплотнённый `Dark Mist` в игре** (текущий коммит: `Density=0.038`, `MaxOpacity=0.88`, `ClearBubble=80`, `Color=0.20,0.18,0.26`, `C1 smin k=0.14`) **в 3 сценариях**: день/снег, ночь/улица, тёмная пещера (чтобы `baseRelief=0.34` не подсвечивал дым серым в темноте).
-- [ ] **Точное центрирование текста во всех 6 точках HUD** через `igCalcTextSize` + `igGetFontSize` (см. [VISUAL_UI_FIXES.md](VISUAL_UI_FIXES.md)).
-- [ ] **Исправить коллизию кольца `DARK MIST` и подписи `Detection Eye`** (приглушать подпись глаза во время `darkMistHoldProgress > 0.005f` или увеличить радиус кольца до `>= 42.0f * scale`).
+- [ ] **Проверить уплотнённый `Dark Mist` в игре** (`Density=0.038`, `MaxOpacity=0.88`, `ClearBubble=80`, `Color=0.20,0.18,0.26`, `C1 smin k=0.14`) **в 3 сценариях**: день/снег, ночь/улица, тёмная пещера.
+- [x] **Точное центрирование текста во всех 6 точках HUD** через `igCalcTextSize` + `igGetFontSize` (см. [VISUAL_UI_FIXES.md](VISUAL_UI_FIXES.md)).
+- [x] **Исправить коллизию кольца `DARK MIST` и подписи `Detection Eye`** (подпись глаза скрывается при `darkMistHoldProgress > 0.005f`, радиус кольца `34.0f * eyeScale`).
 
 ### P1 (заметно улучшит UX и корректность)
-- [ ] **Разгрузить клавишу `X` / убрать асимметрию hold-`X`:** решить на ретро — отдельная клавиша для `Dark Mist` (рекомендую) или отложенный вход в `Shroud` на короткий клик.
-- [ ] **Убрать «глухо-чёрный» хвост `DA02ArmorShadow`** на `+0.3..1.0 с` после выхода из `Shroud` (`PlayerVisualController.cpp`).
-- [ ] **Добавить `ReflexOutcome::Canceled`** вместо повторного использования `Killed` в [OpenStealthController.cpp:411](file:///D:/projects/ShadowsInTheDarkness/src/domain/OpenStealthController.cpp#L411) и [:1942](file:///D:/projects/ShadowsInTheDarkness/src/domain/OpenStealthController.cpp#L1942).
-- [ ] **Обновить или убрать мёртвую проверку `STB.esp|0x017AA9`** в [StealthForms.cpp:35](file:///D:/projects/ShadowsInTheDarkness/src/engine/StealthForms.cpp#L35) (сейчас всегда `-1.0`).
-- [ ] **Сделать живой тест конусов на яркой брусчатке Вайтрана и на снегу** (`brightGuard` в `D3D11DecalPass.cpp`).
+- [x] **Разгрузить клавишу `X` (опциональная выделенная клавиша):** добавлен `DarkMistHotkeyScanCode` (`0` = hold-`X`, `47 = 'V'`, `46 = 'C'`, `34 = 'G'`, пресеты в `DebugMenu`) + `TryCastDarkMistImmediate`.
+- [x] **Убрать «глухо-чёрный» хвост `DA02ArmorShadow`** на `+0.3..1.0 с` после выхода из `Shroud` (`addonAlpha=0`, сброс альф в `effectShaderData`).
+- [x] **Добавить `ReflexOutcome::Canceled`** вместо повторного использования `Killed` в `Reset()` и `StopInternal()`.
+- [x] **Убрать мёртвую проверку `STB.esp|0x017AA9`** из `StealthForms.{h,cpp}` и `ShadowDash.{h,cpp}`.
+- [ ] **Сделать живой тест конусов на яркой брусчатке Вайтрана и на снегу** (`brightGuard` дополнительно смягчён в `D3D11DecalPass.cpp`).
 - [ ] **Проверить `STB.dll` скейл урона и пробивание брони** на `Fallback Ambush MeleeHit` vs стоячем `Ambush`.
 
 ### P2 (полировка и наблюдаемость)
-- [ ] Поднять лог пассивного `SpawnDarkMist` на убийстве с `debug` до `info` ([Plugin.cpp:399](file:///D:/projects/ShadowsInTheDarkness/src/Plugin.cpp#L399)).
-- [ ] Логировать реальную применимость `pairedBackstab` (`ActorTypeNPC`) в `ShadowBlink vanish started`, а не просто флаг конфига.
-- [ ] Заглушить `[warning] GhostTrails.dll API v1 unavailable`, если оба флага фантомов выключены.
-- [ ] Добавить индикатор КД ручного `Dark Mist` в HUD (`darkMistCastCooldownRemaining`).
-- [ ] Заменить однотипные ромбы `Ambush Mark` и `Shadow Mark` на разные векторные иконки (см. [VISUAL_UI_FIXES.md](VISUAL_UI_FIXES.md)).
+- [x] Поднят лог пассивного `SpawnDarkMist` на убийстве с `debug` до `info` (`Plugin.cpp`).
+- [x] Логируется реальная применимость `pairedEligible` (`ambushPairedBackstab && IsHumanoidNpc(target)`) в `ShadowBlink vanish started`.
+- [x] Заглушён `[warning] GhostTrails.dll API v1 unavailable`, если оба флага фантомов выключены.
+- [x] Добавлен индикатор КД ручного `Dark Mist` в HUD (`EnableDarkMistCooldownWidget=1`).
+- [x] Созданы 8 настраиваемых PNG-иконок (`assets/Icons/*.png`) с горячей перезагрузкой (`WidgetIconAtlas`) и разными силуэтами `AmbushMark.png` vs `ShadowMark.png`.

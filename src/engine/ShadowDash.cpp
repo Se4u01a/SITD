@@ -630,7 +630,6 @@ namespace SITD::Engine
     pairedActive_         = false;
     pairedDamageDealt_    = false;
     pairedBeforeHP_       = 0.0f;
-    pairedBeforeStbPts_   = -1.0f;
     pendingBackstab_      = false;
     deferredBackstabEvent_.clear();
     guaranteedHitTimer_ = -1.0f;
@@ -693,17 +692,15 @@ namespace SITD::Engine
 
     auto*       av        = victim->AsActorValueOwner();
     const float currentHP = av ? av->GetActorValue(RE::ActorValue::kHealth) : 0.0f;
-    const float beforeHP  = (pairedBeforeHP_ > 0.0f) ? pairedBeforeHP_ : currentHP;
-    const float stbBefore = (pairedBeforeStbPts_ >= 0.0f) ? pairedBeforeStbPts_ : StealthForms::ReadStbStealthPoints();
+    const float beforeHP = (pairedBeforeHP_ > 0.0f) ? pairedBeforeHP_ : currentHP;
 
     if (!impactLanded_ || (currentHP >= beforeHP - 0.5f && !victim->IsDead())) {
       TriggerRealMeleeHit(player, victim);
     }
 
-    const float afterHP  = av ? av->GetActorValue(RE::ActorValue::kHealth) : 0.0f;
-    const float dealt    = std::max(0.0f, beforeHP - afterHP);
-    const float stbAfter = StealthForms::ReadStbStealthPoints();
-    const bool  lethal   = victim->IsDead() || afterHP <= 0.0f;
+    const float afterHP = av ? av->GetActorValue(RE::ActorValue::kHealth) : 0.0f;
+    const float dealt   = std::max(0.0f, beforeHP - afterHP);
+    const bool  lethal  = victim->IsDead() || afterHP <= 0.0f;
 
     if (lethal) {
       if (!victim->IsDead() && !victim->IsEssential()) {
@@ -711,14 +708,12 @@ namespace SITD::Engine
       }
       postLethalKillMoveWatchdog_ = kPostLethalWatchdogSec;
       logger::info(
-        "Paired backstab LETHAL on '{}' (0x{:08X}): HP {:.0f} -> {:.0f} (dealt {:.1f}, stbStealthPts={:.1f}->{:.1f})",
+        "Paired backstab LETHAL on '{}' (0x{:08X}): HP {:.0f} -> {:.0f} (dealt {:.1f})",
         victim->GetName(),
         victim->GetFormID(),
         beforeHP,
         afterHP,
-        dealt,
-        stbBefore,
-        stbAfter);
+        dealt);
     } else {
       ForceExitPairedIdle(player, victim);
       ownsPlayerKillMove_ = false;
@@ -729,14 +724,12 @@ namespace SITD::Engine
         debuffs->ApplyTurnSlowMark(victim, cfgCopy, sneak);
       }
       logger::info(
-        "Paired backstab NON-LETHAL on '{}' (0x{:08X}): HP {:.0f} -> {:.0f} (dealt {:.1f}, stbStealthPts={:.1f}->{:.1f})",
+        "Paired backstab NON-LETHAL on '{}' (0x{:08X}): HP {:.0f} -> {:.0f} (dealt {:.1f})",
         victim->GetName(),
         victim->GetFormID(),
         beforeHP,
         afterHP,
-        dealt,
-        stbBefore,
-        stbAfter);
+        dealt);
     }
 
     if (!impactLanded_) {
@@ -833,7 +826,6 @@ namespace SITD::Engine
     lastDashWasPaired_  = true;
     ownsPlayerKillMove_ = true;
     pairedBeforeHP_     = target->AsActorValueOwner() ? target->AsActorValueOwner()->GetActorValue(RE::ActorValue::kHealth) : 0.0f;
-    pairedBeforeStbPts_ = StealthForms::ReadStbStealthPoints();
     pairedStartedAt_    = Clock::now();
     pairedDeadline_     = pairedStartedAt_ + std::chrono::duration_cast<Clock::duration>(
                                                std::chrono::duration<float>(kPairedTimeoutSec));
@@ -855,12 +847,11 @@ namespace SITD::Engine
     }
 
     logger::info(
-      "Paired dagger backstab (pa_1HMKillMoveBackStab) started on '{}' (0x{:08X}) at {:.2f}x speed (HP={:.0f}, stbStealthPts={:.1f})",
+      "Paired dagger backstab (pa_1HMKillMoveBackStab) started on '{}' (0x{:08X}) at {:.2f}x speed (HP={:.0f})",
       target->GetName(),
       target->GetFormID(),
       config.ambushPairedSpeed,
-      pairedBeforeHP_,
-      pairedBeforeStbPts_);
+      pairedBeforeHP_);
     return true;
   }
 
@@ -1091,13 +1082,13 @@ namespace SITD::Engine
         RE::ShakeCamera(0.10f, playerPos, 0.12f);
 
         logger::info(
-          "ShadowBlink vanish started toward '{}' (0x{:08X}): dist={:.0f}, delay={:.2f}s, usedPrimary={}, pairedBackstab={}, internalVfx={}",
+          "ShadowBlink vanish started toward '{}' (0x{:08X}): dist={:.0f}, delay={:.2f}s, usedPrimary={}, pairedEligible={}, internalVfx={}",
           target->GetName(),
           target->GetFormID(),
           dashDist,
           blinkDelayDuration_,
           usedPrimary,
-          config.ambushPairedBackstab,
+          config.ambushPairedBackstab && IsHumanoidNpc(target),
           StealthForms::Get().hasInternalBlinkVfx);
         return true;
       }
@@ -1429,13 +1420,12 @@ namespace SITD::Engine
             TriggerRealMeleeHit(player, target);
             const float afterHP = av ? av->GetActorValue(RE::ActorValue::kHealth) : 0.0f;
             logger::info(
-              "Fallback Ambush MeleeHit on '{}' (0x{:08X}): HP {:.0f} -> {:.0f} (dealt {:.1f}, stbStealthPts={:.1f})",
+              "Fallback Ambush MeleeHit on '{}' (0x{:08X}): HP {:.0f} -> {:.0f} (dealt {:.1f})",
               target->GetName(),
               target->GetFormID(),
               beforeHP,
               afterHP,
-              std::max(0.0f, beforeHP - afterHP),
-              StealthForms::ReadStbStealthPoints());
+              std::max(0.0f, beforeHP - afterHP));
           }
         }
       }

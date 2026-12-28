@@ -32,7 +32,6 @@ namespace SITD::Engine
 
     if (auto* data = RE::TESDataHandler::GetSingleton()) {
       g_forms.ssexSlashSound = data->LookupForm<RE::BGSSoundDescriptorForm>(0x000802u, "separated Slash Effects X.esp");
-      g_forms.stbStealthPointsGlobal = data->LookupForm<RE::TESGlobal>(0x017AA9u, "STB.esp");
 
       g_forms.blinkSummonArt = data->LookupForm<RE::BGSArtObject>(
         StealthFormCache::kBlinkSummonArtLocalId, StealthFormCache::kInternalPluginName);
@@ -63,10 +62,5 @@ namespace SITD::Engine
   const StealthFormCache& StealthForms::Get() noexcept
   {
     return g_forms;
-  }
-
-  float StealthForms::ReadStbStealthPoints() noexcept
-  {
-    return g_forms.stbStealthPointsGlobal ? g_forms.stbStealthPointsGlobal->value : -1.0f;
   }
 }  // namespace SITD::Engine

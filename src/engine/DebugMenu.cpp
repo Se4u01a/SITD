@@ -3,6 +3,7 @@
 
 #include "engine/SMFBridge.h"
 #include "engine/VolumetricMistPass.h"
+#include "engine/WidgetIconAtlas.h"
 
 namespace SITD::Engine
 {
@@ -262,6 +263,29 @@ namespace SITD::Engine
             changed |= api.sliderFloat("Manual Cast Cooldown (s)", &g_uiConfig.darkMistCastCooldownSec, 0.0f, 120.0f, "%.1f", 0);
             changed |= api.checkbox("Allow Manual Cast Outside Shroud", &g_uiConfig.darkMistCastAllowOutOfShroud);
           }
+          int dmKey = static_cast<int>(g_uiConfig.darkMistHotkeyScanCode);
+          if (api.sliderInt("Dedicated Hotkey ScanCode (0=Hold X)", &dmKey, 0, 211, "%d", 0)) {
+            g_uiConfig.darkMistHotkeyScanCode = static_cast<std::uint32_t>(dmKey);
+            changed                           = true;
+          }
+          if (api.button) {
+            if (api.button("Use Hold X (0)", {110.0f, 0.0f})) {
+              g_uiConfig.darkMistHotkeyScanCode = 0u;
+              changed                           = true;
+            }
+            if (api.button("Use V (47)", {90.0f, 0.0f})) {
+              g_uiConfig.darkMistHotkeyScanCode = 47u;
+              changed                           = true;
+            }
+            if (api.button("Use C (46)", {90.0f, 0.0f})) {
+              g_uiConfig.darkMistHotkeyScanCode = 46u;
+              changed                           = true;
+            }
+            if (api.button("Use G (34)", {90.0f, 0.0f})) {
+              g_uiConfig.darkMistHotkeyScanCode = 34u;
+              changed                           = true;
+            }
+          }
           api.separator();
           changed |= api.sliderFloat("Mist Radius (u)", &g_uiConfig.darkMistRadius, 80.0f, 800.0f, "%.0f", 0);
           changed |= api.sliderFloat("Mist Duration (s)", &g_uiConfig.darkMistDurationSec, 0.5f, 30.0f, "%.1f", 0);
@@ -407,8 +431,20 @@ namespace SITD::Engine
           }
 
           changed |= api.checkbox("Ambush Target Mark", &g_uiConfig.enableAmbushMark);
+          changed |= api.sliderFloat("Ambush Mark Scale", &g_uiConfig.ambushMarkScale, 0.5f, 2.5f, "%.2f", 0);
+          changed |= api.sliderFloat("Shadow Mark Scale", &g_uiConfig.shadowMarkScale, 0.5f, 2.5f, "%.2f", 0);
           changed |= api.checkbox("Off-screen Threat Arcs", &g_uiConfig.enableOffscreenIndicators);
           changed |= api.checkbox("HUD Timer", &g_uiConfig.enableHudTimer);
+          changed |= api.checkbox("Dark Mist Cooldown Widget", &g_uiConfig.enableDarkMistCooldownWidget);
+          changed |= api.checkbox("HUD DPI Scaling (1080p Base)", &g_uiConfig.enableHudDpiScale);
+          changed |= api.checkbox("Use Custom PNG Widget Icons", &g_uiConfig.useCustomWidgetIcons);
+          if (g_uiConfig.useCustomWidgetIcons) {
+            changed |= api.checkbox("Tint Monochrome Icons", &g_uiConfig.tintCustomIcons);
+            api.text("Loaded PNG Icons: %u / 8", WidgetIconAtlas::GetSingleton().GetLoadedCount());
+            if (api.button && api.button("Reload Widget Icons", {180.0f, 0.0f})) {
+              WidgetIconAtlas::GetSingleton().RequestReload();
+            }
+          }
           changed |= api.checkbox("Detection Eye Widget", &g_uiConfig.enableDetectionEyeWidget);
           if (g_uiConfig.enableDetectionEyeWidget) {
             changed |= api.checkbox("Eye Auto-Hide (Hidden OOC)", &g_uiConfig.detectionEyeAutoHide);

@@ -40,10 +40,11 @@ $sourceDir  = Join-Path $scriptsDir "Source"
 $soundDir   = Join-Path $stageRoot "Sound\fx\ShadowsInTheDarkness"
 $meshDir    = Join-Path $stageRoot "Meshes\ShadowsInTheDarkness"
 $textureDir = Join-Path $stageRoot "Textures\ShadowsInTheDarkness"
+$iconsDir   = Join-Path $pluginsDir "ShadowsInTheDarkness\Icons"
 $sdkDir     = Join-Path $stageRoot "SDK\include"
 $docsDir    = Join-Path $stageRoot "Docs"
 
-foreach ($dir in @($stageRoot, $pluginsDir, $scriptsDir, $sourceDir, $soundDir, $meshDir, $textureDir, $sdkDir, $docsDir)) {
+foreach ($dir in @($stageRoot, $pluginsDir, $scriptsDir, $sourceDir, $soundDir, $meshDir, $textureDir, $iconsDir, $sdkDir, $docsDir)) {
     [System.IO.Directory]::CreateDirectory($dir) | Out-Null
 }
 
@@ -80,6 +81,12 @@ $textureSource = Join-Path $repoRoot "textures\ShadowsInTheDarkness"
 if (Test-Path -LiteralPath $textureSource) {
     Get-ChildItem -LiteralPath $textureSource -Filter "*.dds" -File | ForEach-Object {
         Copy-Item -LiteralPath $_.FullName -Destination (Join-Path $textureDir $_.Name) -Force
+    }
+}
+$iconsSource = Join-Path $repoRoot "assets\Icons"
+if (Test-Path -LiteralPath $iconsSource) {
+    Get-ChildItem -LiteralPath $iconsSource -Filter "*.png" -File | ForEach-Object {
+        Copy-Item -LiteralPath $_.FullName -Destination (Join-Path $iconsDir $_.Name) -Force
     }
 }
 Copy-Item -LiteralPath (Join-Path $repoRoot "include\ShadowsInTheDarknessAPI.h") -Destination (Join-Path $sdkDir "ShadowsInTheDarknessAPI.h") -Force

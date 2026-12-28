@@ -16,6 +16,7 @@ namespace SITD::Engine
   struct GameEventCallbacks
   {
     std::function<void()>                    onToggleHotkey;
+    std::function<void()>                    onDarkMistHotkey;
     std::function<void(Domain::WeaponKind)>  onPlayerAttack;
     std::function<void()>                    onWeaponSwing;
     std::function<void(bool)>                onNightBladeSwing;

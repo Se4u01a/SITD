@@ -17,6 +17,7 @@ namespace SITD::Engine::SMF
   using ImGuiSliderFlags  = int;
   using ImGuiColorEditFlags = int;
   using ImGuiTreeNodeFlags  = int;
+  using ImTextureID         = void*;
 
   struct ImDrawList;
 
@@ -76,7 +77,12 @@ namespace SITD::Engine::SMF
     void (*addRectFilled)(ImDrawList*, ImVec2, ImVec2, ImU32, float, ImDrawFlags){nullptr};
     void (*addRectFilledMultiColor)(ImDrawList*, ImVec2, ImVec2, ImU32, ImU32, ImU32, ImU32){nullptr};
     void (*addText)(ImDrawList*, ImVec2, ImU32, const char*, const char*){nullptr};
+    void (*addImage)(ImDrawList*, ImTextureID, ImVec2, ImVec2, ImVec2, ImVec2, ImU32){nullptr};
     void (*addCallback)(ImDrawList*, DrawCallback, void*){nullptr};
+
+    // Font metrics (optional; binary-verified against SKSEMenuFramework.dll v2.1)
+    void  (*calcTextSize)(ImVec2*, const char*, const char*, bool, float){nullptr};
+    float (*getFontSize)(){nullptr};
 
     // ImGui widgets for DebugMenu
     void (*text)(const char*, ...){nullptr};

@@ -4,6 +4,7 @@
 #include "engine/HavokRayQueries.h"
 #include "engine/SMFBridge.h"
 #include "engine/VolumetricMistPass.h"
+#include "engine/WidgetIconAtlas.h"
 
 #include <algorithm>
 #include <array>
@@ -214,6 +215,65 @@ namespace SITD::Engine
       }
     }
 
+    SMF::ImVec2 MeasureText(const SMF::Api& api, const char* text) noexcept
+    {
+      if (!text || text[0] == '\0') {
+        return SMF::ImVec2{0.0f, 0.0f};
+      }
+      if (api.calcTextSize) {
+        SMF::ImVec2 sz{};
+        api.calcTextSize(&sz, text, nullptr, false, -1.0f);
+        if (std::isfinite(sz.x) && std::isfinite(sz.y) && sz.y > 0.0f) {
+          return sz;
+        }
+      }
+      const float fontSize = (api.getFontSize && api.getFontSize() > 1.0f) ? api.getFontSize() : 14.0f;
+      return SMF::ImVec2{static_cast<float>(std::strlen(text)) * fontSize * 0.52f, fontSize};
+    }
+
+    void DrawCenteredText(
+      const SMF::Api&  api,
+      SMF::ImDrawList* dl,
+      float            centerX,
+      float            topY,
+      SMF::ImU32       shadowCol,
+      SMF::ImU32       textCol,
+      const char*      text)
+    {
+      if (!text || text[0] == '\0') {
+        return;
+      }
+      const SMF::ImVec2 sz = MeasureText(api, text);
+      const SMF::ImVec2 pos{std::floor(centerX - sz.x * 0.5f), std::floor(topY)};
+      api.addText(dl, {pos.x + 1.0f, pos.y + 1.0f}, shadowCol, text, nullptr);
+      api.addText(dl, pos, textCol, text, nullptr);
+    }
+
+    void DrawCenteredIcon(
+      const SMF::Api&  api,
+      SMF::ImDrawList* dl,
+      void*            texId,
+      float            cx,
+      float            cy,
+      float            halfW,
+      float            halfH,
+      SMF::ImU32       tintCol,
+      bool             applyTint,
+      float            alpha,
+      SMF::ImVec2      uvMin = {0.0f, 0.0f},
+      SMF::ImVec2      uvMax = {1.0f, 1.0f})
+    {
+      if (!api.addImage || !texId) {
+        return;
+      }
+      const SMF::ImVec2 pMin{cx - halfW, cy - halfH};
+      const SMF::ImVec2 pMax{cx + halfW, cy + halfH};
+      const SMF::ImU32  shadowCol = SMF::PackRGBA(0.0f, 0.0f, 0.0f, 0.55f * std::clamp(alpha, 0.0f, 1.0f));
+      api.addImage(dl, texId, {pMin.x + 1.5f, pMin.y + 1.5f}, {pMax.x + 1.5f, pMax.y + 1.5f}, uvMin, uvMax, shadowCol);
+      const SMF::ImU32 finalCol = applyTint ? tintCol : SMF::PackRGBA(1.0f, 1.0f, 1.0f, alpha);
+      api.addImage(dl, texId, pMin, pMax, uvMin, uvMax, finalCol);
+    }
+
     void DrawInfinitySymbol(
       const SMF::Api&  api,
       SMF::ImDrawList* dl,
@@ -303,6 +363,7 @@ namespace SITD::Engine
       api.unregisterHudElement(static_cast<std::uint64_t>(hudHandle_));
     }
     d3d11Pass_.Shutdown();
+    WidgetIconAtlas::GetSingleton().Shutdown();
     hudHandle_   = -1;
     initialized_ = false;
     ImGuiOpenStealthRenderer* expected = this;
@@ -853,6 +914,18 @@ namespace SITD::Engine
 
     const SMF::ImVec2 vpPos  = vp->pos;
     const SMF::ImVec2 vpSize = vp->size;
+    const float       dpiScale =
+      snap.config.enableHudDpiScale ? std::clamp(vpSize.y / 1080.0f, 0.75f, 2.0f) : 1.0f;
+
+    auto& iconAtlas = WidgetIconAtlas::GetSingleton();
+    if (snap.config.useCustomWidgetIcons && api.addImage) {
+      iconAtlas.SyncOnRenderThread();
+    }
+    const bool  useIcons   = snap.config.useCustomWidgetIcons && (api.addImage != nullptr);
+    const bool  tintIcons  = snap.config.tintCustomIcons;
+    auto        getIcon    = [&](WidgetIconId id) -> WidgetIconEntry {
+      return useIcons ? iconAtlas.Get(id) : WidgetIconEntry{};
+    };
 
     // 1. ImGui fallback vignette only when D3D11 radial vignette is not active.
     if (!snap.useD3D11 && snap.shadowFade > 0.002f && snap.config.enableVignette) {
@@ -986,7 +1059,7 @@ namespace SITD::Engine
       }
     }
 
-    // 2a. Sekiro / Shadow-of-Mordor minimalist assassin diamond mark (works both in and outside Shroud when point-gated).
+    // 2a. Sekiro / Shadow-of-Mordor minimalist assassin lock-on mark (PNG icon with vector fallback).
     if (snap.config.enableAmbushMark && snap.ambushMarker.valid && snap.camera.valid) {
       const auto& m    = snap.camera.worldToCam;
       const auto& port = snap.camera.port;
@@ -994,14 +1067,11 @@ namespace SITD::Engine
       if (ComputeClipW(m, snap.ambushMarker.worldPos) > minW) {
         SMF::ImVec2 pt{};
         if (ProjectClippedPoint(m, port, vpPos, vpSize, snap.ambushMarker.worldPos, pt)) {
-          const float pulse = 1.0f + 0.12f * std::sin(snap.timeSeconds * 6.5f);
-          const float outer = 11.5f * pulse;
-          const float inner = 5.2f * pulse;
-          const float tick  = 16.5f * pulse;
-
-          const SMF::ImU32 darkBack       = SMF::PackRGBA(0.02f, 0.02f, 0.03f, 0.78f);
+          const float      amScale        = std::clamp(snap.config.ambushMarkScale, 0.5f, 2.5f) * dpiScale;
+          const float      pulse          = 1.0f + 0.10f * std::sin(snap.timeSeconds * 6.5f);
           const bool       canBlink       = snap.ambushMarker.hasEnoughPoints;
           const bool       isSwordProfile = (snap.ambushMarker.actionProfile == Domain::StealthWeaponProfile::Sword);
+          const float      markAlpha      = canBlink ? 0.96f : 0.74f;
           const SMF::ImU32 ringCol        = canBlink
                                               ? (isSwordProfile ? SMF::PackRGBA(0.68f, 0.44f, 1.00f, 0.96f)
                                                                 : SMF::PackRGBA(0.96f, 0.22f, 0.22f, 0.94f))
@@ -1013,36 +1083,43 @@ namespace SITD::Engine
                                               : (isSwordProfile ? SMF::PackRGBA(0.64f, 0.58f, 0.72f, 0.78f)
                                                                 : SMF::PackRGBA(0.68f, 0.58f, 0.60f, 0.78f));
 
-          const std::array<SMF::ImVec2, 5> outerDia{
-            SMF::ImVec2{pt.x, pt.y - outer},
-            SMF::ImVec2{pt.x + outer, pt.y},
-            SMF::ImVec2{pt.x, pt.y + outer},
-            SMF::ImVec2{pt.x - outer, pt.y},
-            SMF::ImVec2{pt.x, pt.y - outer},
-          };
-          const std::array<SMF::ImVec2, 4> innerDia{
-            SMF::ImVec2{pt.x, pt.y - inner},
-            SMF::ImVec2{pt.x + inner, pt.y},
-            SMF::ImVec2{pt.x, pt.y + inner},
-            SMF::ImVec2{pt.x - inner, pt.y},
-          };
+          const auto ambushIcon = getIcon(WidgetIconId::AmbushMark);
+          if (ambushIcon.IsValid()) {
+            const float half = 18.0f * amScale * pulse;
+            DrawCenteredIcon(api, fg, ambushIcon.textureId, pt.x, pt.y, half, half, ringCol, tintIcons, markAlpha);
+          } else {
+            const float      outer    = 11.5f * amScale * pulse;
+            const float      inner    = 5.2f * amScale * pulse;
+            const float      tick     = 16.5f * amScale * pulse;
+            const SMF::ImU32 darkBack = SMF::PackRGBA(0.02f, 0.02f, 0.03f, 0.78f);
 
-          // Subtle dark backing + crimson diamond outline + bright core diamond.
-          api.addPolyline(fg, outerDia.data(), 5, darkBack, SMF::kDrawFlagsNone, 4.0f);
-          api.addPolyline(fg, outerDia.data(), 5, ringCol, SMF::kDrawFlagsNone, 1.8f);
-          api.addTriangleFilled(fg, innerDia[0], innerDia[1], innerDia[2], coreCol);
-          api.addTriangleFilled(fg, innerDia[0], innerDia[2], innerDia[3], coreCol);
+            const std::array<SMF::ImVec2, 5> outerDia{
+              SMF::ImVec2{pt.x, pt.y - outer},
+              SMF::ImVec2{pt.x + outer, pt.y},
+              SMF::ImVec2{pt.x, pt.y + outer},
+              SMF::ImVec2{pt.x - outer, pt.y},
+              SMF::ImVec2{pt.x, pt.y - outer},
+            };
+            const std::array<SMF::ImVec2, 4> innerDia{
+              SMF::ImVec2{pt.x, pt.y - inner},
+              SMF::ImVec2{pt.x + inner, pt.y},
+              SMF::ImVec2{pt.x, pt.y + inner},
+              SMF::ImVec2{pt.x - inner, pt.y},
+            };
+            api.addPolyline(fg, outerDia.data(), 5, darkBack, SMF::kDrawFlagsNone, 4.0f * amScale);
+            api.addPolyline(fg, outerDia.data(), 5, ringCol, SMF::kDrawFlagsNone, 1.8f * amScale);
+            api.addTriangleFilled(fg, innerDia[0], innerDia[1], innerDia[2], coreCol);
+            api.addTriangleFilled(fg, innerDia[0], innerDia[2], innerDia[3], coreCol);
+            api.addLine(fg, {pt.x - tick, pt.y}, {pt.x - outer - 2.0f * amScale, pt.y}, ringCol, 1.6f * amScale);
+            api.addLine(fg, {pt.x + outer + 2.0f * amScale, pt.y}, {pt.x + tick, pt.y}, ringCol, 1.6f * amScale);
+            api.addLine(fg, {pt.x, pt.y - tick}, {pt.x, pt.y - outer - 2.0f * amScale}, ringCol, 1.6f * amScale);
+            api.addLine(fg, {pt.x, pt.y + outer + 2.0f * amScale}, {pt.x, pt.y + tick}, ringCol, 1.6f * amScale);
+          }
 
-          // 4 subtle exterior cross-ticks (reads instantly as an execution/dash lock-on).
-          api.addLine(fg, {pt.x - tick, pt.y}, {pt.x - outer - 2.0f, pt.y}, ringCol, 1.6f);
-          api.addLine(fg, {pt.x + outer + 2.0f, pt.y}, {pt.x + tick, pt.y}, ringCol, 1.6f);
-          api.addLine(fg, {pt.x, pt.y - tick}, {pt.x, pt.y - outer - 2.0f}, ringCol, 1.6f);
-          api.addLine(fg, {pt.x, pt.y + outer + 2.0f}, {pt.x, pt.y + tick}, ringCol, 1.6f);
-
-          // Auto-Focus / legacy Hold-X circular ring around the diamond.
+          // Auto-Focus / legacy Hold-X circular ring around the lock-on mark.
           if (snap.config.enableAutoFocus || snap.config.shadowDashOnHoldHotkey) {
             constexpr int   kRingSegs   = 28;
-            constexpr float kRingRadius = 21.0f;
+            const float     kRingRadius = 21.5f * amScale;
             constexpr float kStartAng   = -std::numbers::pi_v<float> * 0.5f;
             const float     charge      = std::clamp(snap.ambushMarker.chargeProgress, 0.0f, 1.0f);
             const bool      isReady     = snap.ambushMarker.focusReady;
@@ -1064,13 +1141,13 @@ namespace SITD::Engine
                                               ? (isSwordProfile ? SMF::PackRGBA(0.92f, 0.82f, 1.00f, 0.98f)
                                                                 : SMF::PackRGBA(1.00f, 0.90f, 0.45f, 0.98f))
                                               : SMF::PackRGBA(0.76f, 0.46f, 0.46f, 0.82f);
-              api.addPolyline(fg, trackPts.data(), kRingSegs + 1, glowCol, SMF::kDrawFlagsNone, 7.2f + 1.8f * readyPulse);
-              api.addPolyline(fg, trackPts.data(), kRingSegs + 1, rimReady, SMF::kDrawFlagsNone, 3.2f);
+              api.addPolyline(fg, trackPts.data(), kRingSegs + 1, glowCol, SMF::kDrawFlagsNone, (7.2f + 1.8f * readyPulse) * dpiScale);
+              api.addPolyline(fg, trackPts.data(), kRingSegs + 1, rimReady, SMF::kDrawFlagsNone, 3.2f * dpiScale);
             } else if (charge > 0.005f) {
               api.addPolyline(
-                fg, trackPts.data(), kRingSegs + 1, SMF::PackRGBA(0.02f, 0.02f, 0.03f, 0.68f), SMF::kDrawFlagsNone, 5.2f);
+                fg, trackPts.data(), kRingSegs + 1, SMF::PackRGBA(0.02f, 0.02f, 0.03f, 0.68f), SMF::kDrawFlagsNone, 5.2f * dpiScale);
               api.addPolyline(
-                fg, trackPts.data(), kRingSegs + 1, SMF::PackRGBA(0.95f, 0.85f, 0.85f, 0.22f), SMF::kDrawFlagsNone, 1.4f);
+                fg, trackPts.data(), kRingSegs + 1, SMF::PackRGBA(0.95f, 0.85f, 0.85f, 0.22f), SMF::kDrawFlagsNone, 1.4f * dpiScale);
 
               const int activeSegs = std::max(1, static_cast<int>(std::ceil(charge * static_cast<float>(kRingSegs))));
               std::array<SMF::ImVec2, kRingSegs + 1> arcPts{};
@@ -1086,13 +1163,13 @@ namespace SITD::Engine
               const float      arcB     = isSwordProfile ? 1.00f : (0.22f + 0.08f * charge);
               const SMF::ImU32 glowCol  = SMF::PackRGBA(arcR, arcG, arcB, 0.36f + 0.24f * charge);
               const SMF::ImU32 fillCol  = SMF::PackRGBA(arcR, arcG, arcB, 0.96f);
-              api.addPolyline(fg, arcPts.data(), activeSegs + 1, glowCol, SMF::kDrawFlagsNone, 6.2f);
-              api.addPolyline(fg, arcPts.data(), activeSegs + 1, fillCol, SMF::kDrawFlagsNone, 3.0f);
+              api.addPolyline(fg, arcPts.data(), activeSegs + 1, glowCol, SMF::kDrawFlagsNone, 6.2f * dpiScale);
+              api.addPolyline(fg, arcPts.data(), activeSegs + 1, fillCol, SMF::kDrawFlagsNone, 3.0f * dpiScale);
             } else {
               api.addPolyline(
-                fg, trackPts.data(), kRingSegs + 1, SMF::PackRGBA(0.02f, 0.02f, 0.03f, 0.40f), SMF::kDrawFlagsNone, 3.2f);
+                fg, trackPts.data(), kRingSegs + 1, SMF::PackRGBA(0.02f, 0.02f, 0.03f, 0.40f), SMF::kDrawFlagsNone, 3.2f * dpiScale);
               api.addPolyline(
-                fg, trackPts.data(), kRingSegs + 1, SMF::PackRGBA(0.95f, 0.90f, 0.85f, 0.28f), SMF::kDrawFlagsNone, 1.3f);
+                fg, trackPts.data(), kRingSegs + 1, SMF::PackRGBA(0.95f, 0.90f, 0.85f, 0.28f), SMF::kDrawFlagsNone, 1.3f * dpiScale);
             }
           }
         }
@@ -1135,7 +1212,7 @@ namespace SITD::Engine
                              pt.y >= vpPos.y + 16.0f && pt.y <= vpPos.y + vpSize.y - 16.0f;
       if (onScreen) {
         constexpr int                      kSegs     = 28;
-        constexpr float                    kRad      = 24.0f;
+        const float                        kRad      = 24.0f * dpiScale;
         constexpr float                    kStartAng = -std::numbers::pi_v<float> * 0.5f;
         const int                          actSegs   = std::max(1, static_cast<int>(std::ceil(frac * static_cast<float>(kSegs))));
         std::array<SMF::ImVec2, kSegs + 1> fullPts{};
@@ -1149,12 +1226,23 @@ namespace SITD::Engine
           const float a = kStartAng + kTwoPi * t;
           arcPts[static_cast<std::size_t>(s)] = SMF::ImVec2{pt.x + std::cos(a) * kRad, pt.y + std::sin(a) * kRad};
         }
-        api.addPolyline(fg, fullPts.data(), kSegs + 1, SMF::PackRGBA(0.08f, 0.02f, 0.02f, 0.72f), SMF::kDrawFlagsNone, 5.5f);
-        api.addPolyline(fg, arcPts.data(), actSegs + 1, SMF::PackRGBA(1.0f, 0.52f, 0.14f, 0.96f), SMF::kDrawFlagsNone, 3.2f);
+        api.addPolyline(fg, fullPts.data(), kSegs + 1, SMF::PackRGBA(0.08f, 0.02f, 0.02f, 0.72f), SMF::kDrawFlagsNone, 5.5f * dpiScale);
+        api.addPolyline(fg, arcPts.data(), actSegs + 1, SMF::PackRGBA(1.0f, 0.52f, 0.14f, 0.96f), SMF::kDrawFlagsNone, 3.2f * dpiScale);
+        const auto reflexIcon = getIcon(WidgetIconId::Reflex);
+        if (reflexIcon.IsValid()) {
+          const float half = 17.0f * dpiScale;
+          DrawCenteredIcon(api, fg, reflexIcon.textureId, pt.x, pt.y, half, half, SMF::PackRGBA(1.0f, 0.72f, 0.28f, 0.96f), tintIcons, 0.96f);
+        }
         const char*       label = "REFLEX";
-        const SMF::ImVec2 tPos{pt.x - 22.0f, pt.y - kRad - 16.0f};
-        api.addText(fg, {tPos.x + 1.0f, tPos.y + 1.0f}, SMF::PackRGBA(0.0f, 0.0f, 0.0f, 0.90f), label, nullptr);
-        api.addText(fg, tPos, SMF::PackRGBA(1.0f, 0.80f, 0.35f, 0.98f), label, nullptr);
+        const SMF::ImVec2 sz    = MeasureText(api, label);
+        DrawCenteredText(
+          api,
+          fg,
+          pt.x,
+          pt.y - kRad - sz.y - 4.0f * dpiScale,
+          SMF::PackRGBA(0.0f, 0.0f, 0.0f, 0.90f),
+          SMF::PackRGBA(1.0f, 0.80f, 0.35f, 0.98f),
+          label);
       } else {
         const float clipX = m[0][0] * spotPos.x + m[0][1] * spotPos.y + m[0][2] * spotPos.z + m[0][3];
         const float clipY = m[1][0] * spotPos.x + m[1][1] * spotPos.y + m[1][2] * spotPos.z + m[1][3];
@@ -1192,9 +1280,17 @@ namespace SITD::Engine
           {midX - nx * 11.0f - tx * 8.0f, midY - ny * 11.0f - ty * 8.0f},
           SMF::PackRGBA(1.00f, 0.80f, 0.30f, 0.98f));
         const char*       label = "REFLEX";
-        const SMF::ImVec2 tPos{cx + nx * (rx - 30.0f) - 22.0f, cy + ny * (ry - 30.0f) - 8.0f};
-        api.addText(fg, {tPos.x + 1.0f, tPos.y + 1.0f}, SMF::PackRGBA(0.0f, 0.0f, 0.0f, 0.90f), label, nullptr);
-        api.addText(fg, tPos, SMF::PackRGBA(1.00f, 0.82f, 0.36f, 0.98f), label, nullptr);
+        const SMF::ImVec2 sz    = MeasureText(api, label);
+        const float       lblX  = cx + nx * (rx - 32.0f * dpiScale);
+        const float       lblY  = cy + ny * (ry - 32.0f * dpiScale);
+        DrawCenteredText(
+          api,
+          fg,
+          lblX,
+          lblY - sz.y * 0.5f,
+          SMF::PackRGBA(0.0f, 0.0f, 0.0f, 0.90f),
+          SMF::PackRGBA(1.00f, 0.82f, 0.36f, 0.98f),
+          label);
       }
     }
 
@@ -1203,9 +1299,11 @@ namespace SITD::Engine
       const auto& port = snap.camera.port;
       const float minW = snap.camera.nearPlane;
 
-      constexpr int   kArcSegs  = 24;
-      constexpr float kArcRadius = 17.5f;
+      constexpr int   kArcSegs   = 24;
+      const float     smScale    = std::clamp(snap.config.shadowMarkScale, 0.5f, 2.5f) * dpiScale;
+      const float     kArcRadius = 18.0f * smScale;
       constexpr float kStartAng  = -std::numbers::pi_v<float> * 0.5f;
+      const auto      shadowIcon = getIcon(WidgetIconId::ShadowMark);
 
       for (const auto& mark : snap.markedEnemies) {
         if (mark.remainingSeconds <= 0.0f || mark.maxDuration <= 1e-3f) {
@@ -1219,8 +1317,8 @@ namespace SITD::Engine
           continue;
         }
 
-        const float frac = std::clamp(mark.remainingSeconds / mark.maxDuration, 0.0f, 1.0f);
-        const float fade = std::clamp(mark.remainingSeconds / 0.30f, 0.0f, 1.0f);
+        const float frac  = std::clamp(mark.remainingSeconds / mark.maxDuration, 0.0f, 1.0f);
+        const float fade  = std::clamp(mark.remainingSeconds / 0.30f, 0.0f, 1.0f);
         const float pulse = 1.0f + 0.06f * std::sin(snap.timeSeconds * 5.0f);
 
         const SMF::ImU32 backRingCol = SMF::PackRGBA(0.06f, 0.03f, 0.10f, 0.62f * fade);
@@ -1234,7 +1332,7 @@ namespace SITD::Engine
           const float a = kStartAng + kTwoPi * (static_cast<float>(s) / static_cast<float>(kArcSegs));
           fullRing[static_cast<std::size_t>(s)] = SMF::ImVec2{pt.x + std::cos(a) * kArcRadius, pt.y + std::sin(a) * kArcRadius};
         }
-        api.addPolyline(fg, fullRing.data(), kArcSegs + 1, backRingCol, SMF::kDrawFlagsNone, 5.2f);
+        api.addPolyline(fg, fullRing.data(), kArcSegs + 1, backRingCol, SMF::kDrawFlagsNone, 5.2f * dpiScale);
 
         // Clockwise remaining-duration arc from 12 o'clock.
         const int activeSegs = std::max(1, static_cast<int>(std::ceil(frac * static_cast<float>(kArcSegs))));
@@ -1244,133 +1342,150 @@ namespace SITD::Engine
           const float a = kStartAng + kTwoPi * t;
           arcPts[static_cast<std::size_t>(s)] = SMF::ImVec2{pt.x + std::cos(a) * kArcRadius, pt.y + std::sin(a) * kArcRadius};
         }
-        api.addPolyline(fg, arcPts.data(), activeSegs + 1, arcGlowCol, SMF::kDrawFlagsNone, 2.8f);
+        api.addPolyline(fg, arcPts.data(), activeSegs + 1, arcGlowCol, SMF::kDrawFlagsNone, 2.8f * dpiScale);
 
-        // Inner shadow-violet diamond + crisp center core.
-        const float outer = 7.5f * pulse;
-        const float inner = 3.2f * pulse;
-        const std::array<SMF::ImVec2, 5> outerDia{
-          SMF::ImVec2{pt.x, pt.y - outer},
-          SMF::ImVec2{pt.x + outer, pt.y},
-          SMF::ImVec2{pt.x, pt.y + outer},
-          SMF::ImVec2{pt.x - outer, pt.y},
-          SMF::ImVec2{pt.x, pt.y - outer},
-        };
-        const std::array<SMF::ImVec2, 4> innerDia{
-          SMF::ImVec2{pt.x, pt.y - inner},
-          SMF::ImVec2{pt.x + inner, pt.y},
-          SMF::ImVec2{pt.x, pt.y + inner},
-          SMF::ImVec2{pt.x - inner, pt.y},
-        };
-        api.addPolyline(fg, outerDia.data(), 5, rimCol, SMF::kDrawFlagsNone, 1.8f);
-        api.addTriangleFilled(fg, innerDia[0], innerDia[1], innerDia[2], coreCol);
-        api.addTriangleFilled(fg, innerDia[0], innerDia[2], innerDia[3], coreCol);
+        if (shadowIcon.IsValid()) {
+          const float half = 13.5f * smScale * pulse;
+          DrawCenteredIcon(api, fg, shadowIcon.textureId, pt.x, pt.y, half, half, arcGlowCol, tintIcons, fade);
+        } else {
+          // Distinct crescent-brand vector fallback (visually distinct from AmbushMark crosshair).
+          const float outer = 7.8f * smScale * pulse;
+          const float inner = 3.2f * smScale * pulse;
+          api.addLine(fg, {pt.x, pt.y - outer * 1.15f}, {pt.x, pt.y + outer * 1.15f}, coreCol, 2.0f * smScale);
+          api.addLine(fg, {pt.x - outer, pt.y - outer * 0.45f}, {pt.x - inner * 1.2f, pt.y + outer * 0.65f}, rimCol, 1.9f * smScale);
+          api.addLine(fg, {pt.x + outer, pt.y - outer * 0.45f}, {pt.x + inner * 1.2f, pt.y + outer * 0.65f}, rimCol, 1.9f * smScale);
+          DrawShardFilled(api, fg, pt.x, pt.y, inner, inner * 1.3f, 1.0f, coreCol);
+        }
       }
     }
 
-    // 2c. Skyrim-style Detection Eye widget (Hidden / Lost Sight / Detected / Shroud / Reflex).
+    // 2c. Skyrim-style Detection Eye widget (PNG icons with smooth blend & vector fallback).
+    const float eyeScale = std::clamp(snap.config.detectionEyeScale, 0.5f, 2.0f) * dpiScale;
+    const float eyeCx    = vpPos.x + vpSize.x * std::clamp(snap.config.detectionEyePosX, 0.05f, 0.95f);
+    const float eyeCy    = vpPos.y + vpSize.y * std::clamp(snap.config.detectionEyePosY, 0.05f, 0.95f);
+
     if (snap.config.enableDetectionEyeWidget && snap.detectionEyeAlpha > 0.01f) {
       const auto& eye   = snap.detectionEye;
       const float alpha = std::clamp(snap.detectionEyeAlpha, 0.0f, 1.0f);
       const float blk   = std::clamp(eye.blockedFlash, 0.0f, 1.0f);
-      const float scale = std::clamp(snap.config.detectionEyeScale, 0.5f, 2.0f) * (1.0f + 0.12f * blk);
-      const float cx    = vpPos.x + vpSize.x * std::clamp(snap.config.detectionEyePosX, 0.05f, 0.95f);
-      const float cy    = vpPos.y + vpSize.y * std::clamp(snap.config.detectionEyePosY, 0.05f, 0.95f);
+      const float scale = eyeScale * (1.0f + 0.12f * blk);
+      const float cx    = eyeCx;
+      const float cy    = eyeCy;
       const float open  = std::clamp(eye.openness, 0.0f, 1.0f);
       const float halfW = 24.0f * scale;
       const float halfH = (1.6f + 10.2f * open) * scale;
 
-      float baseR = 0.72f, baseG = 0.76f, baseB = 0.84f;
-      const char* label     = "HIDDEN";
-      float       labelHalf = 21.0f;
+      float       baseR = 0.72f, baseG = 0.76f, baseB = 0.84f;
+      const char* label = "HIDDEN";
       if (snap.reflexActive) {
-        baseR     = 1.00f;
-        baseG     = 0.52f;
-        baseB     = 0.14f;
-        label     = "REFLEX";
-        labelHalf = 21.0f;
+        baseR = 1.00f;
+        baseG = 0.52f;
+        baseB = 0.14f;
+        label = "REFLEX";
       } else if (eye.state == Domain::DetectionEyeState::Detected) {
-        baseR     = 0.98f;
-        baseG     = 0.24f;
-        baseB     = 0.20f;
-        label     = "DETECTED";
-        labelHalf = 28.0f;
+        baseR = 0.98f;
+        baseG = 0.24f;
+        baseB = 0.20f;
+        label = "DETECTED";
       } else if (eye.state == Domain::DetectionEyeState::LostSight) {
-        baseR     = 1.00f;
-        baseG     = 0.78f;
-        baseB     = 0.28f;
-        label     = "LOST SIGHT";
-        labelHalf = 33.0f;
+        baseR = 1.00f;
+        baseG = 0.78f;
+        baseB = 0.28f;
+        label = "LOST SIGHT";
       } else if (snap.isActive) {
-        baseR     = 0.54f;
-        baseG     = 0.74f;
-        baseB     = 1.00f;
-        label     = "SHROUD";
-        labelHalf = 21.0f;
+        baseR = 0.54f;
+        baseG = 0.74f;
+        baseB = 1.00f;
+        label = "SHROUD";
       }
 
       const float rimR = std::clamp(baseR * (1.0f - blk) + 1.00f * blk, 0.0f, 1.0f);
       const float rimG = std::clamp(baseG * (1.0f - blk) + 0.14f * blk, 0.0f, 1.0f);
       const float rimB = std::clamp(baseB * (1.0f - blk) + 0.14f * blk, 0.0f, 1.0f);
 
-      constexpr int                         kLidSegs = 16;
-      std::array<SMF::ImVec2, kLidSegs + 1> upper{};
-      std::array<SMF::ImVec2, kLidSegs + 1> lower{};
-      for (int s = 0; s <= kLidSegs; ++s) {
-        const float u  = -1.0f + 2.0f * (static_cast<float>(s) / static_cast<float>(kLidSegs));
-        const float px = cx + u * halfW;
-        const float dy = halfH * std::cos(u * std::numbers::pi_v<float> * 0.5f);
-        upper[static_cast<std::size_t>(s)] = SMF::ImVec2{px, cy - dy};
-        lower[static_cast<std::size_t>(s)] = SMF::ImVec2{px, cy + dy};
-      }
+      const auto eyeClosedIcon = getIcon(WidgetIconId::DetectionEyeClosed);
+      const auto eyeOpenIcon   = getIcon(WidgetIconId::DetectionEyeOpen);
+      float      labelOffsetY  = halfH + 5.0f * scale;
+      if (eyeClosedIcon.IsValid() && eyeOpenIcon.IsValid()) {
+        const float      iconHalf = 28.0f * scale;
+        const float      openA    = std::clamp(open * alpha, 0.0f, 1.0f);
+        const float      closedA  = std::clamp((1.0f - open) * alpha, 0.0f, 1.0f);
+        const SMF::ImU32 closedCol = SMF::PackRGBA(rimR, rimG, rimB, (0.85f + 0.15f * blk) * closedA);
+        const SMF::ImU32 openCol   = SMF::PackRGBA(rimR, rimG, rimB, (0.90f + 0.10f * blk) * openA);
+        if (closedA > 0.02f) {
+          DrawCenteredIcon(api, fg, eyeClosedIcon.textureId, cx, cy, iconHalf, iconHalf, closedCol, tintIcons, closedA);
+        }
+        if (openA > 0.02f) {
+          DrawCenteredIcon(api, fg, eyeOpenIcon.textureId, cx, cy, iconHalf, iconHalf, openCol, tintIcons, openA);
+        }
+        labelOffsetY = (5.0f + 13.0f * open) * scale;
+      } else {
+        constexpr int                         kLidSegs = 16;
+        std::array<SMF::ImVec2, kLidSegs + 1> upper{};
+        std::array<SMF::ImVec2, kLidSegs + 1> lower{};
+        for (int s = 0; s <= kLidSegs; ++s) {
+          const float u  = -1.0f + 2.0f * (static_cast<float>(s) / static_cast<float>(kLidSegs));
+          const float px = cx + u * halfW;
+          const float dy = halfH * std::cos(u * std::numbers::pi_v<float> * 0.5f);
+          upper[static_cast<std::size_t>(s)] = SMF::ImVec2{px, cy - dy};
+          lower[static_cast<std::size_t>(s)] = SMF::ImVec2{px, cy + dy};
+        }
 
-      const SMF::ImU32 fillCol = SMF::PackRGBA(0.03f, 0.03f, 0.06f, (0.48f + 0.30f * open) * alpha);
-      if (open > 0.04f) {
-        for (int s = 0; s < kLidSegs; ++s) {
-          const auto i0 = static_cast<std::size_t>(s);
-          const auto i1 = static_cast<std::size_t>(s + 1);
-          api.addTriangleFilled(fg, upper[i0], upper[i1], lower[i1], fillCol);
-          api.addTriangleFilled(fg, upper[i0], lower[i1], lower[i0], fillCol);
+        const SMF::ImU32 fillCol = SMF::PackRGBA(0.03f, 0.03f, 0.06f, (0.48f + 0.30f * open) * alpha);
+        if (open > 0.04f) {
+          for (int s = 0; s < kLidSegs; ++s) {
+            const auto i0 = static_cast<std::size_t>(s);
+            const auto i1 = static_cast<std::size_t>(s + 1);
+            api.addTriangleFilled(fg, upper[i0], upper[i1], lower[i1], fillCol);
+            api.addTriangleFilled(fg, upper[i0], lower[i1], lower[i0], fillCol);
+          }
+        }
+
+        const SMF::ImU32 shadowCol = SMF::PackRGBA(0.01f, 0.01f, 0.02f, 0.72f * alpha);
+        const SMF::ImU32 rimCol    = SMF::PackRGBA(rimR, rimG, rimB, (0.72f + 0.26f * std::max(open, blk)) * alpha);
+        api.addPolyline(fg, upper.data(), kLidSegs + 1, shadowCol, SMF::kDrawFlagsNone, 4.0f * scale);
+        api.addPolyline(fg, lower.data(), kLidSegs + 1, shadowCol, SMF::kDrawFlagsNone, 4.0f * scale);
+        if (blk > 0.05f) {
+          const SMF::ImU32 glowCol = SMF::PackRGBA(1.00f, 0.16f, 0.16f, 0.48f * blk * alpha);
+          api.addPolyline(fg, upper.data(), kLidSegs + 1, glowCol, SMF::kDrawFlagsNone, 6.2f * scale);
+          api.addPolyline(fg, lower.data(), kLidSegs + 1, glowCol, SMF::kDrawFlagsNone, 6.2f * scale);
+        }
+        api.addPolyline(fg, upper.data(), kLidSegs + 1, rimCol, SMF::kDrawFlagsNone, 1.8f * scale);
+        api.addPolyline(fg, lower.data(), kLidSegs + 1, rimCol, SMF::kDrawFlagsNone, 1.8f * scale);
+
+        if (open > 0.15f) {
+          const float      pupilFrac = std::clamp((open - 0.15f) / 0.85f, 0.0f, 1.0f);
+          const float      pupilW    = (1.4f + 2.8f * pupilFrac) * scale;
+          const float      pupilH    = (halfH * 0.74f) * pupilFrac;
+          const SMF::ImU32 irisCol   = SMF::PackRGBA(rimR, rimG, rimB, (0.85f * pupilFrac) * alpha);
+          api.addTriangleFilled(fg, {cx, cy - pupilH}, {cx + pupilW, cy}, {cx, cy + pupilH}, irisCol);
+          api.addTriangleFilled(fg, {cx, cy - pupilH}, {cx, cy + pupilH}, {cx - pupilW, cy}, irisCol);
         }
       }
 
-      const SMF::ImU32 shadowCol = SMF::PackRGBA(0.01f, 0.01f, 0.02f, 0.72f * alpha);
-      const SMF::ImU32 rimCol    = SMF::PackRGBA(rimR, rimG, rimB, (0.72f + 0.26f * std::max(open, blk)) * alpha);
-      api.addPolyline(fg, upper.data(), kLidSegs + 1, shadowCol, SMF::kDrawFlagsNone, 4.0f * scale);
-      api.addPolyline(fg, lower.data(), kLidSegs + 1, shadowCol, SMF::kDrawFlagsNone, 4.0f * scale);
-      if (blk > 0.05f) {
-        const SMF::ImU32 glowCol = SMF::PackRGBA(1.00f, 0.16f, 0.16f, 0.48f * blk * alpha);
-        api.addPolyline(fg, upper.data(), kLidSegs + 1, glowCol, SMF::kDrawFlagsNone, 6.2f * scale);
-        api.addPolyline(fg, lower.data(), kLidSegs + 1, glowCol, SMF::kDrawFlagsNone, 6.2f * scale);
+      // Suppress eye caption while the hold-X DARK MIST charge ring is visible to eliminate overlap.
+      if (snap.darkMistHoldProgress <= 0.005f) {
+        DrawCenteredText(
+          api,
+          fg,
+          cx,
+          cy + labelOffsetY,
+          SMF::PackRGBA(0.0f, 0.0f, 0.0f, 0.82f * alpha),
+          SMF::PackRGBA(rimR, rimG, rimB, 0.92f * alpha),
+          label);
       }
-      api.addPolyline(fg, upper.data(), kLidSegs + 1, rimCol, SMF::kDrawFlagsNone, 1.8f * scale);
-      api.addPolyline(fg, lower.data(), kLidSegs + 1, rimCol, SMF::kDrawFlagsNone, 1.8f * scale);
-
-      // Vertical slit pupil/iris opens smoothly from LostSight through Detected.
-      if (open > 0.15f) {
-        const float pupilFrac = std::clamp((open - 0.15f) / 0.85f, 0.0f, 1.0f);
-        const float pupilW    = (1.4f + 2.8f * pupilFrac) * scale;
-        const float pupilH    = (halfH * 0.74f) * pupilFrac;
-        const SMF::ImU32 irisCol = SMF::PackRGBA(rimR, rimG, rimB, (0.85f * pupilFrac) * alpha);
-        api.addTriangleFilled(fg, {cx, cy - pupilH}, {cx + pupilW, cy}, {cx, cy + pupilH}, irisCol);
-        api.addTriangleFilled(fg, {cx, cy - pupilH}, {cx, cy + pupilH}, {cx - pupilW, cy}, irisCol);
-      }
-
-      const SMF::ImVec2 textPos{cx - labelHalf, cy + halfH + 3.0f * scale};
-      api.addText(fg, {textPos.x + 1.0f, textPos.y + 1.0f}, SMF::PackRGBA(0.0f, 0.0f, 0.0f, 0.82f * alpha), label, nullptr);
-      api.addText(fg, textPos, SMF::PackRGBA(rimR, rimG, rimB, 0.92f * alpha), label, nullptr);
     }
 
     // 2d. Hold-X manual Dark Mist radial charge ring around the Detection Eye anchor.
     if (snap.darkMistHoldProgress > 0.005f) {
       const float prog  = std::clamp(snap.darkMistHoldProgress, 0.0f, 1.0f);
-      const float scale = std::clamp(snap.config.detectionEyeScale, 0.5f, 2.0f);
-      const float cx    = vpPos.x + vpSize.x * std::clamp(snap.config.detectionEyePosX, 0.05f, 0.95f);
-      const float cy    = vpPos.y + vpSize.y * std::clamp(snap.config.detectionEyePosY, 0.05f, 0.95f);
-      const float rad   = 31.0f * scale;
+      const float scale = eyeScale;
+      const float cx    = eyeCx;
+      const float cy    = eyeCy;
+      const float rad   = 34.0f * scale;
 
-      constexpr int                      kMistRingSegs = 28;
-      constexpr float                    kStartAng     = -std::numbers::pi_v<float> * 0.5f;
+      constexpr int                              kMistRingSegs = 28;
+      constexpr float                            kStartAng     = -std::numbers::pi_v<float> * 0.5f;
       std::array<SMF::ImVec2, kMistRingSegs + 1> trackPts{};
       for (int s = 0; s <= kMistRingSegs; ++s) {
         const float a = kStartAng + kTwoPi * (static_cast<float>(s) / static_cast<float>(kMistRingSegs));
@@ -1392,18 +1507,31 @@ namespace SITD::Engine
       api.addPolyline(fg, arcPts.data(), activeSegs + 1, SMF::PackRGBA(glowR, glowG, glowB, 0.42f + 0.30f * prog), SMF::kDrawFlagsNone, 6.8f * scale);
       api.addPolyline(fg, arcPts.data(), activeSegs + 1, SMF::PackRGBA(0.84f, 0.78f, 1.00f, 0.96f), SMF::kDrawFlagsNone, 2.8f * scale);
 
+      const auto mistIcon = getIcon(WidgetIconId::DarkMist);
+      if (mistIcon.IsValid()) {
+        const float half = 15.0f * scale;
+        DrawCenteredIcon(
+          api, fg, mistIcon.textureId, cx, cy + rad + half + 2.0f * scale, half, half, SMF::PackRGBA(0.84f, 0.74f, 1.00f, 0.92f), tintIcons, 0.92f);
+      }
       const char*       mistLabel = "DARK MIST";
-      const SMF::ImVec2 mPos{cx - 30.0f * scale, cy - rad - 16.0f * scale};
-      api.addText(fg, {mPos.x + 1.0f, mPos.y + 1.0f}, SMF::PackRGBA(0.0f, 0.0f, 0.0f, 0.88f), mistLabel, nullptr);
-      api.addText(fg, mPos, SMF::PackRGBA(0.86f, 0.78f, 1.00f, 0.96f), mistLabel, nullptr);
+      const SMF::ImVec2 sz        = MeasureText(api, mistLabel);
+      DrawCenteredText(
+        api,
+        fg,
+        cx,
+        cy - rad - sz.y - 5.0f * scale,
+        SMF::PackRGBA(0.0f, 0.0f, 0.0f, 0.88f),
+        SMF::PackRGBA(0.86f, 0.78f, 1.00f, 0.96f),
+        mistLabel);
     }
 
-    // 3. Dynamic "Shadow Shards" vector HUD widget (3..8 shards scaled with Sneak by default).
+    // 3. Dynamic "Shadow Shards" vector/PNG HUD widget (3..8 shards scaled with Sneak by default).
     const bool showShards =
       snap.config.enableShadowPointsWidget && snap.shadowPoints.enabled && snap.shadowWidgetAlpha > 0.01f;
-    const float wScale   = std::clamp(snap.config.shadowWidgetScale, 0.5f, 2.0f);
+    const float wScale   = std::clamp(snap.config.shadowWidgetScale, 0.5f, 2.0f) * dpiScale;
     const float wCenterX = vpPos.x + vpSize.x * std::clamp(snap.config.shadowWidgetPosX, 0.05f, 0.95f);
     const float wCenterY = vpPos.y + vpSize.y * std::clamp(snap.config.shadowWidgetPosY, 0.05f, 0.95f);
+    float       shardEndCapX = 0.0f;
 
     if (showShards) {
       const auto& sp         = snap.shadowPoints;
@@ -1413,7 +1541,11 @@ namespace SITD::Engine
       const float halfIdx    = (static_cast<float>(shardCount) - 1.0f) * 0.5f;
       const float halfSpan   = halfIdx * spacing;
       const float endCapX    = halfSpan + 28.0f * wScale;
+      shardEndCapX           = endCapX;
       const float alpha      = std::clamp(snap.shadowWidgetAlpha, 0.0f, 1.0f);
+      const auto  shardEmpty = getIcon(WidgetIconId::ShadowShardEmpty);
+      const auto  shardFull  = getIcon(WidgetIconId::ShadowShardFull);
+      const bool  useShardPng = shardEmpty.IsValid() && shardFull.IsValid();
 
       auto shardLayout = [&](int i, float& outPx, float& outPy, float& outHw, float& outHh) {
         const float u  = (shardCount > 1) ? ((static_cast<float>(i) - halfIdx) / halfIdx) : 0.0f;
@@ -1465,10 +1597,41 @@ namespace SITD::Engine
         float       px = 0.0f, py = 0.0f, hw = 0.0f, hh = 0.0f;
         shardLayout(i, px, py, hw, hh);
 
-        const float frac   = std::clamp((sp.currentPoints - idxF * perShard) / perShard, 0.0f, 1.0f);
-        const float breath = 0.5f + 0.5f * std::sin(snap.timeSeconds * 2.4f + idxF * 0.65f);
+        const float frac          = std::clamp((sp.currentPoints - idxF * perShard) / perShard, 0.0f, 1.0f);
+        const float breath        = 0.5f + 0.5f * std::sin(snap.timeSeconds * 2.4f + idxF * 0.65f);
+        const bool  isCenterShard = (shardCount % 2 == 1)
+                                      ? (i == shardCount / 2)
+                                      : (i == shardCount / 2 - 1 || i == shardCount / 2);
 
-        // Dark backing shadow + obsidian translucent core.
+        if (useShardPng) {
+          const float      iconHalf = hh * 1.24f;
+          const SMF::ImU32 sockCol  = SMF::PackRGBA(
+            std::clamp(0.46f + 0.28f * ((frac >= 0.999f) ? 1.0f : 0.0f) + 0.50f * insF, 0.0f, 1.0f),
+            std::clamp(0.48f + 0.28f * ((frac >= 0.999f) ? 1.0f : 0.0f) - 0.34f * insF, 0.0f, 1.0f),
+            std::clamp(0.62f + 0.34f * ((frac >= 0.999f) ? 1.0f : 0.0f) - 0.42f * insF, 0.0f, 1.0f),
+            (0.78f + 0.22f * insF) * alpha);
+          DrawCenteredIcon(api, fg, shardEmpty.textureId, px, py, iconHalf, iconHalf, sockCol, tintIcons, alpha);
+
+          if (frac > 0.005f) {
+            const float      r        = std::clamp(0.40f + 0.08f * breath + 0.44f * gainF + 0.24f * drainPulse + 0.54f * insF, 0.0f, 1.0f);
+            const float      g        = std::clamp(0.46f + 0.08f * breath + 0.24f * gainF + 0.08f * spendF - 0.26f * insF, 0.0f, 1.0f);
+            const float      b        = std::clamp(0.88f + 0.10f * breath + 0.14f * gainF - 0.16f * drainPulse - 0.60f * insF, 0.0f, 1.0f);
+            const float      a        = (0.88f + 0.12f * gainF) * alpha;
+            const float      topY     = (py + iconHalf) - (2.0f * iconHalf) * frac;
+            const float      uvTop    = 1.0f - frac;
+            const SMF::ImU32 fillTint = tintIcons ? SMF::PackRGBA(r, g, b, a) : SMF::PackRGBA(1.0f, 1.0f, 1.0f, a);
+            api.addImage(
+              fg, shardFull.textureId, {px - iconHalf, topY}, {px + iconHalf, py + iconHalf}, {0.0f, uvTop}, {1.0f, 1.0f}, fillTint);
+          }
+          if (freeReady && isCenterShard) {
+            const SMF::ImU32 haloCol = SMF::PackRGBA(0.84f, 0.92f, 1.00f, (0.36f + 0.34f * freePulse) * alpha);
+            const float      hHalf   = iconHalf * 1.12f;
+            api.addRect(fg, {px - hHalf * 0.55f, py - hHalf * 0.85f}, {px + hHalf * 0.55f, py + hHalf * 0.85f}, haloCol, 4.0f * wScale, SMF::kDrawFlagsNone, 1.5f * wScale);
+          }
+          continue;
+        }
+
+        // Vector fallback when custom shard PNGs are disabled or missing.
         DrawShardFilled(api, fg, px, py, hw + 2.2f * wScale, hh + 2.6f * wScale, 1.0f, SMF::PackRGBA(0.01f, 0.01f, 0.03f, 0.68f * alpha));
         DrawShardFilled(api, fg, px, py, hw, hh, 1.0f, SMF::PackRGBA(0.05f, 0.05f, 0.09f, 0.78f * alpha));
 
@@ -1479,7 +1642,6 @@ namespace SITD::Engine
           const float a = (0.86f + 0.12f * gainF) * alpha;
           DrawShardFilled(api, fg, px, py, hw - 1.0f * wScale, hh - 1.2f * wScale, frac, SMF::PackRGBA(r, g, b, a));
 
-          // Specular upper-left facet highlight on full shards.
           if (frac >= 0.999f) {
             const SMF::ImVec2 T{px, py - hh + 1.4f * wScale};
             const SMF::ImVec2 L{px - hw + 1.2f * wScale, py};
@@ -1487,7 +1649,6 @@ namespace SITD::Engine
             api.addTriangleFilled(
               fg, T, L, C, SMF::PackRGBA(0.88f, 0.92f, 1.00f, (0.20f + 0.26f * gainF + 0.06f * breath) * alpha));
           } else {
-            // Glowing horizontal meniscus line on partially filled shard.
             const float fHw = (frac <= 0.5f) ? (hw * (frac * 2.0f)) : (hw * ((1.0f - frac) * 2.0f));
             const float yF  = (frac <= 0.5f) ? (py + hh * (1.0f - frac * 2.0f)) : (py - hh * (1.0f - (1.0f - frac) * 2.0f));
             api.addLine(
@@ -1499,7 +1660,6 @@ namespace SITD::Engine
           }
         }
 
-        // Crisp shard rim (muted slate when empty, ice-violet when full, crimson pulse on insufficient).
         const float rimFull = (frac >= 0.999f) ? 1.0f : 0.0f;
         const float rimR    = std::clamp(0.46f + 0.28f * rimFull + 0.24f * gainF + 0.50f * insF, 0.0f, 1.0f);
         const float rimG    = std::clamp(0.48f + 0.28f * rimFull + 0.16f * gainF - 0.34f * insF, 0.0f, 1.0f);
@@ -1518,9 +1678,6 @@ namespace SITD::Engine
                             : SMF::PackRGBA(0.76f, 0.42f, 1.00f, 0.38f * gainF * alpha);
           api.addPolyline(fg, outline.data(), 5, bloomCol, SMF::kDrawFlagsNone, 4.4f * wScale);
         }
-        const bool isCenterShard = (shardCount % 2 == 1)
-                                     ? (i == shardCount / 2)
-                                     : (i == shardCount / 2 - 1 || i == shardCount / 2);
         if (freeReady && isCenterShard) {
           const SMF::ImU32 haloCol = SMF::PackRGBA(0.82f, 0.90f, 1.00f, (0.34f + 0.32f * freePulse) * alpha);
           api.addPolyline(fg, outline.data(), 5, haloCol, SMF::kDrawFlagsNone, (5.2f + 2.2f * freePulse) * wScale);
@@ -1528,20 +1685,26 @@ namespace SITD::Engine
         api.addPolyline(fg, outline.data(), 5, SMF::PackRGBA(rimR, rimG, rimB, rimA), SMF::kDrawFlagsNone, (1.35f + 0.35f * rimFull) * wScale);
       }
 
-      // Free Shroud badge or sleek combat cooldown micro-bar tucked underneath the shard rail.
+      // Free Shroud badge (adaptive width & exact text centering) or cooldown micro-bar tucked underneath the rail.
       if (freeReady) {
-        const float badgeW = 96.0f * wScale;
-        const float badgeH = 17.0f * wScale;
-        const float badgeX = wCenterX - badgeW * 0.5f;
-        const float badgeY = wCenterY + 23.0f * wScale;
-        const SMF::ImU32 badgeBg = SMF::PackRGBA(0.06f, 0.06f, 0.13f, 0.82f * alpha);
-        const SMF::ImU32 badgeRim = SMF::PackRGBA(0.82f, 0.90f, 1.00f, (0.62f + 0.34f * freePulse) * alpha);
+        const char*       freeLabel = "FREE SHROUD";
+        const SMF::ImVec2 sz        = MeasureText(api, freeLabel);
+        const float       badgeW    = std::max(96.0f * wScale, sz.x + 18.0f * wScale);
+        const float       badgeH    = std::max(18.0f * wScale, sz.y + 6.0f * wScale);
+        const float       badgeX    = wCenterX - badgeW * 0.5f;
+        const float       badgeY    = wCenterY + 23.0f * wScale;
+        const SMF::ImU32  badgeBg   = SMF::PackRGBA(0.06f, 0.06f, 0.13f, 0.82f * alpha);
+        const SMF::ImU32  badgeRim  = SMF::PackRGBA(0.82f, 0.90f, 1.00f, (0.62f + 0.34f * freePulse) * alpha);
         api.addRectFilled(fg, {badgeX, badgeY}, {badgeX + badgeW, badgeY + badgeH}, badgeBg, 4.0f * wScale, SMF::kDrawFlagsNone);
         api.addRect(fg, {badgeX, badgeY}, {badgeX + badgeW, badgeY + badgeH}, badgeRim, 4.0f * wScale, SMF::kDrawFlagsNone, 1.2f * wScale);
-        const char*       freeLabel = "FREE SHROUD";
-        const SMF::ImVec2 textPos{wCenterX - 40.0f * wScale, badgeY + 1.5f * wScale};
-        api.addText(fg, {textPos.x + 1.0f, textPos.y + 1.0f}, SMF::PackRGBA(0.0f, 0.0f, 0.0f, 0.85f * alpha), freeLabel, nullptr);
-        api.addText(fg, textPos, SMF::PackRGBA(0.92f, 0.96f, 1.00f, (0.85f + 0.15f * freePulse) * alpha), freeLabel, nullptr);
+        DrawCenteredText(
+          api,
+          fg,
+          wCenterX,
+          badgeY + (badgeH - sz.y) * 0.5f,
+          SMF::PackRGBA(0.0f, 0.0f, 0.0f, 0.85f * alpha),
+          SMF::PackRGBA(0.92f, 0.96f, 1.00f, (0.85f + 0.15f * freePulse) * alpha),
+          freeLabel);
       } else if (!snap.isActive && snap.remainingCooldown > 0.01f && snap.maxCooldown > 1e-3f) {
         const float cdFrac = std::clamp(snap.remainingCooldown / snap.maxCooldown, 0.0f, 1.0f);
         const float cdW    = 124.0f * wScale;
@@ -1553,15 +1716,62 @@ namespace SITD::Engine
       }
     }
 
-    // 4. Compact HUD timer / cooldown bar (shifted above Shadow Shards; avoids duplicate cooldown bar).
+    // 3b. Compact manual Dark Mist cooldown indicator (icon + radial remaining arc + centered seconds).
+    if (snap.config.enableDarkMistCooldownWidget && snap.darkMistCastCooldownRemaining > 0.05f &&
+        snap.darkMistCastCooldownMax > 1e-3f && snap.darkMistHoldProgress <= 0.005f) {
+      const float frac   = std::clamp(snap.darkMistCastCooldownRemaining / snap.darkMistCastCooldownMax, 0.0f, 1.0f);
+      const float cdRad  = 16.0f * dpiScale;
+      const float anchorX = showShards ? (wCenterX + shardEndCapX + 34.0f * dpiScale) : (eyeCx + 62.0f * eyeScale);
+      const float anchorY = showShards ? wCenterY : eyeCy;
+
+      constexpr int                         kCdSegs   = 24;
+      constexpr float                       kStartAng = -std::numbers::pi_v<float> * 0.5f;
+      std::array<SMF::ImVec2, kCdSegs + 1>  bgPts{};
+      for (int s = 0; s <= kCdSegs; ++s) {
+        const float a = kStartAng + kTwoPi * (static_cast<float>(s) / static_cast<float>(kCdSegs));
+        bgPts[static_cast<std::size_t>(s)] = SMF::ImVec2{anchorX + std::cos(a) * cdRad, anchorY + std::sin(a) * cdRad};
+      }
+      api.addPolyline(fg, bgPts.data(), kCdSegs + 1, SMF::PackRGBA(0.03f, 0.02f, 0.06f, 0.72f), SMF::kDrawFlagsNone, 4.2f * dpiScale);
+
+      const int activeSegs = std::max(1, static_cast<int>(std::ceil(frac * static_cast<float>(kCdSegs))));
+      std::array<SMF::ImVec2, kCdSegs + 1> arcPts{};
+      for (int s = 0; s <= activeSegs; ++s) {
+        const float t = (static_cast<float>(s) / static_cast<float>(activeSegs)) * frac;
+        const float a = kStartAng + kTwoPi * t;
+        arcPts[static_cast<std::size_t>(s)] = SMF::ImVec2{anchorX + std::cos(a) * cdRad, anchorY + std::sin(a) * cdRad};
+      }
+      api.addPolyline(fg, arcPts.data(), activeSegs + 1, SMF::PackRGBA(0.68f, 0.50f, 0.96f, 0.92f), SMF::kDrawFlagsNone, 2.2f * dpiScale);
+
+      const auto mistIcon = getIcon(WidgetIconId::DarkMist);
+      if (mistIcon.IsValid()) {
+        const float half = 11.5f * dpiScale;
+        DrawCenteredIcon(api, fg, mistIcon.textureId, anchorX, anchorY, half, half, SMF::PackRGBA(0.76f, 0.66f, 0.96f, 0.72f), tintIcons, 0.72f);
+      } else {
+        DrawShardFilled(api, fg, anchorX, anchorY, 6.0f * dpiScale, 6.0f * dpiScale, 1.0f, SMF::PackRGBA(0.68f, 0.50f, 0.96f, 0.78f));
+      }
+
+      char cdText[24]{};
+      std::snprintf(cdText, sizeof(cdText), "%.1fs", snap.darkMistCastCooldownRemaining);
+      DrawCenteredText(
+        api,
+        fg,
+        anchorX,
+        anchorY + cdRad + 2.0f * dpiScale,
+        SMF::PackRGBA(0.0f, 0.0f, 0.0f, 0.85f),
+        SMF::PackRGBA(0.86f, 0.78f, 1.00f, 0.92f),
+        cdText);
+    }
+
+    // 4. Compact HUD timer / cooldown bar (shifted above Shadow Shards; centered title & aligned infinity glyph).
     const bool  timerHasWork = snap.isActive || (!showShards && snap.remainingCooldown > 0.01f);
     const bool  showTimerBar = snap.config.enableHudTimer && timerHasWork;
     const float timerBarY    = showShards ? (wCenterY - 34.0f * wScale) : (vpPos.y + vpSize.y * 0.87f);
     if (showTimerBar) {
-      const float barW = 220.0f;
-      const float barH = 10.0f;
-      const float barX = vpPos.x + (vpSize.x - barW) * 0.5f;
-      const float barY = timerBarY;
+      const float barW       = 220.0f * dpiScale;
+      const float barH       = 10.0f * dpiScale;
+      const float barX       = vpPos.x + (vpSize.x - barW) * 0.5f;
+      const float barCenterX = barX + barW * 0.5f;
+      const float barY       = timerBarY;
 
       const SMF::ImU32 bgCol     = SMF::PackRGBA(0.05f, 0.05f, 0.08f, 0.72f);
       const SMF::ImU32 borderCol = SMF::PackRGBA(0.75f, 0.80f, 0.90f, 0.55f);
@@ -1590,49 +1800,76 @@ namespace SITD::Engine
         std::snprintf(label, sizeof(label), "Shroud Cooldown  %.1fs", snap.remainingCooldown);
       }
 
-      api.addRectFilled(fg, {barX, barY}, {barX + barW, barY + barH}, bgCol, 3.0f, SMF::kDrawFlagsNone);
+      api.addRectFilled(fg, {barX, barY}, {barX + barW, barY + barH}, bgCol, 3.0f * dpiScale, SMF::kDrawFlagsNone);
       if (fillFrac > 0.005f) {
-        api.addRectFilled(fg, {barX, barY}, {barX + barW * fillFrac, barY + barH}, fillCol, 3.0f, SMF::kDrawFlagsNone);
+        api.addRectFilled(fg, {barX, barY}, {barX + barW * fillFrac, barY + barH}, fillCol, 3.0f * dpiScale, SMF::kDrawFlagsNone);
       }
-      api.addRect(fg, {barX, barY}, {barX + barW, barY + barH}, borderCol, 3.0f, SMF::kDrawFlagsNone, 1.0f);
+      api.addRect(fg, {barX, barY}, {barX + barW, barY + barH}, borderCol, 3.0f * dpiScale, SMF::kDrawFlagsNone, 1.0f * dpiScale);
 
-      const SMF::ImVec2 textPos{barX, barY - 18.0f};
-      api.addText(fg, {textPos.x + 1.0f, textPos.y + 1.0f}, SMF::PackRGBA(0.0f, 0.0f, 0.0f, 0.85f), label, nullptr);
-      api.addText(fg, textPos, SMF::PackRGBA(0.92f, 0.95f, 1.0f, 0.95f), label, nullptr);
+      const SMF::ImVec2 sz       = MeasureText(api, label);
+      const float       textTopY = barY - sz.y - 4.0f * dpiScale;
       if (drawInfIcon) {
-        DrawInfinitySymbol(api, fg, barX + barW - 12.0f, barY - 10.5f, 9.5f, 4.4f, SMF::PackRGBA(0.92f, 0.95f, 1.0f, 0.95f), 1.7f);
+        const float gap      = 8.0f * dpiScale;
+        const float infHalfW = 9.0f * dpiScale;
+        const float infHalfH = 4.2f * dpiScale;
+        const float totalW   = sz.x + gap + infHalfW * 2.0f;
+        const float startX   = std::floor(barCenterX - totalW * 0.5f);
+        api.addText(fg, {startX + 1.0f, textTopY + 1.0f}, SMF::PackRGBA(0.0f, 0.0f, 0.0f, 0.85f), label, nullptr);
+        api.addText(fg, {startX, textTopY}, SMF::PackRGBA(0.92f, 0.95f, 1.0f, 0.95f), label, nullptr);
+        DrawInfinitySymbol(
+          api,
+          fg,
+          startX + sz.x + gap + infHalfW,
+          textTopY + sz.y * 0.5f,
+          infHalfW,
+          infHalfH,
+          SMF::PackRGBA(0.92f, 0.95f, 1.0f, 0.95f),
+          1.7f * dpiScale);
+      } else {
+        DrawCenteredText(
+          api,
+          fg,
+          barCenterX,
+          textTopY,
+          SMF::PackRGBA(0.0f, 0.0f, 0.0f, 0.85f),
+          SMF::PackRGBA(0.92f, 0.95f, 1.0f, 0.95f),
+          label);
       }
     }
 
-    // 5. Compact NightBlade HUD micro-bar (violet-indigo timer + Vanish kill pips).
+    // 5. Compact NightBlade HUD micro-bar (violet-indigo timer + aligned Vanish kill pips).
     if (snap.config.enableSwordNightBlade && snap.nightBlade.active && snap.nightBlade.maxDuration > 1e-3f) {
-      const float nbW = 184.0f;
-      const float nbH = 7.0f;
-      const float nbX = vpPos.x + (vpSize.x - nbW) * 0.5f;
-      const float nbY = showTimerBar ? (timerBarY - 36.0f) : (showShards ? (wCenterY - 34.0f * wScale) : (vpPos.y + vpSize.y * 0.84f));
+      const float nbW    = 184.0f * dpiScale;
+      const float nbH    = 7.0f * dpiScale;
+      const float nbX    = vpPos.x + (vpSize.x - nbW) * 0.5f;
+      const float nbY    = showTimerBar ? (timerBarY - 36.0f * dpiScale) : (showShards ? (wCenterY - 34.0f * wScale) : (vpPos.y + vpSize.y * 0.84f));
       const float nbFrac = std::clamp(snap.nightBlade.remainingSeconds / snap.nightBlade.maxDuration, 0.0f, 1.0f);
 
-      api.addRectFilled(fg, {nbX, nbY}, {nbX + nbW, nbY + nbH}, SMF::PackRGBA(0.05f, 0.03f, 0.10f, 0.78f), 3.0f, SMF::kDrawFlagsNone);
+      api.addRectFilled(fg, {nbX, nbY}, {nbX + nbW, nbY + nbH}, SMF::PackRGBA(0.05f, 0.03f, 0.10f, 0.78f), 3.0f * dpiScale, SMF::kDrawFlagsNone);
       if (nbFrac > 0.005f) {
-        api.addRectFilled(fg, {nbX, nbY}, {nbX + nbW * nbFrac, nbY + nbH}, SMF::PackRGBA(0.68f, 0.42f, 1.00f, 0.92f), 3.0f, SMF::kDrawFlagsNone);
+        api.addRectFilled(fg, {nbX, nbY}, {nbX + nbW * nbFrac, nbY + nbH}, SMF::PackRGBA(0.68f, 0.42f, 1.00f, 0.92f), 3.0f * dpiScale, SMF::kDrawFlagsNone);
       }
-      api.addRect(fg, {nbX, nbY}, {nbX + nbW, nbY + nbH}, SMF::PackRGBA(0.84f, 0.74f, 1.00f, 0.65f), 3.0f, SMF::kDrawFlagsNone, 1.0f);
+      api.addRect(fg, {nbX, nbY}, {nbX + nbW, nbY + nbH}, SMF::PackRGBA(0.84f, 0.74f, 1.00f, 0.65f), 3.0f * dpiScale, SMF::kDrawFlagsNone, 1.0f * dpiScale);
 
       char nbLabel[48]{};
       std::snprintf(nbLabel, sizeof(nbLabel), "NIGHTBLADE  %.1fs", snap.nightBlade.remainingSeconds);
-      const SMF::ImVec2 nbTextPos{nbX, nbY - 16.0f};
-      api.addText(fg, {nbTextPos.x + 1.0f, nbTextPos.y + 1.0f}, SMF::PackRGBA(0.0f, 0.0f, 0.0f, 0.88f), nbLabel, nullptr);
-      api.addText(fg, nbTextPos, SMF::PackRGBA(0.88f, 0.76f, 1.00f, 0.96f), nbLabel, nullptr);
+      const SMF::ImVec2 sz       = MeasureText(api, nbLabel);
+      const float       textTopY = nbY - sz.y - 3.0f * dpiScale;
+      const int         reqKills = static_cast<int>(std::clamp(snap.nightBlade.vanishKillsRequired, 0u, 6u));
+      const float       pipAreaW = (reqKills > 0) ? (static_cast<float>(reqKills) * 14.0f * dpiScale + 6.0f * dpiScale) : 0.0f;
+      const float       totalW   = sz.x + pipAreaW;
+      const float       startX   = std::floor(nbX + (nbW - totalW) * 0.5f);
+      api.addText(fg, {startX + 1.0f, textTopY + 1.0f}, SMF::PackRGBA(0.0f, 0.0f, 0.0f, 0.88f), nbLabel, nullptr);
+      api.addText(fg, {startX, textTopY}, SMF::PackRGBA(0.88f, 0.76f, 1.00f, 0.96f), nbLabel, nullptr);
 
-      const int reqKills = static_cast<int>(std::clamp(snap.nightBlade.vanishKillsRequired, 0u, 6u));
       for (int i = 0; i < reqKills; ++i) {
         const bool       filled = (static_cast<std::uint32_t>(i) < snap.nightBlade.killsDuringWindow);
-        const float      pipX   = nbX + nbW - 6.0f - static_cast<float>(reqKills - 1 - i) * 14.0f;
-        const float      pipY   = nbY - 9.0f;
+        const float      pipX   = startX + sz.x + 11.0f * dpiScale + static_cast<float>(i) * 14.0f * dpiScale;
+        const float      pipY   = textTopY + sz.y * 0.5f;
         const SMF::ImU32 pipCol = filled ? SMF::PackRGBA(0.88f, 0.62f, 1.00f, 0.98f)
                                          : SMF::PackRGBA(0.14f, 0.10f, 0.22f, 0.72f);
-        DrawShardFilled(api, fg, pipX, pipY, 5.2f, 5.2f, 1.0f, SMF::PackRGBA(0.0f, 0.0f, 0.0f, 0.72f));
-        DrawShardFilled(api, fg, pipX, pipY, 4.0f, 4.0f, 1.0f, pipCol);
+        DrawShardFilled(api, fg, pipX, pipY, 5.2f * dpiScale, 5.2f * dpiScale, 1.0f, SMF::PackRGBA(0.0f, 0.0f, 0.0f, 0.72f));
+        DrawShardFilled(api, fg, pipX, pipY, 4.0f * dpiScale, 4.0f * dpiScale, 1.0f, pipCol);
       }
     }
   }

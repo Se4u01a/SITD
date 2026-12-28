@@ -231,6 +231,7 @@ namespace SITD::Domain
     config.darkMistHoldDuration    = ClampFinite(config.darkMistHoldDuration, 0.10f, 2.0f, 0.35f);
     config.darkMistCastCost        = ClampFinite(config.darkMistCastCost, 0.0f, 200.0f, 40.0f);
     config.darkMistCastCooldownSec = ClampFinite(config.darkMistCastCooldownSec, 0.0f, 120.0f, 8.0f);
+    config.darkMistHotkeyScanCode  = std::clamp(config.darkMistHotkeyScanCode, 0u, 255u);
 
     config.markDuration            = ClampFinite(config.markDuration, 0.5f, 30.0f, 5.0f);
     config.markDurationMin         = ClampFinite(config.markDurationMin, 0.5f, 30.0f, 4.0f);
@@ -285,6 +286,8 @@ namespace SITD::Domain
     config.detectionEyePosX        = ClampFinite(config.detectionEyePosX, 0.05f, 0.95f, 0.50f);
     config.detectionEyePosY        = ClampFinite(config.detectionEyePosY, 0.05f, 0.95f, 0.555f);
     config.detectionEyeScale       = ClampFinite(config.detectionEyeScale, 0.5f, 2.0f, 1.0f);
+    config.ambushMarkScale         = ClampFinite(config.ambushMarkScale, 0.5f, 2.5f, 1.0f);
+    config.shadowMarkScale         = ClampFinite(config.shadowMarkScale, 0.5f, 2.5f, 1.0f);
     config.shadowWidgetPosX        = ClampFinite(config.shadowWidgetPosX, 0.05f, 0.95f, 0.50f);
     config.shadowWidgetPosY        = ClampFinite(config.shadowWidgetPosY, 0.05f, 0.95f, 0.885f);
     config.shadowWidgetScale       = ClampFinite(config.shadowWidgetScale, 0.5f, 2.0f, 1.0f);
@@ -521,6 +524,7 @@ namespace SITD::Domain
         else if (key == "darkmistcastcost") cfg.darkMistCastCost = ParseFloat(val, cfg.darkMistCastCost);
         else if (key == "darkmistcastcooldownsec") cfg.darkMistCastCooldownSec = ParseFloat(val, cfg.darkMistCastCooldownSec);
         else if (key == "darkmistcastallowoutofshroud") cfg.darkMistCastAllowOutOfShroud = ParseBool(val, cfg.darkMistCastAllowOutOfShroud);
+        else if (key == "darkmisthotkeyscancode") cfg.darkMistHotkeyScanCode = ParseUInt(val, cfg.darkMistHotkeyScanCode);
       } else if (section == "shadowmark") {
         if (key == "enableturnslowmark") cfg.enableTurnSlowMark = ParseBool(val, cfg.enableTurnSlowMark);
         else if (key == "markonlyfrombehind") cfg.markOnlyFromBehind = ParseBool(val, cfg.markOnlyFromBehind);
@@ -573,6 +577,12 @@ namespace SITD::Domain
       } else if (section == "visual") {
         if (key == "enablerenderer") cfg.enableRenderer = ParseBool(val, cfg.enableRenderer);
         else if (key == "renderermode") cfg.rendererMode = std::string(val);
+        else if (key == "usecustomwidgeticons") cfg.useCustomWidgetIcons = ParseBool(val, cfg.useCustomWidgetIcons);
+        else if (key == "tintcustomicons") cfg.tintCustomIcons = ParseBool(val, cfg.tintCustomIcons);
+        else if (key == "enablehuddpiscale") cfg.enableHudDpiScale = ParseBool(val, cfg.enableHudDpiScale);
+        else if (key == "ambushmarkscale") cfg.ambushMarkScale = ParseFloat(val, cfg.ambushMarkScale);
+        else if (key == "shadowmarkscale") cfg.shadowMarkScale = ParseFloat(val, cfg.shadowMarkScale);
+        else if (key == "enabledarkmistcooldownwidget") cfg.enableDarkMistCooldownWidget = ParseBool(val, cfg.enableDarkMistCooldownWidget);
         else if (key == "enableshadowworld") cfg.enableShadowWorld = ParseBool(val, cfg.enableShadowWorld);
         else if (key == "shadowworlddesaturation") cfg.shadowWorldDesaturation = ParseFloat(val, cfg.shadowWorldDesaturation);
         else if (key == "shadowworlddarken") cfg.shadowWorldDarken = ParseFloat(val, cfg.shadowWorldDarken);

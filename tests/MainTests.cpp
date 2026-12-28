@@ -4584,6 +4584,148 @@ DarkMistCastCooldownSec=500.0
     EXPECT(NearlyEqual(legCtrl.GetDarkMistCastCooldownRemaining(), 0.0f));
     EXPECT(NearlyEqual(legCtrl.GetDarkMistHoldProgress(), 0.0f));
   }
+
+  void TestCustomWidgetConfigImmediateMistAndReflexCanceled()
+  {
+    using namespace SITD::Domain;
+
+    // 1. Defaults, parsing, and clamping for the 7 new INI keys.
+    const OpenStealthConfig defaults{};
+    EXPECT(defaults.darkMistHotkeyScanCode == 0u);
+    EXPECT(defaults.useCustomWidgetIcons);
+    EXPECT(defaults.tintCustomIcons);
+    EXPECT(defaults.enableHudDpiScale);
+    EXPECT(NearlyEqual(defaults.ambushMarkScale, 1.0f));
+    EXPECT(NearlyEqual(defaults.shadowMarkScale, 1.0f));
+    EXPECT(defaults.enableDarkMistCooldownWidget);
+
+    const auto parsed = ParseIniConfig(
+      "[DarkMist]\n"
+      "DarkMistHotkeyScanCode = 47\n"
+      "[Visual]\n"
+      "UseCustomWidgetIcons = 0\n"
+      "TintCustomIcons = 0\n"
+      "EnableHudDpiScale = 0\n"
+      "AmbushMarkScale = 9.0\n"
+      "ShadowMarkScale = 0.1\n"
+      "EnableDarkMistCooldownWidget = 0\n");
+    EXPECT(parsed.darkMistHotkeyScanCode == 47u);
+    EXPECT(!parsed.useCustomWidgetIcons);
+    EXPECT(!parsed.tintCustomIcons);
+    EXPECT(!parsed.enableHudDpiScale);
+    EXPECT(NearlyEqual(parsed.ambushMarkScale, 2.5f));
+    EXPECT(NearlyEqual(parsed.shadowMarkScale, 0.5f));
+    EXPECT(!parsed.enableDarkMistCooldownWidget);
+
+    // 2. TryCastDarkMistImmediate: out-of-Shroud cast, cost spend, cooldown reject, and Reflex escape.
+    OpenStealthConfig cfg{};
+    cfg.enableDarkMist               = true;
+    cfg.darkMistCastAllowOutOfShroud = true;
+    cfg.darkMistCastCost             = 40.0f;
+    cfg.darkMistCastCooldownSec      = 8.0f;
+    cfg.enableShadowPoints           = true;
+    cfg.shadowScaleMaxWithSneak      = false;
+    cfg.maxShadowPoints              = 100.0f;
+    cfg.enableReflexWindow           = true;
+    cfg.reflexDurationRealSec        = 2.0f;
+    cfg.reflexCooldownSec            = 0.0f;
+    cfg.closeActivationGraceSeconds  = 0.0f;
+    cfg.baseRadius                   = 400.0f;
+    cfg.minRadius                    = 400.0f;
+    cfg.maxRadius                    = 400.0f;
+    cfg.baseFillSpeed                = 4.0f;
+    SanitizeConfig(cfg);
+
+    OpenStealthController ctrl{cfg};
+    std::vector<Command>  cmds;
+    EXPECT(ctrl.TryCastDarkMistImmediate({10.0f, 20.0f, 30.0f}, cmds) == DarkMistCastRejectReason::None);
+    EXPECT(ctrl.GetActiveDarkMistCount() == 1u);
+    EXPECT(NearlyEqual(ctrl.GetShadowPoints(), 60.0f));
+    EXPECT(NearlyEqual(ctrl.GetDarkMistCastCooldownRemaining(), 8.0f));
+    bool sawManualCmd = false;
+    for (const auto& c : cmds) {
+      if (c.type == CommandType::SpawnDarkMist && c.mistFromManualCast) sawManualCmd = true;
+    }
+    EXPECT(sawManualCmd);
+
+    cmds.clear();
+    EXPECT(ctrl.TryCastDarkMistImmediate({10.0f, 20.0f, 30.0f}, cmds) == DarkMistCastRejectReason::OnCooldown);
+
+    // 3. Disallowing out-of-Shroud cast rejects (no-op) when inactive.
+    OpenStealthConfig shroudOnly = cfg;
+    shroudOnly.darkMistCastAllowOutOfShroud = false;
+    OpenStealthController soCtrl{shroudOnly};
+    cmds.clear();
+    EXPECT(soCtrl.TryCastDarkMistImmediate({0.0f, 0.0f, 0.0f}, cmds) == DarkMistCastRejectReason::None);
+    EXPECT(soCtrl.GetActiveDarkMistCount() == 0u);
+
+    // 4. ReflexOutcome::Canceled on ManualToggle and Reset (never logged as Killed).
+    OpenStealthController rfCtrl{cfg};
+    cmds.clear();
+    EXPECT(rfCtrl.TryStart({true, 0.0f, true, false, true}, cmds) == StartResult::Accepted);
+
+    EnemySample enemy{};
+    enemy.actorFormId         = 777u;
+    enemy.position            = {0.0f, 150.0f, 0.0f};
+    enemy.facingYawRad        = std::numbers::pi_v<float>;  // faces -Y (player at 0,0,0)
+    enemy.level               = 15.0f;
+    enemy.hasLOS              = true;
+    enemy.isHostileOrInCombat = true;
+
+    FrameInput fin{};
+    fin.deltaSeconds     = 0.50f;
+    fin.realDeltaSeconds = 0.50f;
+    fin.playerPosition   = {0.0f, 0.0f, 0.0f};
+    fin.playerSneak      = 15.0f;
+    fin.enemies          = std::span<const EnemySample>(&enemy, 1u);
+    cmds.clear();
+    rfCtrl.Tick(fin, cmds);
+    EXPECT(rfCtrl.IsReflexActive());
+
+    cmds.clear();
+    rfCtrl.Stop(BreakReason::ManualToggle, cmds);
+    bool sawCanceled = false;
+    for (const auto& c : cmds) {
+      if (c.type == CommandType::ExitReflexWindow && c.reflexOutcome == ReflexOutcome::Canceled) {
+        sawCanceled = true;
+      }
+    }
+    EXPECT(sawCanceled);
+
+    // Re-enter Reflex and verify TryCastDarkMistImmediate exits with Escaped.
+    cmds.clear();
+    EXPECT(rfCtrl.TryStart({true, 0.0f, true, false, true}, cmds) == StartResult::Accepted);
+    cmds.clear();
+    rfCtrl.Tick(fin, cmds);
+    EXPECT(rfCtrl.IsReflexActive());
+    cmds.clear();
+    EXPECT(rfCtrl.TryCastDarkMistImmediate({0.0f, 0.0f, 0.0f}, cmds) == DarkMistCastRejectReason::None);
+    bool sawEscaped = false;
+    for (const auto& c : cmds) {
+      if (c.type == CommandType::ExitReflexWindow && c.reflexOutcome == ReflexOutcome::Escaped) {
+        sawEscaped = true;
+      }
+    }
+    EXPECT(sawEscaped);
+
+    // Re-enter Reflex and verify Reset emits ReflexOutcome::Canceled.
+    cmds.clear();
+    rfCtrl.Reset(cmds);
+    cmds.clear();
+    EXPECT(rfCtrl.TryStart({true, 0.0f, true, false, true}, cmds) == StartResult::Accepted);
+    cmds.clear();
+    rfCtrl.Tick(fin, cmds);
+    EXPECT(rfCtrl.IsReflexActive());
+    cmds.clear();
+    rfCtrl.Reset(cmds);
+    bool sawResetCanceled = false;
+    for (const auto& c : cmds) {
+      if (c.type == CommandType::ExitReflexWindow && c.reflexOutcome == ReflexOutcome::Canceled) {
+        sawResetCanceled = true;
+      }
+    }
+    EXPECT(sawResetCanceled);
+  }
 }  // namespace
 
 int main()
@@ -4622,6 +4764,7 @@ int main()
   TestSwordNightBladeArchetypeAndCleave();
   TestVolumetricMistAndLateBlinkRefund();
   TestManualDarkMistHoldCast();
+  TestCustomWidgetConfigImmediateMistAndReflexCanceled();
 
   std::cout << "ShadowsInTheDarkness.Tests: " << g_passed << " assertions passed, " << g_failed << " failed\n";
   return g_failed == 0 ? 0 : 1;

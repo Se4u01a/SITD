@@ -213,6 +213,13 @@ namespace SITD::Engine
         effect->lifetime        = 0.0f;
         effect->age             = 1.0f;
         effect->effectShaderAge = 100.0f;
+        effect->addonAlpha      = 0.0f;
+        if (effect->effectShaderData) {
+          effect->effectShaderData->fillColor.alpha = 0.0f;
+          effect->effectShaderData->rimColor.alpha  = 0.0f;
+          effect->effectShaderData->baseFillAlpha   = 0.0f;
+          effect->effectShaderData->baseRimAlpha    = 0.0f;
+        }
       }
       return RE::BSContainer::ForEachResult::kContinue;
     });
@@ -243,6 +250,13 @@ namespace SITD::Engine
         effect->lifetime        = 0.0f;
         effect->age             = 1.0f;
         effect->effectShaderAge = 100.0f;
+        effect->addonAlpha      = 0.0f;
+        if (effect->effectShaderData) {
+          effect->effectShaderData->fillColor.alpha = 0.0f;
+          effect->effectShaderData->rimColor.alpha  = 0.0f;
+          effect->effectShaderData->baseFillAlpha   = 0.0f;
+          effect->effectShaderData->baseRimAlpha    = 0.0f;
+        }
         ++stopped;
       }
       return RE::BSContainer::ForEachResult::kContinue;

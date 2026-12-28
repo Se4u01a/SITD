@@ -1,7 +1,7 @@
 # Status — ShadowsInTheDarkness (`SITD`)
 
 ## Быстрое восстановление контекста (Handover)
-- **Текущая веха:** `Этап 12.4` (`DONE`) — реализован ручной каст «Тёмного тумана» удержанием `X` (`0.35 с` по `realDt`, `40` Очков тьмы, КД `8.0 с`, работает в/вне `Shroud` под `Detected`/`High Alert` и в `Reflex Window`, `DetectionOverrides::BreakMistLOS`, обсидианово-фиолетовое HUD-кольцо `DARK MIST`, 5 флагов в `[DarkMist]` и секция в `DebugMenu`). Также исправлен конфликт `STB.dll` `Stealth::SneakVisual::Tick` (`PlayerVisualController` хукает `SetAlpha` `0x0E1`).
+- **Текущая веха:** `Фиксы ретро-аудита + кастомные PNG-иконки + точное центрирование HUD` (`DONE`, собрано и покрыто автотестами; ожидает ручной проверки в игре).
 - **Автономность:** `ShadowsInTheDarkness.dll` полностью независим от `SOF9.dll` / `SOF9.esp` и от `WizardingTraversal.esl` (использует собственный минимальный `ShadowsInTheDarkness.esl`, 0 слотов ESP, мастер только `Skyrim.esm`).
 - **Единая команда проверки:** `.\tools\Dev.ps1 check`
 - **Блокеры:** нет.
@@ -13,7 +13,7 @@
   - Добавлен Papyrus API: `scripts/Source/ShadowsInTheDarkness.psc` + скомпилирован `scripts/ShadowsInTheDarkness.pex` (`StartOpenStealth`, `StopOpenStealth`, `ToggleOpenStealth`, `IsOpenStealthActive`, `GetRemainingDuration`, `GetRemainingCooldown`, `GetMaxThreatProgress`, `IsAmbushWindowOpen`), зарегистрирован через `SKSE::GetPapyrusInterface()->Register(...)` в `src/Plugin.cpp`.
   - Добавлен 5-й инвариант `papyrus_sync` в `tools/VerifyInvariants.py`, команда `.\tools\Dev.ps1 papyrus` и деплой/упаковка `Scripts/ShadowsInTheDarkness.pex` + `Scripts/Source/ShadowsInTheDarkness.psc`.
 - **Фактически запущенные автоматические проверки:**
-  - `.\tools\Dev.ps1 check` — **5/5 инвариантов пройдено**, сборка всех 3 таргетов под `/W4 /WX` (0 ошибок, 0 предупреждений), `ShadowsInTheDarkness.Tests` (**1613 assertions passed, 0 failed**).
+  - `.\tools\Dev.ps1 check` — **5/5 инвариантов пройдено**, сборка всех 3 таргетов под `/W4 /WX` (0 ошибок, 0 предупреждений), `ShadowsInTheDarkness.Tests` (**1645 assertions passed, 0 failed**).
 
 ## Подтверждено в реальной / ручной проверке (Skyrim SE `1.5.97`, MO2 `SBORKA`)
 - Прогоны #1–#5 (Этапы 3.1–4.1 + визуал): подтверждены работа хуков, D3D11 постпроцесса, десатурации, мультипликативного освещения земли, тени-фантома, проверки меча и `Shadow Dash`.
@@ -41,6 +41,12 @@
   - По живому прогону DevBench (9 скриншотов `2560x1440` + логи боя с Ледяным троллем и триггера `Reflex Window`) туман стал читаться как 3D-облако, но был слишком прозрачным: плотность поднята до `DarkMistDensity=0.038`, `DarkMistMaxOpacity=0.88` (гладкий `C1 smin` с коленом `k=0.14`), `DarkMistClearBubbleRadius=80.0`, `DarkMistColorRGBA=0.20,0.18,0.26,1.0`, пол `clumpSignal=0.22..2.50`, узкий 3P-коридор `18..52 u -> 0.58x`.
   - Созданы [RETRO_AUDIT.md](RETRO_AUDIT.md) (матрица аудита + фидбек по 8 подсистемам + бэклог `P0/P1/P2` на ретро) и [VISUAL_UI_FIXES.md](VISUAL_UI_FIXES.md) (`P0` центрирование текста во всех 6 точках HUD через `igCalcTextSize` / `igGetFontSize`).
 
+- **Фиксы ретро-аудита + кастомные PNG-иконки + точное центрирование HUD (собрано и покрыто автотестами; ожидает проверки в игре):**
+  - Созданы 8 кастомизируемых `256x256` RGBA PNG иконок в `assets/Icons/` (`AmbushMark`, `ShadowMark`, `DarkMistIcon`, `ReflexIcon`, `ShadowShardEmpty`, `ShadowShardFull`, `DetectionEyeClosed`, `DetectionEyeOpen`), деплой/упаковка в `SKSE\Plugins\ShadowsInTheDarkness\Icons\`.
+  - Добавлен `WidgetIconAtlas` (WIC + D3D11 SRV с отложенным освобождением на 1 кадр, `Reload Widget Icons` в `DebugMenu`), бинарно верифицированные экспорты `SKSEMenuFramework.dll` (`igCalcTextSize`, `igGetFontSize`, `ImDrawList_AddImage`).
+  - Отцентрирован весь текст HUD относительно иконок/баров, добавлено 1080p DPI-масштабирование (`EnableHudDpiScale`), убрана коллизия кольца `DARK MIST` с подписью `Detection Eye`, добавлен микро-виджет КД `Dark Mist` (`EnableDarkMistCooldownWidget`), раздельные масштабы `AmbushMarkScale` / `ShadowMarkScale` и тинт `TintCustomIcons`.
+  - Закрыты находки [RETRO_AUDIT.md](RETRO_AUDIT.md) и [VISUAL_UI_FIXES.md](VISUAL_UI_FIXES.md): `DarkMistHotkeyScanCode` (`TryCastDarkMistImmediate`), `ReflexOutcome::Canceled` на `ManualToggle`/`Reset`, гашение альфы хвоста `DA02ArmorShadow`, удаление мёртвой `STB.esp|0x017AA9`, смягчение `brightGuard` в `D3D11DecalPass`, `pairedEligible` и повышение уровня лога пассивного `SpawnDarkMist` до `info`, ленивый `phantom.AcquireAPI()`.
+
 ## Следующие шаги
-1. Проверить ручной каст «Тёмного тумана» удержанием `X` (в `Shroud`, вне `Shroud` под `Detected` и в `Reflex Window`) вместе с оставшимися пунктами [MANUAL_TEST_CHECKLIST.md](MANUAL_TEST_CHECKLIST.md).
+1. Проверить обновлённую сборку в игре (центрирование HUD, PNG-иконки, КД `Dark Mist`, `DarkMistHotkeyScanCode`, `DA02ArmorShadow` после выхода из `Shroud`) вместе с оставшимися пунктами [MANUAL_TEST_CHECKLIST.md](MANUAL_TEST_CHECKLIST.md).
 2. После проверки — **`Этап 13`** (ветка Скрытности и кейворды `SITD_*` + «Бегущий в тени») либо **`Этап 12.5`** (тактический лук) / **`Этап 10`** (бессмертный фантом) на выбор. Мечи `[NightBlade]` остаются в ящике.

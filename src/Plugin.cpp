@@ -368,11 +368,21 @@ namespace
               }
             }
           }
+          const char* outcomeName = "None";
+          switch (cmd.reflexOutcome) {
+            case Domain::ReflexOutcome::Killed: outcomeName = "Killed"; break;
+            case Domain::ReflexOutcome::Escaped: outcomeName = "Escaped"; break;
+            case Domain::ReflexOutcome::LocalDuel: outcomeName = "LocalDuel"; break;
+            case Domain::ReflexOutcome::Timeout: outcomeName = "Timeout"; break;
+            case Domain::ReflexOutcome::Canceled: outcomeName = "Canceled"; break;
+            case Domain::ReflexOutcome::None:
+            default: break;
+          }
           logger::info(
             "Reflex Window ended (spotter=0x{:08X}, canceled={}, outcome={})",
             cmd.reflexSpotterFormId,
             cmd.reflexCanceled,
-            static_cast<unsigned>(cmd.reflexOutcome));
+            outcomeName);
           break;
         }
         case Domain::CommandType::ActivateNightBlade: {
@@ -397,8 +407,8 @@ namespace
               cmd.mistPosition.z,
               cmd.mistRadius);
           } else {
-            logger::debug(
-              "Dark Mist spawned at ({:.0f},{:.0f},{:.0f}), radius={:.0f}",
+            logger::info(
+              "Dark Mist spawned on kill at ({:.0f},{:.0f},{:.0f}), radius={:.0f}",
               cmd.mistPosition.x,
               cmd.mistPosition.y,
               cmd.mistPosition.z,
@@ -957,13 +967,17 @@ namespace
 
     switch (message->type) {
       case SKSE::MessagingInterface::kPostLoad: {
-        g_runtime->phantom.AcquireAPI();
+        if (g_runtime->config.enableEntryPhantom || g_runtime->config.enableDashGhosts) {
+          g_runtime->phantom.AcquireAPI();
+        }
         break;
       }
       case SKSE::MessagingInterface::kDataLoaded: {
         Engine::StealthForms::Initialize();
         g_runtime->audio.Initialize();
-        g_runtime->phantom.AcquireAPI();
+        if (g_runtime->config.enableEntryPhantom || g_runtime->config.enableDashGhosts) {
+          g_runtime->phantom.AcquireAPI();
+        }
         if (!g_runtime->hooksInstalled) {
           const bool detOk   = Engine::DetectionOverrides::Install(&g_runtime->snapshot);
           const bool visOk   = Engine::PlayerVisualController::InstallHooks();
@@ -1297,9 +1311,10 @@ SKSEPluginLoad(const SKSE::LoadInterface* skse)
           logger::debug("Shroud of Shadow / Shadow Dash on cooldown ({:.2f}s remaining)", g_runtime->controller.GetRemainingCooldown());
         } else if (res == Domain::StartResult::DetectedByEnemy) {
           SyncMirrors();
+          const bool hasDedicatedKey = (g_runtime->config.darkMistHotkeyScanCode != 0u);
           RE::SendHUDMessage::ShowHUDMessage(
             g_runtime->controller.CanCastDarkMist()
-              ? "Enemies can see you (Hold X for Dark Mist)"
+              ? (hasDedicatedKey ? "Enemies can see you (Cast Dark Mist)" : "Enemies can see you (Hold X for Dark Mist)")
               : "Enemies can see you");
           logger::debug("Shroud of Shadow entry rejected: player is currently detected by an enemy");
         } else if (res == Domain::StartResult::InsufficientStamina) {
@@ -1312,6 +1327,26 @@ SKSEPluginLoad(const SKSE::LoadInterface* skse)
             "Shroud/Blink/Dash rejected: insufficient Shadow Points ({:.1f}/{:.1f})",
             g_runtime->controller.GetShadowPoints(),
             g_runtime->controller.GetMaxShadowPoints());
+        }
+      },
+      .onDarkMistHotkey = []() {
+        if (!g_runtime) return;
+        auto* player = RE::PlayerCharacter::GetSingleton();
+        if (!player || player->IsDead()) return;
+        const auto                   pos = player->GetPosition();
+        std::vector<Domain::Command> cmds;
+        const auto                   rej = g_runtime->controller.TryCastDarkMistImmediate(
+          Domain::Vec3{pos.x, pos.y, pos.z}, cmds);
+        if (!cmds.empty()) {
+          ExecuteCommands(cmds, player);
+        } else if (rej == Domain::DarkMistCastRejectReason::OnCooldown) {
+          const auto msg = std::format(
+            "Dark Mist on cooldown ({:.1f}s)",
+            g_runtime->controller.GetDarkMistCastCooldownRemaining());
+          RE::SendHUDMessage::ShowHUDMessage(msg.c_str());
+        } else if (rej == Domain::DarkMistCastRejectReason::InsufficientShadowPoints) {
+          SyncMirrors();
+          RE::SendHUDMessage::ShowHUDMessage("Not enough Shadow Points");
         }
       },
       .onPlayerAttack = [](Domain::WeaponKind weapon) {

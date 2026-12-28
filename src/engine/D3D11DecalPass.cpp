@@ -336,10 +336,10 @@ float4 PSMain(VSOut input) : SV_Target
                     float  boostAmt      = saturate(mergedBoost * 1.05);
                     float3 neutralGround = lerp(float3(luma, luma, luma), sceneRGB, 0.16);
                     float  darkLift      = (1.0 - smoothstep(0.18, 0.68, luma)) * 0.24 * boostAmt;
-                    float  brightGuard   = lerp(1.0 + 0.65 * boostAmt, 0.92 + 0.14 * boostAmt, smoothstep(0.32, 0.80, luma));
+                    float  brightGuard   = lerp(1.0 + 0.58 * boostAmt, 0.88 + 0.10 * boostAmt, smoothstep(0.28, 0.72, luma));
                     float3 rawLit        = neutralGround * brightGuard * lerp(float3(1.0, 1.0, 1.0), mergedTint, 0.78) +
                                            mergedTint * darkLift;
-                    float3 litGround     = rawLit / (1.0 + max(rawLit - 0.72, 0.0) * 0.85);
+                    float3 litGround     = rawLit / (1.0 + max(rawLit - 0.66, 0.0) * 1.05);
                     litGround            = lerp(litGround, mergedTint * (0.52 + 0.40 * luma), 0.18 * boostAmt);
                     col                  = lerp(col, litGround, w);
                 }

@@ -60,7 +60,6 @@ namespace SITD::Engine
 
     // Optional external mod forms.
     RE::BGSSoundDescriptorForm* ssexSlashSound{nullptr};
-    RE::TESGlobal*              stbStealthPointsGlobal{nullptr};
 
     // Internal ShadowsInTheDarkness.esl Shadow Blink VFX forms.
     RE::BGSArtObject*           blinkSummonArt{nullptr};
@@ -75,6 +74,5 @@ namespace SITD::Engine
   public:
     static void                    Initialize() noexcept;
     [[nodiscard]] static const StealthFormCache& Get() noexcept;
-    [[nodiscard]] static float     ReadStbStealthPoints() noexcept;
   };
 }  // namespace SITD::Engine

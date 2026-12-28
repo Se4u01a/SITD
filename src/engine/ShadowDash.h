@@ -164,7 +164,6 @@ namespace SITD::Engine
     std::uint64_t             activePairedGen_{0};
     Domain::OpenStealthConfig activePairedConfig_{};
     float                     pairedBeforeHP_{0.0f};
-    float                     pairedBeforeStbPts_{-1.0f};
     float                     postLethalKillMoveWatchdog_{-1.0f};
     Clock::time_point         pairedStartedAt_{};
     Clock::time_point         pairedDeadline_{};

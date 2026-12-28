@@ -4,11 +4,11 @@
 
 ---
 
-## P0 — Точное центрирование текста во всех HUD-виджетах (`igCalcTextSize` + `igGetFontSize`)
+## P0 — Точное центрирование текста во всех HUD-виджетах (`igCalcTextSize` + `igGetFontSize`) — **DONE**
 
-**Причина:** `ImGuiOpenStealthRenderer.cpp` использует жёсткие пиксельные сдвиги (`- 21.0f`, `- 28.0f`, `- 30.0f`, `- 33.0f`, `- 40.0f`, `- 22.0f`), подобранные вслепую под стандартный шрифт `13px`. При реальном размере/метрике шрифта `SKSEMenuFramework` (и особенно при масштабировании `scale != 1.0`) подписи съезжают влево/вправо, что видно, например, на `uploaded_media_1798440174676.jpg` (`HIDDEN` смещён относительно глаза).
+**Причина:** `ImGuiOpenStealthRenderer.cpp` использовал жёсткие пиксельные сдвиги (`- 21.0f`, `- 28.0f`, `- 30.0f`, `- 33.0f`, `- 40.0f`, `- 22.0f`).
 
-**Готовый контракт:** `SKSEMenuFramework.dll` (уже установленный в `STB`) **уже экспортирует** `igCalcTextSize` и `igGetFontSize` (проверено по таблице экспортов DLL).
+**Реализация:** В `SMFBridge.{h,cpp}` подключены бинарно-верифицированные экспорты `SKSEMenuFramework.dll` (`igCalcTextSize`, `igGetFontSize`, `ImDrawList_AddImage`); добавлены `MeasureText`, `DrawCenteredText` и `DrawCenteredIcon` в `ImGuiOpenStealthRenderer.cpp` — все 6 точек ниже переведены на точное центрирование по реальной ширине шрифта и DPI-масштаб.
 
 ### Затронутые места в [ImGuiOpenStealthRenderer.cpp](file:///D:/projects/ShadowsInTheDarkness/src/engine/ImGuiOpenStealthRenderer.cpp)
 
@@ -40,26 +40,9 @@
 
 ## P1 — Визуальные коллизии, читаемость и композиция
 
-- [ ] **Коллизия кольца зарядки `DARK MIST` с подписью `Detection Eye`:**
-  - В [ImGuiOpenStealthRenderer.cpp](file:///D:/projects/ShadowsInTheDarkness/src/engine/ImGuiOpenStealthRenderer.cpp#L1364-L1398) кольцо `rad = 31.0f * scale` вокруг `(cx, cy)` пересекает текст под глазом (`cy + halfH + 3..19 * scale`).
-  - Решение: при `snap.darkMistHoldProgress > 0.005f` временно скрывать/приглушать подпись глаза (оставляя сам глаз + кольцо + `DARK MIST`) либо увеличивать радиус кольца до `>= 42.0f * scale`.
-- [ ] **Композиция и DPI-масштабирование HUD на `1440p` / `4K` + соседство с `STB` / `TrueHUD`:**
-  - Абсолютные размеры `barW = 220.0f`, радиусы колец `AmbushMark` (`21.0f`), `ShadowMark` (`17.5f`), `REFLEX` (`24.0f`) не учитывают разрешение экрана (`vpSize.y / 1080.0f`).
-  - Проверить якорь `DetectionEyePosY = 0.555`: на `uploaded_media_1797992666728.jpg` иконки баффов `STB` в нижней части центра экрана могут сближаться с глазом при нестандартном масштабе или `FOV`.
-- [ ] **Различимые векторные иконки `Ambush Mark` и `Shadow Mark`:**
-  - Сейчас обе метки рисуются как однотипные ромбы ([ImGuiOpenStealthRenderer.cpp](file:///D:/projects/ShadowsInTheDarkness/src/engine/ImGuiOpenStealthRenderer.cpp#L1200-L1270)).
-  - Заменить на чётко различимые силуэты: прицел-клинок ассасина для `Ambush Mark` (готовность `Shadow Blink`) vs клеймо-осколок дебаффа для `Shadow Mark` (активная метка на враге).
-- [ ] **Контроль пересвета конусов обнаружения на яркой брусчатке / снегу (`D3D11DecalPass`):**
-  - На `uploaded_media_1797992666728.jpg` дневная мостовая Вайтрана близка к клиппингу яркости.
-  - Проверить `brightGuard` в [D3D11DecalPass.cpp](file:///D:/projects/ShadowsInTheDarkness/src/engine/D3D11DecalPass.cpp#L334-L347) вживую после перехода на скруглённый `sdPie` + `smin` и при необходимости снизить яркость конуса на `luma > 0.55`.
-
----
-
-## P2 — Полировка обратной связи и переходов
-
-- [ ] **Индикатор кулдауна ручного `Dark Mist` в HUD:**
-  - Поля `darkMistCastCooldownRemaining` и `darkMistCastCooldownMax` уже передаются в `RenderSnapshot`, но нигде не отрисовываются.
-  - Добавить компактную дугу/микро-таймер отката рядом с глазом или виджетом осколков.
-- [ ] **Плавное снятие `shadowEffectShader` (`0x0010DDEC`) при выходе из `Shroud of Shadow`:**
-  - На диагностических скриншотах после `StopOpenStealth` ванильный шейдер `DA02ArmorShadow` ещё `~0.5–1.0 с` оставляет полностью чёрный силуэт персонажа, который визуально сливается с `Dark Mist` и мешает читать контур модели.
-  - Проверить ускорение/чистое снятие эффекта или более мягкую прозрачность в [PlayerVisualController.cpp](file:///D:/projects/ShadowsInTheDarkness/src/engine/PlayerVisualController.cpp).
+- [x] **Коллизия кольца зарядки `DARK MIST` с подписью `Detection Eye`** (подпись глаза скрывается при `darkMistHoldProgress > 0.005f`, радиус кольца расширен до `34.0f * eyeScale`).
+- [x] **DPI-масштабирование HUD на `1440p` / `4K`** (`EnableHudDpiScale=1`, база `1080p`, кламп `[0.75..2.0]`; требуется визуальная проверка соседства с `STB` / `TrueHUD` в игре).
+- [x] **Различимые PNG-иконки `Ambush Mark` и `Shadow Mark`** (+ ещё 6 настраиваемых PNG в `assets/Icons/` → `Data\SKSE\Plugins\ShadowsInTheDarkness\Icons\`, горячая перезагрузка `Reload Widget Icons`, масштабы `AmbushMarkScale` / `ShadowMarkScale`, `TintCustomIcons`).
+- [x] **Смягчение `brightGuard` на яркой брусчатке / снегу** в `D3D11DecalPass.cpp` (требуется живой тест в Вайтране).
+- [x] **Индикатор кулдауна ручного `Dark Mist` в HUD** (`EnableDarkMistCooldownWidget=1`, иконка + радиальная дуга + отцентрированный таймер).
+- [x] **Мгновенное снятие `DA02ArmorShadow` при выходе из `Shroud of Shadow`** (`addonAlpha = 0`, обнуление `fillColor`/`rimColor`/`baseFillAlpha`/`baseRimAlpha` в `PlayerVisualController.cpp`).

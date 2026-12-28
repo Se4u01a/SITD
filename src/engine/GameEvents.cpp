@@ -192,7 +192,8 @@ namespace SITD::Engine
         RE::InputEvent* const*              a_event,
         RE::BSTEventSource<RE::InputEvent*>*) override
       {
-        if (!a_event || !g_config || g_config->hotkeyScanCode == 0u) {
+        if (!a_event || !g_config ||
+            (g_config->hotkeyScanCode == 0u && g_config->darkMistHotkeyScanCode == 0u)) {
           return RE::BSEventNotifyControl::kContinue;
         }
 
@@ -201,7 +202,20 @@ namespace SITD::Engine
           const auto* btn = ev->AsButtonEvent();
           if (!btn) continue;
           if (btn->GetDevice() != RE::INPUT_DEVICE::kKeyboard) continue;
-          if (btn->GetIDCode() != g_config->hotkeyScanCode) continue;
+
+          const auto code = btn->GetIDCode();
+          if (g_config->darkMistHotkeyScanCode != 0u && code == g_config->darkMistHotkeyScanCode) {
+            if (btn->IsDown() && IsGameplayInputAllowed()) {
+              QueueOnMainThread([]() {
+                if (g_callbacks.onDarkMistHotkey) {
+                  g_callbacks.onDarkMistHotkey();
+                }
+              });
+            }
+            continue;
+          }
+
+          if (g_config->hotkeyScanCode == 0u || code != g_config->hotkeyScanCode) continue;
 
           // Always clear held state on key release even when a menu is open so the key never gets stuck.
           if (btn->IsUp() || !btn->IsPressed()) {

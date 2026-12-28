@@ -56,6 +56,11 @@ namespace SITD::Engine::SMF
     ok &= Resolve(dll, "ImDrawList_AddText_Vec2", g_api.addText);
     ok &= Resolve(dll, "ImDrawList_AddCallback", g_api.addCallback);
 
+    // Optional exports: HUD gracefully falls back to estimates / vector icons if absent.
+    (void)Resolve(dll, "ImDrawList_AddImage", g_api.addImage);
+    (void)Resolve(dll, "igCalcTextSize", g_api.calcTextSize);
+    (void)Resolve(dll, "igGetFontSize", g_api.getFontSize);
+
     ok &= Resolve(dll, "igText", g_api.text);
     ok &= Resolve(dll, "igSeparator", g_api.separator);
     ok &= Resolve(dll, "igCheckbox", g_api.checkbox);

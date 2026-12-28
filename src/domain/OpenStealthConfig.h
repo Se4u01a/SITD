@@ -208,6 +208,7 @@ namespace SITD::Domain
     float                darkMistCastCost{40.0f};
     float                darkMistCastCooldownSec{8.0f};
     bool                 darkMistCastAllowOutOfShroud{true};
+    std::uint32_t        darkMistHotkeyScanCode{0u};
 
     // [ShadowMark]
     bool  enableTurnSlowMark{true};
@@ -264,6 +265,12 @@ namespace SITD::Domain
     // [Visual]
     bool                 enableRenderer{true};
     std::string          rendererMode{"auto"};  // auto | d3d11 | imgui
+    bool                 useCustomWidgetIcons{true};
+    bool                 tintCustomIcons{true};
+    bool                 enableHudDpiScale{true};
+    float                ambushMarkScale{1.0f};
+    float                shadowMarkScale{1.0f};
+    bool                 enableDarkMistCooldownWidget{true};
     bool                 enableShadowWorld{true};
     float                shadowWorldDesaturation{0.72f};
     float                shadowWorldDarken{0.28f};

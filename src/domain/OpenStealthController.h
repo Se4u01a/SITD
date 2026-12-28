@@ -58,7 +58,8 @@ namespace SITD::Domain
     Killed    = 1,
     Escaped   = 2,
     LocalDuel = 3,
-    Timeout   = 4
+    Timeout   = 4,
+    Canceled  = 5
   };
 
   enum class ReflexSkipReason : std::uint8_t
@@ -250,6 +251,8 @@ namespace SITD::Domain
     StartResult OnHotkeyPress(const HotkeyPressContext& ctx, std::vector<Command>& outCommands);
     void        Stop(BreakReason reason, std::vector<Command>& outCommands);
     void        Reset(std::vector<Command>& outCommands);
+    // Immediately casts manual Dark Mist around playerPos (used by optional dedicated DarkMistHotkeyScanCode).
+    DarkMistCastRejectReason TryCastDarkMistImmediate(Vec3 playerPos, std::vector<Command>& outCommands);
 
     void Tick(const FrameInput& input, std::vector<Command>& outCommands);
 
