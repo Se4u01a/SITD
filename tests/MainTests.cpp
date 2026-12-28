@@ -5358,6 +5358,192 @@ DarkMistCloseVisionRadius=999.0
       EXPECT(!rngCtrl.GetDetectionEyeSnapshot().canEnterShroud);
     }
   }
+
+  void TestHighGroundOverlookAndRangedLookouts()
+  {
+    using namespace SITD::Domain;
+
+    // 1. Defaults, INI parsing, and sanitization for high-ground overlook & ranged bonus keys.
+    const OpenStealthConfig defaults{};
+    EXPECT(defaults.enableHighGroundVision);
+    EXPECT(NearlyEqual(defaults.highGroundMaxDrop, 850.0f));
+    EXPECT(NearlyEqual(defaults.highGroundRangePerDrop, 0.85f));
+    EXPECT(NearlyEqual(defaults.highGroundMaxRangeMult, 1.85f));
+    EXPECT(NearlyEqual(defaults.highGroundDeadZoneSlope, 0.55f));
+    EXPECT(NearlyEqual(defaults.rangedRadiusMult, 1.30f));
+    EXPECT(NearlyEqual(defaults.highGroundFarSpeedMult, 0.65f));
+
+    const auto parsed = ParseIniConfig(R"(
+[DetectionCircle]
+EnableHighGroundVision=0
+HighGroundMaxDrop=1200.0
+HighGroundRangePerDrop=1.10
+HighGroundMaxRangeMult=2.20
+HighGroundDeadZoneSlope=0.75
+RangedRadiusMult=1.45
+[AlertCone]
+HighGroundFarSpeedMult=0.50
+)");
+    EXPECT(!parsed.enableHighGroundVision);
+    EXPECT(NearlyEqual(parsed.highGroundMaxDrop, 1200.0f));
+    EXPECT(NearlyEqual(parsed.highGroundRangePerDrop, 1.10f));
+    EXPECT(NearlyEqual(parsed.highGroundMaxRangeMult, 2.20f));
+    EXPECT(NearlyEqual(parsed.highGroundDeadZoneSlope, 0.75f));
+    EXPECT(NearlyEqual(parsed.rangedRadiusMult, 1.45f));
+    EXPECT(NearlyEqual(parsed.highGroundFarSpeedMult, 0.50f));
+
+    const auto clamped = ParseIniConfig(R"(
+[DetectionCircle]
+HighGroundMaxDrop=9999.0
+HighGroundRangePerDrop=9.0
+HighGroundMaxRangeMult=9.0
+HighGroundDeadZoneSlope=-1.0
+RangedRadiusMult=0.2
+[AlertCone]
+HighGroundFarSpeedMult=5.0
+)");
+    EXPECT(NearlyEqual(clamped.highGroundMaxDrop, 2000.0f));
+    EXPECT(NearlyEqual(clamped.highGroundRangePerDrop, 2.5f));
+    EXPECT(NearlyEqual(clamped.highGroundMaxRangeMult, 3.0f));
+    EXPECT(NearlyEqual(clamped.highGroundDeadZoneSlope, 0.0f));
+    EXPECT(NearlyEqual(clamped.rangedRadiusMult, 1.0f));
+    EXPECT(NearlyEqual(clamped.highGroundFarSpeedMult, 1.0f));
+
+    // 2. RangedRadiusMult scales bow/crossbow lookout radius and still obeys HardMaxMultiplier.
+    OpenStealthConfig cfg{};
+    cfg.enableDynamicLighting = false;
+    cfg.closeActivationRatio  = 0.0f;
+    cfg.requireLostSightToEnter = false;
+    cfg.enableReflexWindow      = true;
+    const auto meleeR           = ComputeVisionDetectionRadius(30.0f, 10.0f, VisionZone::Main, false, cfg, 1.0f, false);
+    const auto rangedR          = ComputeVisionDetectionRadius(30.0f, 10.0f, VisionZone::Main, false, cfg, 1.0f, true);
+    EXPECT(NearlyEqual(meleeR.visualRadius, 390.0f));
+    EXPECT(NearlyEqual(rangedR.visualRadius, 390.0f * 1.30f));
+    const auto cappedR = ComputeVisionDetectionRadius(0.0f, 100.0f, VisionZone::Main, true, cfg, 1.0f, true);
+    EXPECT(NearlyEqual(cappedR.visualRadius, cfg.maxRadius * cfg.hardMaxMultiplier));
+
+    // 3. Flat / indoor guard (overlookDrop = 0.0f) at z=450 does NOT detect player at z=0 (no floor bleed).
+    {
+      OpenStealthController ctrl(cfg);
+      std::vector<Command>  cmds;
+      EXPECT(ctrl.ToggleHotkey(cmds, false) == StartResult::Accepted);
+      std::vector<EnemySample> enemies{
+        EnemySample{801u, 0u, {0.0f, 300.0f, 450.0f}, std::numbers::pi_v<float>, 10.0f, true, true, false, false, 0.0f},
+      };
+      FrameInput in{};
+      in.deltaSeconds   = 0.50f;
+      in.playerPosition = {0.0f, 0.0f, 0.0f};
+      in.playerSneak    = 30.0f;
+      in.enemies        = enemies;
+      ctrl.Tick(in, cmds);
+      EXPECT(NearlyEqual(ctrl.GetEnemyConeProgress(801u), 0.0f));
+    }
+
+    // 4. Fort-wall overlook guard (overlookDrop = 450, z=450, player at z=0):
+    //    upward capped, under-wall dead zone blind, main entrance detected slower, no close-activation HighAlert,
+    //    Strong Dark Mist zeroes overlook, Reflex escapes into dead zone, EnableHighGroundVision=0 disables expansion.
+    {
+      OpenStealthConfig hgCfg      = cfg;
+      hgCfg.closeActivationRatio   = 0.60f;
+      hgCfg.closeActivationGraceSeconds = 0.0f;
+      OpenStealthController ctrl(hgCfg);
+      std::vector<Command>  cmds;
+      EXPECT(ctrl.ToggleHotkey(cmds, false) == StartResult::Accepted);
+
+      // 4a. Upward vision stays strictly capped at base * 0.35 (player at z=750 -> dz=+300 > 136.5).
+      std::vector<EnemySample> wallGuard{
+        EnemySample{802u, 0u, {0.0f, 300.0f, 450.0f}, std::numbers::pi_v<float>, 10.0f, true, true, false, false, 450.0f},
+      };
+      FrameInput in{};
+      in.deltaSeconds   = 0.25f;
+      in.playerPosition = {0.0f, 0.0f, 750.0f};
+      in.playerSneak    = 30.0f;
+      in.enemies        = wallGuard;
+      ctrl.Tick(in, cmds);
+      EXPECT(NearlyEqual(ctrl.GetEnemyConeProgress(802u), 0.0f));
+      EXPECT(!ctrl.IsEnemyHighAlert(802u));
+
+      // 4b. Hugging wall base inside dead zone (dist2D=120 < 181.5) -> blind spot, cone stays 0.
+      wallGuard[0].position = {0.0f, 120.0f, 450.0f};
+      in.playerPosition     = {0.0f, 0.0f, 0.0f};
+      ctrl.Tick(in, cmds);
+      EXPECT(NearlyEqual(ctrl.GetEnemyConeProgress(802u), 0.0f));
+
+      // 4c. Main entrance (dist2D=620 > flatBase 390, <= expanded 696) -> detected with far fill speed mult 0.65.
+      wallGuard[0].position = {0.0f, 620.0f, 450.0f};
+      in.deltaSeconds       = 0.20f;
+      ctrl.Tick(in, cmds);
+      const float expectedBaseRate = ComputeVisionConeFillRate(30.0f, 620.0f, 696.0f, VisionZone::Main, false, hgCfg, 1.0f);
+      const float expectedProg     = expectedBaseRate * hgCfg.highGroundFarSpeedMult * 0.20f;
+      EXPECT(ctrl.GetEnemyConeProgress(802u) > 0.0f);
+      EXPECT(NearlyEqual(ctrl.GetEnemyConeProgress(802u), expectedProg, 0.005f));
+      EXPECT(NearlyEqual(ctrl.GetRenderFrame().enemies[0].effectiveRadius, 696.0f, 0.5f));
+      EXPECT(NearlyEqual(ctrl.GetRenderFrame().enemies[0].overlookDrop, 450.0f));
+
+      // 4d. Entering Shroud down at main entrance does NOT trigger close-activation High Alert.
+      OpenStealthController caCtrl(hgCfg);
+      cmds.clear();
+      EXPECT(caCtrl.ToggleHotkey(cmds, false) == StartResult::Accepted);
+      wallGuard[0].position = {0.0f, 200.0f, 450.0f};
+      in.deltaSeconds       = 0.10f;
+      caCtrl.Tick(in, cmds);
+      EXPECT(!caCtrl.IsEnemyHighAlert(802u));
+
+      // 4e. Inside Strong Dark Mist, overlookDrop is zeroed and radius is capped to DarkMistCloseVisionRadius.
+      OpenStealthConfig mistCfg = hgCfg;
+      mistCfg.enableDarkMist    = true;
+      mistCfg.darkMistCloseVisionRadius = 155.0f;
+      OpenStealthController mCtrl(mistCfg);
+      cmds.clear();
+      EXPECT(mCtrl.ToggleHotkey(cmds, false) == StartResult::Accepted);
+      cmds.clear();
+      EXPECT(mCtrl.TryCastDarkMistImmediate({0.0f, 620.0f, 450.0f}, cmds) == DarkMistCastRejectReason::None);
+      wallGuard[0].position = {0.0f, 620.0f, 450.0f};
+      mCtrl.Tick(in, cmds);
+      EXPECT(NearlyEqual(mCtrl.GetRenderFrame().enemies[0].overlookDrop, 0.0f));
+      EXPECT(mCtrl.GetRenderFrame().enemies[0].effectiveRadius <= 155.01f);
+
+      // 4f. Ducking into under-wall dead zone during active Reflex Window triggers ReflexOutcome::Escaped.
+      OpenStealthConfig rfCfg = cfg;
+      rfCfg.enableReflexWindow = true;
+      OpenStealthController rfCtrl(rfCfg);
+      cmds.clear();
+      EXPECT(rfCtrl.ToggleHotkey(cmds, false) == StartResult::Accepted);
+      wallGuard[0].position = {0.0f, 620.0f, 450.0f};
+      in.deltaSeconds       = 1.0f;
+      in.realDeltaSeconds   = 1.0f;
+      for (int i = 0; i < 4 && !rfCtrl.IsReflexActive(); ++i) {
+        cmds.clear();
+        rfCtrl.Tick(in, cmds);
+      }
+      EXPECT(rfCtrl.IsReflexActive());
+      wallGuard[0].position = {0.0f, 120.0f, 450.0f};  // inside dead zone 181.5
+      in.deltaSeconds       = 0.05f;
+      in.realDeltaSeconds   = 0.05f;
+      cmds.clear();
+      rfCtrl.Tick(in, cmds);
+      EXPECT(!rfCtrl.IsReflexActive());
+      bool sawEscaped = false;
+      for (const auto& c : cmds) {
+        if (c.type == CommandType::ExitReflexWindow && c.reflexOutcome == ReflexOutcome::Escaped) {
+          sawEscaped = true;
+        }
+      }
+      EXPECT(sawEscaped);
+
+      // 4g. EnableHighGroundVision = 0 disables overlook expansion cleanly.
+      OpenStealthConfig offCfg     = cfg;
+      offCfg.enableHighGroundVision = false;
+      OpenStealthController offCtrl(offCfg);
+      cmds.clear();
+      EXPECT(offCtrl.ToggleHotkey(cmds, false) == StartResult::Accepted);
+      wallGuard[0].position = {0.0f, 620.0f, 450.0f};
+      in.deltaSeconds       = 0.25f;
+      offCtrl.Tick(in, cmds);
+      EXPECT(NearlyEqual(offCtrl.GetEnemyConeProgress(802u), 0.0f));
+      EXPECT(NearlyEqual(offCtrl.GetRenderFrame().enemies[0].overlookDrop, 0.0f));
+    }
+  }
 }  // namespace
 
 int main()
@@ -5399,6 +5585,7 @@ int main()
   TestCustomWidgetConfigImmediateMistAndReflexCanceled();
   TestTwoTierDarkMistSystem();
   TestShroudQoLTimerNoCdAirSwingHoldCancelAndKillMist();
+  TestHighGroundOverlookAndRangedLookouts();
 
   std::cout << "ShadowsInTheDarkness.Tests: " << g_passed << " assertions passed, " << g_failed << " failed\n";
   return g_failed == 0 ? 0 : 1;

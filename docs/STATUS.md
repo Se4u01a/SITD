@@ -1,7 +1,7 @@
 # Status — ShadowsInTheDarkness (`SITD`)
 
 ## Быстрое восстановление контекста (Handover)
-- **Текущая веха:** `QoL Shroud & Kill Mist` (`DONE`, собрано и покрыто автотестами; ожидает ручной проверки в игре) — убран КД после `TimerExpired`, взмахи кинжалом по воздуху не срывают `Shroud`, добровольный выход удержанием `X` на `1.0 с` (индикатор `EXIT SHROUD`), а убийство любого врага создаёт слабую дымку `Dark Mist` с `1.25 с` окном сброса глаза обнаружения для входа в `Shroud`.
+- **Текущая веха:** `High-Ground Overlook & Ranged Lookouts` (`DONE`, собрано и покрыто автотестами; ожидает ручной проверки в игре) — умный обзор с возвышенностей (стены/башни без протекания сквозь полы), мёртвая зона под стеной, замедленный дальний сектор и `+30%` радиус дальнобойным врагам; честная обрезка конусов по геометрии стен добавлена в [PLAN.md](PLAN.md) (`Этап 14`).
 - **Автономность:** `ShadowsInTheDarkness.dll` полностью независим от `SOF9.dll` / `SOF9.esp` и от `WizardingTraversal.esl` (использует собственный минимальный `ShadowsInTheDarkness.esl`, 0 слотов ESP, мастер только `Skyrim.esm`).
 - **Единая команда проверки:** `.\tools\Dev.ps1 check`
 - **Блокеры:** нет.
@@ -13,7 +13,7 @@
   - Добавлен Papyrus API: `scripts/Source/ShadowsInTheDarkness.psc` + скомпилирован `scripts/ShadowsInTheDarkness.pex` (`StartOpenStealth`, `StopOpenStealth`, `ToggleOpenStealth`, `IsOpenStealthActive`, `GetRemainingDuration`, `GetRemainingCooldown`, `GetMaxThreatProgress`, `IsAmbushWindowOpen`), зарегистрирован через `SKSE::GetPapyrusInterface()->Register(...)` в `src/Plugin.cpp`.
   - Добавлен 5-й инвариант `papyrus_sync` в `tools/VerifyInvariants.py`, команда `.\tools\Dev.ps1 papyrus` и деплой/упаковка `Scripts/ShadowsInTheDarkness.pex` + `Scripts/Source/ShadowsInTheDarkness.psc`.
 - **Фактически запущенные автоматические проверки:**
-  - `.\tools\Dev.ps1 check` — **5/5 инвариантов пройдено**, сборка всех 3 таргетов под `/W4 /WX` (0 ошибок, 0 предупреждений), `ShadowsInTheDarkness.Tests` (**1865 assertions passed, 0 failed**).
+  - `.\tools\Dev.ps1 check` — **5/5 инвариантов пройдено**, сборка всех 3 таргетов под `/W4 /WX` (0 ошибок, 0 предупреждений), `ShadowsInTheDarkness.Tests` (**1911 assertions passed, 0 failed**).
 
 ## Подтверждено в реальной / ручной проверке (Skyrim SE `1.5.97`, MO2 `SBORKA`)
 - Прогоны #1–#5 (Этапы 3.1–4.1 + визуал): подтверждены работа хуков, D3D11 постпроцесса, десатурации, мультипликативного освещения земли, тени-фантома, проверки меча и `Shadow Dash`.
@@ -61,6 +61,10 @@
     - `BreakOnAirDaggerSwing=0` — промахи кинжалом по воздуху не снимают `Shroud` и сохраняют `Ambush`; выход происходит только на реальном попадании (`TryConsumeAmbushHit`) или `Shadow Blink`.
     - `ShroudCancelHoldDuration=1.0` — удержание `X` в `Shroud` на `1.0 с` (`realDt`, мёртвая зона `0.18 с`, защита от удержания на входе и `X+X`, кольцо `EXIT SHROUD` вокруг глаза) добровольно завершает режим (`ManualToggle`).
     - Убийство **любого** врага при `DarkMistWeakOnKill=1` создаёт слабую дымку `Dark Mist` (`210 u`) и включает `1.25 с` окно сброса глаза внутри тумана (с мгновенным `Detected -> LostSight`), чтобы игрок успел нажать `X` и войти в `Shroud`.
+  - **Умный обзор с возвышенности (`High-Ground Overlook`) и бонус лучников (`RangedRadiusMult = 1.30`, собрано и покрыто автотестами; ожидает проверки в игре):**
+    - `HavokRayQueries::ProbeOverlookDrop` (4 проверки впереди взгляда, кэш `0.65 с`, лимит `3` актора/кадр) определяет обрывы/стены без протекания сквозь полы внутри помещений; `VerticalUpRatio = 0.35` не меняется.
+    - Внизу добавляется дальность (`HighGroundRangePerDrop = 0.85`, кап `HighGroundMaxRangeMult = 1.85`), слепая зона прямо под стеной (`HighGroundDeadZoneSlope = 0.55`, включая `ReflexOutcome::Escaped` и вырезку в `D3D11DecalPass`) и замедление заполнения в дальней зоне (`HighGroundFarSpeedMult = 0.65`).
+    - Луки и арбалеты дают `+30%` к базовому радиусу обнаружения; честная обрезка конусов по геометрии стен запланирована в `Этапе 14` ([PLAN.md](PLAN.md)).
 
 ## Следующие шаги
 1. Проверить обновлённую сборку в игре (центрирование HUD, PNG-иконки, КД `Dark Mist`, `DarkMistHotkeyScanCode`, `DA02ArmorShadow` после выхода из `Shroud`) вместе с оставшимися пунктами [MANUAL_TEST_CHECKLIST.md](MANUAL_TEST_CHECKLIST.md).

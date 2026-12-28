@@ -3,6 +3,7 @@
 
 #include "engine/HavokRayQueries.h"
 #include "domain/DarkMist.h"
+#include "domain/DetectionFormula.h"
 
 #include <algorithm>
 #include <cmath>
@@ -87,6 +88,19 @@ namespace SITD::Engine
       const float h = actor->GetHeading(false);
       return std::isfinite(h) ? h : actor->GetAngleZ();
     }
+
+    bool IsActorRanged(const RE::Actor* actor) noexcept
+    {
+      if (!actor) {
+        return false;
+      }
+      auto isBowOrCrossbow = [](const RE::TESForm* form) noexcept -> bool {
+        if (!form) return false;
+        const auto* weap = form->As<RE::TESObjectWEAP>();
+        return weap && (weap->IsBow() || weap->IsCrossbow());
+      };
+      return isBowOrCrossbow(actor->GetEquippedObject(false)) || isBowOrCrossbow(actor->GetEquippedObject(true));
+    }
   }  // namespace
 
   bool EnemySensor::HasGeometricLOS(RE::bhkWorld* world, RE::Actor* source, RE::Actor* target)
@@ -98,7 +112,8 @@ namespace SITD::Engine
     RE::PlayerCharacter*              player,
     float                             dt,
     float                             scanRadius,
-    std::vector<Domain::EnemySample>& outSamples)
+    std::vector<Domain::EnemySample>& outSamples,
+    float                             highGroundMaxDrop)
   {
     outSamples.clear();
     if (!player) {
@@ -113,18 +128,20 @@ namespace SITD::Engine
     const float safeDt = (std::isfinite(dt) && dt > 0.0f) ? dt : 0.0f;
     for (auto& [id, entry] : losCache_) {
       entry.age += safeDt;
+      entry.overlookAge += safeDt;
       entry.seen = false;
     }
 
     const auto         playerHandle = player->GetHandle();
     const RE::NiPoint3 playerPos    = player->GetPosition();
     const float        radiusSq     = scanRadius * scanRadius;
-    auto*              parentCell = player->GetParentCell();
-    RE::bhkWorld*      world      = parentCell ? parentCell->GetbhkWorld() : nullptr;
+    auto*              parentCell   = player->GetParentCell();
+    RE::bhkWorld*      world        = parentCell ? parentCell->GetbhkWorld() : nullptr;
 
     std::unordered_map<const RE::CombatGroup*, std::uint32_t> fallbackGroupIds;
     std::uint32_t                                             nextFallbackGroupId = 0xF0000001u;
     std::uint32_t                                             raycastsUsed        = 0u;
+    std::uint32_t                                             overlooksUsed       = 0u;
 
     outSamples.reserve(32);
 
@@ -170,6 +187,29 @@ namespace SITD::Engine
       }
       hasLOS = cacheIt->second.hasLOS;
 
+      const float facingYaw = GetActorFacingYaw(actor);
+      float       overlookDrop = 0.0f;
+      if (highGroundMaxDrop > 90.0f && world) {
+        const float dxO = actorPos.x - cacheIt->second.lastOverlookPos.x;
+        const float dyO = actorPos.y - cacheIt->second.lastOverlookPos.y;
+        const float dzO = actorPos.z - cacheIt->second.lastOverlookPos.z;
+        const float movedDistSq = dxO * dxO + dyO * dyO + dzO * dzO;
+        const bool  yawChanged =
+          std::fabs(Domain::WrapAnglePi(facingYaw - cacheIt->second.lastOverlookYaw)) > 0.22f;
+        const bool needOverlook = isNew || cacheIt->second.overlookAge >= kOverlookRefreshIntervalSec ||
+                                  movedDistSq > (40.0f * 40.0f) || yawChanged;
+        if (needOverlook && overlooksUsed < kMaxOverlookActorsPerFrame) {
+          cacheIt->second.overlookDrop    = HavokRayQueries::ProbeOverlookDrop(world, actor, facingYaw, highGroundMaxDrop);
+          cacheIt->second.overlookAge     = 0.0f;
+          cacheIt->second.lastOverlookPos = ToVec3(actorPos);
+          cacheIt->second.lastOverlookYaw = facingYaw;
+          ++overlooksUsed;
+        }
+        overlookDrop = cacheIt->second.overlookDrop;
+      } else {
+        cacheIt->second.overlookDrop = 0.0f;
+      }
+
       const bool isInCombat          = IsActorInCombatWithPlayer(actor, playerHandle);
       const bool isHostileOrInCombat = isInCombat || actor->IsHostileToActor(player);
 
@@ -177,11 +217,13 @@ namespace SITD::Engine
         .actorFormId         = formId,
         .combatGroupId       = groupId,
         .position            = ToVec3(actorPos),
-        .facingYawRad        = GetActorFacingYaw(actor),
+        .facingYawRad        = facingYaw,
         .level               = static_cast<float>(actor->GetLevel()),
         .hasLOS              = hasLOS,
         .isHostileOrInCombat = isHostileOrInCombat,
         .isInCombat          = isInCombat,
+        .isRanged            = IsActorRanged(actor),
+        .overlookDrop        = overlookDrop,
       });
     }
 

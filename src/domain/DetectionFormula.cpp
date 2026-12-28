@@ -54,11 +54,62 @@ namespace SITD::Domain
     return safeLevel >= (safeSneak + cfg.highLevelThreshold);
   }
 
+  float ComputeEffectiveVerticalDown(
+    float                    baseRadius,
+    float                    overlookDrop,
+    const OpenStealthConfig& cfg) noexcept
+  {
+    const float baseDown = baseRadius * std::max(0.0f, cfg.verticalDownRatio);
+    if (!cfg.enableHighGroundVision || !std::isfinite(overlookDrop) || overlookDrop <= 1.0f) {
+      return baseDown;
+    }
+    const float clampedDrop = std::min(overlookDrop, std::max(0.0f, cfg.highGroundMaxDrop));
+    return std::max(baseDown, clampedDrop + 65.0f);
+  }
+
+  float ComputeHighGroundDeadZoneRadius(
+    float                    enemyZ,
+    float                    targetZ,
+    float                    overlookDrop,
+    const OpenStealthConfig& cfg) noexcept
+  {
+    if (!cfg.enableHighGroundVision || cfg.highGroundDeadZoneSlope <= 0.0f ||
+        !std::isfinite(overlookDrop) || overlookDrop <= 1.0f ||
+        !std::isfinite(enemyZ) || !std::isfinite(targetZ)) {
+      return 0.0f;
+    }
+    const float drop = std::min(
+      std::max(0.0f, enemyZ - targetZ),
+      std::min(overlookDrop, std::max(0.0f, cfg.highGroundMaxDrop)));
+    return std::max(0.0f, drop - 120.0f) * cfg.highGroundDeadZoneSlope;
+  }
+
+  float ComputeHighGroundExpandedRadius(
+    float                    baseRadius,
+    float                    enemyZ,
+    float                    targetZ,
+    float                    overlookDrop,
+    const OpenStealthConfig& cfg) noexcept
+  {
+    if (!cfg.enableHighGroundVision || !std::isfinite(baseRadius) || baseRadius <= 0.0f ||
+        !std::isfinite(overlookDrop) || overlookDrop <= 1.0f ||
+        !std::isfinite(enemyZ) || !std::isfinite(targetZ)) {
+      return std::max(0.0f, baseRadius);
+    }
+    const float drop = std::min(
+      std::max(0.0f, enemyZ - targetZ),
+      std::min(overlookDrop, std::max(0.0f, cfg.highGroundMaxDrop)));
+    const float bonus = std::max(0.0f, drop - 90.0f) * std::max(0.0f, cfg.highGroundRangePerDrop);
+    const float cap   = baseRadius * std::max(1.0f, cfg.highGroundMaxRangeMult);
+    return std::min(baseRadius + bonus, cap);
+  }
+
   bool IsWithinVerticalRange(
     float                    enemyZ,
     float                    playerZ,
     float                    effectiveRadius,
-    const OpenStealthConfig& cfg) noexcept
+    const OpenStealthConfig& cfg,
+    float                    overlookDrop) noexcept
   {
     if (!std::isfinite(enemyZ) || !std::isfinite(playerZ) || !std::isfinite(effectiveRadius) ||
         effectiveRadius <= 0.0f) {
@@ -66,7 +117,7 @@ namespace SITD::Domain
     }
     const float dz      = playerZ - enemyZ;
     const float maxUp   = effectiveRadius * std::max(0.0f, cfg.verticalUpRatio);
-    const float maxDown = effectiveRadius * std::max(0.0f, cfg.verticalDownRatio);
+    const float maxDown = ComputeEffectiveVerticalDown(effectiveRadius, overlookDrop, cfg);
     return dz <= maxUp && dz >= -maxDown;
   }
 
@@ -129,7 +180,8 @@ namespace SITD::Domain
     bool                     isBehindEnemy,
     bool                     isHighAlert,
     const OpenStealthConfig& cfg,
-    float                    lightRadiusMult) noexcept
+    float                    lightRadiusMult,
+    bool                     isRanged) noexcept
   {
     const float safeSneak = std::isfinite(playerSneak) ? std::max(0.0f, playerSneak) : 0.0f;
     const float safeLevel = std::isfinite(enemyLevel) ? std::max(0.0f, enemyLevel) : 0.0f;
@@ -141,11 +193,12 @@ namespace SITD::Domain
     const bool  isHighLevel = IsHighLevelEnemy(safeLevel, safeSneak, cfg);
     const float mHighLevel  = isHighLevel ? cfg.highLevelRadiusMult : 1.0f;
     const float mAlert      = isHighAlert ? cfg.highAlertRadiusMult : 1.0f;
+    const float mRanged     = isRanged ? std::max(1.0f, cfg.rangedRadiusMult) : 1.0f;
     const float hardMax     = cfg.maxRadius * cfg.hardMaxMultiplier;
     const float minBound    = cfg.minRadius * std::min(1.0f, safeLight);
     const float maxBound    = hardMax * std::max(1.0f, safeLight);
 
-    const float visualRadius    = std::clamp(clampedRadius * mHighLevel * mAlert * safeLight, minBound, maxBound);
+    const float visualRadius    = std::clamp(clampedRadius * mHighLevel * mAlert * mRanged * safeLight, minBound, maxBound);
     const float mFacing         = isBehindEnemy ? cfg.backRadiusMult : 1.0f;
     const float effectiveRadius = std::clamp(visualRadius * mFacing, minBound, maxBound);
 
@@ -162,9 +215,10 @@ namespace SITD::Domain
     VisionZone               zone,
     bool                     isHighAlert,
     const OpenStealthConfig& cfg,
-    float                    lightRadiusMult) noexcept
+    float                    lightRadiusMult,
+    bool                     isRanged) noexcept
   {
-    auto        result    = ComputeDetectionRadius(playerSneak, enemyLevel, false, isHighAlert, cfg, lightRadiusMult);
+    auto        result    = ComputeDetectionRadius(playerSneak, enemyLevel, false, isHighAlert, cfg, lightRadiusMult, isRanged);
     const float safeLight = (std::isfinite(lightRadiusMult) && lightRadiusMult > 0.05f) ? lightRadiusMult : 1.0f;
     const float hardMax   = cfg.maxRadius * cfg.hardMaxMultiplier;
     const float minBound  = cfg.minRadius * std::min(1.0f, safeLight);

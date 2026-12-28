@@ -43,4 +43,12 @@ namespace SITD::Engine::HavokRayQueries
     float         maxAbsDelta,
     float&        outZ,
     RE::Actor*    ignoreActor = nullptr);
+
+  // Probes forward along facingYawRad to detect high-ground overlooks (fort walls, towers, balconies).
+  // Returns the maximum visible downward drop (>= 90u, clamped to maxDrop), or 0.0f on flat/indoor floors.
+  [[nodiscard]] float ProbeOverlookDrop(
+    RE::bhkWorld* world,
+    RE::Actor*    actor,
+    float         facingYawRad,
+    float         maxDrop);
 }  // namespace SITD::Engine::HavokRayQueries

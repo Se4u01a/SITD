@@ -631,15 +631,25 @@ namespace SITD::Domain
               sZone,
               IsEnemyHighAlert(spotterSample->actorFormId),
               config_,
-              lightRadiusMult_);
-            const Vec3 sEye{spotterSample->position.x, spotterSample->position.y, spotterSample->position.z + 110.0f};
-            const bool sInMist = darkMist_.IsPointInsideStrong(spotterSample->position) || darkMist_.IsPointInsideStrong(sEye);
-            float      effR    = sRadii.effectiveRadius * (sInMist ? config_.darkMistInsideRadiusMult : 1.0f);
+              lightRadiusMult_,
+              spotterSample->isRanged);
+            const Vec3  sEye{spotterSample->position.x, spotterSample->position.y, spotterSample->position.z + 110.0f};
+            const bool  sInMist = darkMist_.IsPointInsideStrong(spotterSample->position) || darkMist_.IsPointInsideStrong(sEye);
+            float       effR    = sRadii.effectiveRadius * (sInMist ? config_.darkMistInsideRadiusMult : 1.0f);
             if (sInMist && config_.darkMistCloseVisionRadius > 0.0f) {
               effR = std::min(effR, config_.darkMistCloseVisionRadius);
             }
-            if (!sCanSee || effR <= 0.0f || sDist2D > effR * 1.05f ||
-                !IsWithinVerticalRange(spotterSample->position.z, input.playerPosition.z, effR, config_) ||
+            const float sOverlook = (!config_.enableHighGroundVision || sInMist)
+                                      ? 0.0f
+                                      : std::clamp(spotterSample->overlookDrop, 0.0f, config_.highGroundMaxDrop);
+            const float sBaseEffR     = effR;
+            const float sExpandedEffR = ComputeHighGroundExpandedRadius(
+              sBaseEffR, spotterSample->position.z, input.playerPosition.z, sOverlook, config_);
+            const float sDeadZoneR = ComputeHighGroundDeadZoneRadius(
+              spotterSample->position.z, input.playerPosition.z, sOverlook, config_);
+            if (!sCanSee || sExpandedEffR <= 0.0f || sDist2D > sExpandedEffR * 1.05f ||
+                (sDeadZoneR > 1.0f && sDist2D < sDeadZoneR * 0.95f) ||
+                !IsWithinVerticalRange(spotterSample->position.z, input.playerPosition.z, sBaseEffR, config_, sOverlook) ||
                 !spotterSample->hasLOS) {
               escapedSpotter = true;
             }
@@ -924,7 +934,7 @@ namespace SITD::Domain
       if (runCloseCheck && canSeeZone && effectiveLOS && config_.highAlertDuration > 0.0f &&
           config_.closeActivationRatio > 0.0f) {
         const auto baseRadii = ComputeVisionDetectionRadius(
-          input.playerSneak, enemy.level, zone, track.highAlertRemaining > 0.0f, config_, lightRadiusMult_);
+          input.playerSneak, enemy.level, zone, track.highAlertRemaining > 0.0f, config_, lightRadiusMult_, enemy.isRanged);
         float closeRadius = baseRadii.effectiveRadius * mistRadMult * config_.closeActivationRatio;
         if (enemyInMist && config_.darkMistCloseVisionRadius > 0.0f) {
           closeRadius = std::min(closeRadius, config_.darkMistCloseVisionRadius);
@@ -940,7 +950,7 @@ namespace SITD::Domain
 
       const bool isHighAlert = track.highAlertRemaining > 0.0f;
       auto       radii       = ComputeVisionDetectionRadius(
-        input.playerSneak, enemy.level, zone, isHighAlert, config_, lightRadiusMult_);
+        input.playerSneak, enemy.level, zone, isHighAlert, config_, lightRadiusMult_, enemy.isRanged);
       radii.visualRadius *= mistRadMult;
       radii.effectiveRadius *= mistRadMult;
       if (enemyInMist && config_.darkMistCloseVisionRadius > 0.0f) {
@@ -948,24 +958,38 @@ namespace SITD::Domain
         radii.effectiveRadius = std::min(radii.effectiveRadius, config_.darkMistCloseVisionRadius);
       }
 
+      const float effOverlook = (!config_.enableHighGroundVision || enemyInMist)
+                                  ? 0.0f
+                                  : std::clamp(enemy.overlookDrop, 0.0f, config_.highGroundMaxDrop);
+      const float baseEffR     = radii.effectiveRadius;
+      const float expandedEffR = ComputeHighGroundExpandedRadius(
+        baseEffR, enemy.position.z, input.playerPosition.z, effOverlook, config_);
+      const float deadZoneR = ComputeHighGroundDeadZoneRadius(
+        enemy.position.z, input.playerPosition.z, effOverlook, config_);
+
       if (mistBlocksLOS || enemy.actorFormId == reflexCanceledSpotterId) {
         track.coneProgress = 0.0f;
       } else if (reflexActive_ && config_.reflexFreezeOtherCones) {
         // Freeze cone growth/decay during Last-Chance Reflex Window.
       } else if (
-        detectDt > 0.0f && canSeeZone && radii.effectiveRadius > 0.0f && dist2D <= radii.effectiveRadius &&
-        IsWithinVerticalRange(enemy.position.z, input.playerPosition.z, radii.effectiveRadius, config_) &&
+        detectDt > 0.0f && canSeeZone && expandedEffR > 0.0f && dist2D <= expandedEffR &&
+        dist2D >= deadZoneR &&
+        IsWithinVerticalRange(enemy.position.z, input.playerPosition.z, baseEffR, config_, effOverlook) &&
         effectiveLOS) {
         track.coneYawRad = ComputeHeadingYaw(enemy.position, input.playerPosition);
-        const float rate = ComputeVisionConeFillRate(
-          input.playerSneak, dist2D, radii.effectiveRadius, zone, isHighAlert, config_, lightFillMult_);
+        float rate       = ComputeVisionConeFillRate(
+          input.playerSneak, dist2D, expandedEffR, zone, isHighAlert, config_, lightFillMult_);
+        if (expandedEffR > baseEffR + 1.0f && dist2D > baseEffR) {
+          rate *= config_.highGroundFarSpeedMult;
+        }
         track.coneProgress = std::min(1.0f, track.coneProgress + rate * detectDt);
         if (track.coneProgress >= 1.0f && !detector) {
-          detector          = &enemy;
-          detectorDist      = dist2D;
-          detectorRadii     = radii;
-          detectorHighAlert = isHighAlert;
-          detectorBehind    = isBehind;
+          detector                       = &enemy;
+          detectorDist                   = dist2D;
+          detectorRadii                  = radii;
+          detectorRadii.effectiveRadius  = expandedEffR;
+          detectorHighAlert              = isHighAlert;
+          detectorBehind                 = isBehind;
         }
       } else {
         // Freeze coneYawRad and smoothly decay coneProgress (also covers slipping behind enemy into blind spot).
@@ -979,7 +1003,7 @@ namespace SITD::Domain
         .position            = enemy.position,
         .facingYawRad        = enemy.facingYawRad,
         .visualRadius        = radii.visualRadius,
-        .effectiveRadius     = radii.effectiveRadius,
+        .effectiveRadius     = expandedEffR,
         .coneProgress        = track.coneProgress,
         .coneYawRad          = track.coneYawRad,
         .coneHalfAngleDeg    = config_.coneHalfAngleDeg,
@@ -990,6 +1014,8 @@ namespace SITD::Domain
         .isInCombat          = enemy.isInCombat,
         .isBehindEnemy       = isBehind,
         .isReflexSpotter     = (reflexActive_ && enemy.actorFormId == reflexSpotterFormId_),
+        .overlookDrop        = effOverlook,
+        .isRanged            = enemy.isRanged,
       });
     }
 

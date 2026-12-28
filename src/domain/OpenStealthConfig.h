@@ -74,6 +74,12 @@ namespace SITD::Domain
     float closeActivationGraceSeconds{0.80f};
     float verticalUpRatio{0.35f};
     float verticalDownRatio{0.35f};
+    bool  enableHighGroundVision{true};
+    float highGroundMaxDrop{850.0f};
+    float highGroundRangePerDrop{0.85f};
+    float highGroundMaxRangeMult{1.85f};
+    float highGroundDeadZoneSlope{0.55f};
+    float rangedRadiusMult{1.30f};
     float scanRadius{2600.0f};
 
     // [Lighting]
@@ -95,6 +101,7 @@ namespace SITD::Domain
     float backSpeedMult{0.50f};
     float sneakSlowdownFactor{0.45f};
     float maxProximityMult{1.60f};
+    float highGroundFarSpeedMult{0.65f};
 
     // [Ambush]
     bool        applySneakAttack{true};

@@ -178,6 +178,8 @@ namespace SITD::Domain
     bool          hasLOS{false};
     bool          isHostileOrInCombat{false};
     bool          isInCombat{false};
+    bool          isRanged{false};
+    float         overlookDrop{0.0f};
   };
 
   struct CrosshairTargetSample

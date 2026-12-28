@@ -571,6 +571,10 @@ namespace SITD::Engine
           next.d3d11Frame.visionConeOnly             = config.visionConeOnly;
           next.d3d11Frame.verticalUpRatio            = config.verticalUpRatio;
           next.d3d11Frame.verticalDownRatio          = config.verticalDownRatio;
+          next.d3d11Frame.enableHighGroundVision     = config.enableHighGroundVision;
+          next.d3d11Frame.highGroundRangePerDrop     = config.highGroundRangePerDrop;
+          next.d3d11Frame.highGroundMaxRangeMult     = config.highGroundMaxRangeMult;
+          next.d3d11Frame.highGroundDeadZoneSlope    = config.highGroundDeadZoneSlope;
           next.d3d11Frame.dynResScaleX               = dynX;
           next.d3d11Frame.dynResScaleY               = dynY;
 
@@ -598,6 +602,7 @@ namespace SITD::Engine
               .flags            = static_cast<float>(bits),
               .facingYawRad     = enemy.facingYawRad,
               .visualAlphaScale = npcAlpha,
+              .overlookDrop     = enemy.overlookDrop,
             };
           }
           next.d3d11Frame.enemyCount = gpuIdx;

@@ -44,11 +44,27 @@ namespace SITD::Domain
   [[nodiscard]] float WrapAnglePi(float angleRad) noexcept;
 
   [[nodiscard]] bool IsHighLevelEnemy(float enemyLevel, float playerSneak, const OpenStealthConfig& cfg) noexcept;
+  [[nodiscard]] float ComputeEffectiveVerticalDown(
+    float                    baseRadius,
+    float                    overlookDrop,
+    const OpenStealthConfig& cfg) noexcept;
+  [[nodiscard]] float ComputeHighGroundDeadZoneRadius(
+    float                    enemyZ,
+    float                    targetZ,
+    float                    overlookDrop,
+    const OpenStealthConfig& cfg) noexcept;
+  [[nodiscard]] float ComputeHighGroundExpandedRadius(
+    float                    baseRadius,
+    float                    enemyZ,
+    float                    targetZ,
+    float                    overlookDrop,
+    const OpenStealthConfig& cfg) noexcept;
   [[nodiscard]] bool IsWithinVerticalRange(
     float                    enemyZ,
     float                    playerZ,
     float                    effectiveRadius,
-    const OpenStealthConfig& cfg) noexcept;
+    const OpenStealthConfig& cfg,
+    float                    overlookDrop = 0.0f) noexcept;
   [[nodiscard]] bool IsPlayerBehindEnemy(Vec3 enemyPos, float enemyYawRad, Vec3 playerPos) noexcept;
   [[nodiscard]] VisionZone ClassifyVisionZone(
     Vec3                     enemyPos,
@@ -66,7 +82,8 @@ namespace SITD::Domain
     bool                     isBehindEnemy,
     bool                     isHighAlert,
     const OpenStealthConfig& cfg,
-    float                    lightRadiusMult = 1.0f) noexcept;
+    float                    lightRadiusMult = 1.0f,
+    bool                     isRanged        = false) noexcept;
 
   [[nodiscard]] DetectionRadiusResult ComputeVisionDetectionRadius(
     float                    playerSneak,
@@ -74,7 +91,8 @@ namespace SITD::Domain
     VisionZone               zone,
     bool                     isHighAlert,
     const OpenStealthConfig& cfg,
-    float                    lightRadiusMult = 1.0f) noexcept;
+    float                    lightRadiusMult = 1.0f,
+    bool                     isRanged        = false) noexcept;
 
   [[nodiscard]] float ComputeConeFillRate(
     float                    playerSneak,

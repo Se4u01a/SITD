@@ -645,7 +645,9 @@ namespace
         player, g_runtime->activeAnchor, g_runtime->config.scanRadius);
     }
     if (g_runtime->controller.IsActive()) {
-      g_runtime->sensor.Scan(player, dt, g_runtime->config.scanRadius, g_runtime->scratchSamples);
+      const float maxDrop =
+        g_runtime->config.enableHighGroundVision ? g_runtime->config.highGroundMaxDrop : 0.0f;
+      g_runtime->sensor.Scan(player, dt, g_runtime->config.scanRadius, g_runtime->scratchSamples, maxDrop);
     } else {
       g_runtime->scratchSamples.clear();
       worldDetection = g_runtime->sensor.SampleWorldDetection(

@@ -57,7 +57,7 @@ struct EnemyData
 {
     float4 relPosAndRadius; // xyz = enemyPos - camPos (at actor feet), w = visualRadius
     float4 coneAndFlags;    // x = coneProgress, y = coneYawRad, z = halfAngleRad, w = bitmask
-    float4 facingAndPad;    // x = facingYawRad, y = visualAlphaScale
+    float4 facingAndPad;    // x = facingYawRad, y = visualAlphaScale, z = overlookDrop
 };
 
 cbuffer DecalCB : register(b0)
@@ -153,11 +153,14 @@ float4 PSMain(VSOut input) : SV_Target
                 float  accumBoost   = 0.0;
                 float  maxConeAlpha = 0.0;
 
-                float mainHalf      = g_VisionParams.x;
-                float totalHalf     = max(mainHalf, g_VisionParams.y);
-                float coneOnly      = g_VisionParams.w;
-                float vUpRatio      = max(0.05, g_VerticalParams.x);
-                float vDownRatio    = max(0.05, g_VerticalParams.y);
+                float mainHalf        = g_VisionParams.x;
+                float totalHalf       = max(mainHalf, g_VisionParams.y);
+                float coneOnly        = g_VisionParams.w;
+                float vUpRatio        = max(0.05, g_VerticalParams.x);
+                float vDownRatio      = max(0.05, g_VerticalParams.y);
+                float hgRangePerDrop  = max(0.0, g_VerticalParams.z);
+                float hgMaxRangeMult  = max(1.0, g_VerticalParams.w);
+                float hgDeadZoneSlope = max(0.0, g_VignetteParams.z);
 
                 float mistGroundSuppress = 0.0;
                 [unroll]
@@ -177,18 +180,23 @@ float4 PSMain(VSOut input) : SV_Target
                 [loop]
                 for (uint i = 0; i < count; ++i)
                 {
-                    float3 enemyRel = g_Enemies[i].relPosAndRadius.xyz;
-                    float  radius   = g_Enemies[i].relPosAndRadius.w;
-                    float3 delta    = relPos - enemyRel;
+                    float3 enemyRel     = g_Enemies[i].relPosAndRadius.xyz;
+                    float  radius       = g_Enemies[i].relPosAndRadius.w;
+                    float  overlookDrop = max(0.0, g_Enemies[i].facingAndPad.z);
+                    float3 delta        = relPos - enemyRel;
+
+                    float maxPossibleRadius = (overlookDrop > 1.0) ? (radius * hgMaxRangeMult) : radius;
+                    float maxPossibleDrop   = max(radius * vDownRatio, (overlookDrop > 1.0) ? (overlookDrop + 65.0) : 0.0);
 
                     float r = length(delta.xy);
-                    if (r > radius * 1.25 + 155.0 || delta.z > radius * vUpRatio + 16.0 || -delta.z > radius * vDownRatio + 30.0) {
+                    if (r > maxPossibleRadius * 1.25 + 155.0 || delta.z > radius * vUpRatio + 16.0 || -delta.z > maxPossibleDrop + 30.0) {
                         continue;
                     }
 
-                    // Adaptive ground envelope clamped to match the 35% up / 35% down vertical detection limit.
+                    // Adaptive ground envelope clamped to vertical detection limits (extended downward on overlooks only).
                     float maxRise   = min(10.0 + r * 0.42, radius * vUpRatio);
-                    float maxDrop   = min(28.0 + r * 0.50, radius * vDownRatio);
+                    float baseDrop  = min(28.0 + r * 0.50, radius * vDownRatio);
+                    float maxDrop   = (overlookDrop > 1.0) ? max(baseDrop, overlookDrop + 65.0) : baseDrop;
                     float zMask     = (1.0 - smoothstep(0.0, 14.0, max(0.0,  delta.z - maxRise))) *
                                       (1.0 - smoothstep(0.0, 28.0, max(0.0, -delta.z - maxDrop)));
                     float actorBody = smoothstep(3.0, 14.0, delta.z) * (1.0 - smoothstep(34.0, 62.0, r));
@@ -196,6 +204,12 @@ float4 PSMain(VSOut input) : SV_Target
                     if (groundMask <= 0.002) {
                         continue;
                     }
+
+                    float effDrop     = (overlookDrop > 1.0) ? min(max(0.0, -delta.z), overlookDrop) : 0.0;
+                    float localRadius = (overlookDrop > 1.0)
+                                        ? min(radius + max(0.0, effDrop - 90.0) * hgRangePerDrop, radius * hgMaxRangeMult)
+                                        : radius;
+                    float deadZoneR   = (overlookDrop > 1.0) ? (max(0.0, effDrop - 120.0) * hgDeadZoneSlope) : 0.0;
 
                     uint  bits        = (uint)round(g_Enemies[i].coneAndFlags.w);
                     bool  hasLOS      = (bits & 1u) != 0u;
@@ -219,16 +233,21 @@ float4 PSMain(VSOut input) : SV_Target
                     float  lookDiff  = atan2(localSide, localFwd);  // [0, pi]
 
                     // Exact Euclidean rounded circular-sector SDF (sdPie + smooth-max corner rounding).
-                    float sd = r - radius;
+                    float sd = r - localRadius;
                     if (coneOnly > 0.5) {
                         float2 q       = float2(localSide, localFwd);
                         float2 cs      = float2(sin(totalHalf), cos(totalHalf));
-                        float  l       = r - radius;
-                        float  m       = length(q - cs * clamp(dot(q, cs), 0.0, radius));
+                        float  l       = r - localRadius;
+                        float  m       = length(q - cs * clamp(dot(q, cs), 0.0, localRadius));
                         float  dSide   = m * sign(cs.y * q.x - cs.x * q.y);
-                        float  cornerR = clamp(radius * 0.16, 26.0, 68.0);
+                        float  cornerR = clamp(localRadius * 0.16, 26.0, 68.0);
                         float  hc      = saturate(0.5 - 0.5 * (dSide - l) / cornerR);
                         sd             = lerp(dSide, l, hc) + cornerR * hc * (1.0 - hc);
+                    }
+                    if (deadZoneR > 1.0) {
+                        float dInner = deadZoneR - r;
+                        float hIn    = saturate(0.5 - 0.5 * (sd - dInner) / 28.0);
+                        sd           = lerp(sd, dInner, hIn) + 28.0 * hIn * (1.0 - hIn);
                     }
 
                     // Smooth-union merge for full-weight NPCs only (dimmed neutrals never cast dark outer halos).
@@ -245,7 +264,7 @@ float4 PSMain(VSOut input) : SV_Target
                     }
 
                     // Single unified cone with clean constant-width shadow blur & continuous center-to-peripheral fade.
-                    float edgeBlur   = max(aa * 2.0, clamp(radius * 0.14, 24.0, 72.0));
+                    float edgeBlur   = max(aa * 2.0, clamp(localRadius * 0.14, 24.0, 72.0));
                     float shapeMask  = 1.0 - smoothstep(-edgeBlur, edgeBlur * 0.30, sd);
                     shapeMask        = shapeMask * shapeMask * (3.0 - 2.0 * shapeMask);
                     float originSoft = smoothstep(8.0, 36.0, r);
@@ -255,7 +274,7 @@ float4 PSMain(VSOut input) : SV_Target
                     float angFade    = (coneOnly > 0.5)
                                        ? lerp(0.38, 1.00, pow(cos(angFrac * 1.5707963), 0.72))
                                        : lerp(0.55, 1.00, 0.5 + 0.5 * cos(lookDiff));
-                    float normR      = saturate(r / max(radius, 1.0));
+                    float normR      = saturate(r / max(localRadius, 1.0));
                     float radFade    = lerp(1.00, 0.74, normR * normR);
                     float enemyLit   = shapeMask * angFade * radFade * groundMask * losAlpha * npcAlpha * mistVisKeep;
 
@@ -281,7 +300,7 @@ float4 PSMain(VSOut input) : SV_Target
     constexpr const char* kDecalShaderPart2 = R"HLSL(
                     float coneProg = g_Enemies[i].coneAndFlags.x;
                     if (coneProg > 0.005) {
-                        float coneLen = max(radius * saturate(coneProg), 8.0);
+                        float coneLen = max(localRadius * saturate(coneProg), 8.0);
                         if (r <= coneLen + 72.0) {
                             float  coneYaw   = g_Enemies[i].coneAndFlags.y;
                             float  halfAng   = g_Enemies[i].coneAndFlags.z;
@@ -295,6 +314,11 @@ float4 PSMain(VSOut input) : SV_Target
                             float  cCornerR  = clamp(coneLen * 0.22, 16.0, 52.0);
                             float  chc       = saturate(0.5 - 0.5 * (cdSide - cl) / cCornerR);
                             float  coneSd    = lerp(cdSide, cl, chc) + cCornerR * chc * (1.0 - chc);
+                            if (deadZoneR > 1.0) {
+                                float cdInner = deadZoneR - r;
+                                float chIn    = saturate(0.5 - 0.5 * (coneSd - cdInner) / 24.0);
+                                coneSd        = lerp(coneSd, cdInner, chIn) + 24.0 * chIn * (1.0 - chIn);
+                            }
 
                             float coneBlur   = max(aa * 2.5, clamp(coneLen * 0.20, 18.0, 68.0));
                             float coneShape  = 1.0 - smoothstep(-coneBlur, coneBlur * 0.35, coneSd);
@@ -840,7 +864,7 @@ float4 PSMain(VSOut input) : SV_Target
     gpu->shadowParams[3]   = frame.circleLightIntensity;
     gpu->vignetteParams[0] = frame.vignetteStrength;
     gpu->vignetteParams[1] = frame.maxThreatProgress;
-    gpu->vignetteParams[2] = 0.0f;
+    gpu->vignetteParams[2] = frame.enableHighGroundVision ? frame.highGroundDeadZoneSlope : 0.0f;
     gpu->vignetteParams[3] = 0.0f;
     gpu->visionParams[0]   = frame.visionMainHalfRad;
     gpu->visionParams[1]   = frame.visionTotalHalfRad;
@@ -848,8 +872,8 @@ float4 PSMain(VSOut input) : SV_Target
     gpu->visionParams[3]   = frame.visionConeOnly ? 1.0f : 0.0f;
     gpu->verticalParams[0] = frame.verticalUpRatio;
     gpu->verticalParams[1] = frame.verticalDownRatio;
-    gpu->verticalParams[2] = 0.0f;
-    gpu->verticalParams[3] = 0.0f;
+    gpu->verticalParams[2] = frame.enableHighGroundVision ? frame.highGroundRangePerDrop : 0.0f;
+    gpu->verticalParams[3] = frame.enableHighGroundVision ? frame.highGroundMaxRangeMult : 1.0f;
     gpu->playerRelPos[0]   = frame.playerRelPosX;
     gpu->playerRelPos[1]   = frame.playerRelPosY;
     gpu->playerRelPos[2]   = frame.playerRelPosZ;

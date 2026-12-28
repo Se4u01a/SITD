@@ -240,4 +240,79 @@ namespace SITD::Engine::HavokRayQueries
     outZ = hitZ;
     return true;
   }
+
+  float ProbeOverlookDrop(
+    RE::bhkWorld* world,
+    RE::Actor*    actor,
+    float         facingYawRad,
+    float         maxDrop)
+  {
+    if (!world || !actor || !std::isfinite(maxDrop) || maxDrop <= 90.0f) {
+      return 0.0f;
+    }
+
+    const auto  pos     = actor->GetPosition();
+    const float height  = std::clamp(actor->GetHeight(), 50.0f, 220.0f);
+    const RE::NiPoint3 eye{pos.x, pos.y, pos.z + height * 0.84f};
+    const float safeYaw = std::isfinite(facingYawRad) ? facingYawRad : 0.0f;
+
+    struct ProbeSpec
+    {
+      float yawOffsetRad;
+      float dist;
+    };
+    static constexpr ProbeSpec kProbes[4] = {
+      {0.0f, 420.0f},
+      {0.0f, 800.0f},
+      {-0.61f, 560.0f},
+      {0.61f, 560.0f},
+    };
+
+    float bestDrop = 0.0f;
+    for (const auto& probe : kProbes) {
+      const float yaw  = safeYaw + probe.yawOffsetRad;
+      const float dirX = std::sin(yaw);
+      const float dirY = std::cos(yaw);
+
+      float             useDist = probe.dist;
+      const RE::NiPoint3 airPt{pos.x + dirX * useDist, pos.y + dirY * useDist, eye.z - 16.0f};
+      float             hitFrac = 1.0f;
+      if (!CastClearRay(world, eye, airPt, actor, nullptr, hitFrac, /*ignoreAllActors=*/true)) {
+        const float clearDist = hitFrac * probe.dist;
+        if (clearDist < 180.0f) {
+          continue;
+        }
+        useDist = clearDist * 0.85f;
+      }
+
+      const float probeX = pos.x + dirX * useDist;
+      const float probeY = pos.y + dirY * useDist;
+      float       groundZ = 0.0f;
+      if (!SampleGroundZ(
+            world,
+            probeX,
+            probeY,
+            eye.z - 16.0f,
+            10.0f,
+            maxDrop + height + 60.0f,
+            maxDrop + height + 120.0f,
+            groundZ,
+            actor)) {
+        continue;
+      }
+
+      const float drop = pos.z - groundZ;
+      if (!std::isfinite(drop) || drop < 90.0f) {
+        continue;
+      }
+
+      const RE::NiPoint3 targetChest{probeX, probeY, groundZ + 72.0f};
+      float              losFrac = 1.0f;
+      if (CastClearRay(world, eye, targetChest, actor, nullptr, losFrac, /*ignoreAllActors=*/true)) {
+        bestDrop = std::max(bestDrop, std::min(drop, maxDrop));
+      }
+    }
+
+    return bestDrop;
+  }
 }  // namespace SITD::Engine::HavokRayQueries

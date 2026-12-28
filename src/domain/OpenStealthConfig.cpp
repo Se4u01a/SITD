@@ -141,6 +141,11 @@ namespace SITD::Domain
     config.closeActivationGraceSeconds = ClampFinite(config.closeActivationGraceSeconds, 0.0f, 5.0f, 0.80f);
     config.verticalUpRatio             = ClampFinite(config.verticalUpRatio, 0.05f, 2.0f, 0.35f);
     config.verticalDownRatio           = ClampFinite(config.verticalDownRatio, 0.05f, 2.0f, 0.35f);
+    config.highGroundMaxDrop           = ClampFinite(config.highGroundMaxDrop, 0.0f, 2000.0f, 850.0f);
+    config.highGroundRangePerDrop      = ClampFinite(config.highGroundRangePerDrop, 0.0f, 2.5f, 0.85f);
+    config.highGroundMaxRangeMult      = ClampFinite(config.highGroundMaxRangeMult, 1.0f, 3.0f, 1.85f);
+    config.highGroundDeadZoneSlope     = ClampFinite(config.highGroundDeadZoneSlope, 0.0f, 1.5f, 0.55f);
+    config.rangedRadiusMult            = ClampFinite(config.rangedRadiusMult, 1.0f, 2.0f, 1.30f);
     config.scanRadius                  = ClampFinite(config.scanRadius, 500.0f, 6000.0f, 2600.0f);
 
     config.lightMinLevel      = ClampFinite(config.lightMinLevel, 0.0f, 150.0f, 15.0f);
@@ -158,7 +163,8 @@ namespace SITD::Domain
     config.peripheralSpeedMult = ClampFinite(config.peripheralSpeedMult, 0.10f, 1.00f, 0.45f);
     config.backSpeedMult       = ClampFinite(config.backSpeedMult, 0.2f, 1.0f, 0.50f);
     config.sneakSlowdownFactor = ClampFinite(config.sneakSlowdownFactor, 0.0f, 0.75f, 0.45f);
-    config.maxProximityMult    = ClampFinite(config.maxProximityMult, 1.0f, 3.0f, 1.60f);
+    config.maxProximityMult       = ClampFinite(config.maxProximityMult, 1.0f, 3.0f, 1.60f);
+    config.highGroundFarSpeedMult = ClampFinite(config.highGroundFarSpeedMult, 0.20f, 1.00f, 0.65f);
 
     config.autoFocusDuration       = ClampFinite(config.autoFocusDuration, 0.10f, 3.0f, 0.50f);
     config.autoFocusHysteresisSec  = ClampFinite(config.autoFocusHysteresisSec, 0.0f, 0.50f, 0.18f);
@@ -405,6 +411,12 @@ namespace SITD::Domain
         else if (key == "closeactivationgraceseconds") cfg.closeActivationGraceSeconds = ParseFloat(val, cfg.closeActivationGraceSeconds);
         else if (key == "verticalupratio") cfg.verticalUpRatio = ParseFloat(val, cfg.verticalUpRatio);
         else if (key == "verticaldownratio") cfg.verticalDownRatio = ParseFloat(val, cfg.verticalDownRatio);
+        else if (key == "enablehighgroundvision") cfg.enableHighGroundVision = ParseBool(val, cfg.enableHighGroundVision);
+        else if (key == "highgroundmaxdrop") cfg.highGroundMaxDrop = ParseFloat(val, cfg.highGroundMaxDrop);
+        else if (key == "highgroundrangeperdrop") cfg.highGroundRangePerDrop = ParseFloat(val, cfg.highGroundRangePerDrop);
+        else if (key == "highgroundmaxrangemult") cfg.highGroundMaxRangeMult = ParseFloat(val, cfg.highGroundMaxRangeMult);
+        else if (key == "highgrounddeadzoneslope") cfg.highGroundDeadZoneSlope = ParseFloat(val, cfg.highGroundDeadZoneSlope);
+        else if (key == "rangedradiusmult") cfg.rangedRadiusMult = ParseFloat(val, cfg.rangedRadiusMult);
         else if (key == "scanradius") cfg.scanRadius = ParseFloat(val, cfg.scanRadius);
       } else if (section == "lighting") {
         if (key == "enabledynamiclighting") cfg.enableDynamicLighting = ParseBool(val, cfg.enableDynamicLighting);
@@ -424,6 +436,7 @@ namespace SITD::Domain
         else if (key == "backspeedmult") cfg.backSpeedMult = ParseFloat(val, cfg.backSpeedMult);
         else if (key == "sneakslowdownfactor") cfg.sneakSlowdownFactor = ParseFloat(val, cfg.sneakSlowdownFactor);
         else if (key == "maxproximitymult") cfg.maxProximityMult = ParseFloat(val, cfg.maxProximityMult);
+        else if (key == "highgroundfarspeedmult") cfg.highGroundFarSpeedMult = ParseFloat(val, cfg.highGroundFarSpeedMult);
       } else if (section == "ambush") {
         if (key == "applysneakattack") cfg.applySneakAttack = ParseBool(val, cfg.applySneakAttack);
         else if (key == "requiredagger") cfg.requireDagger = ParseBool(val, cfg.requireDagger);

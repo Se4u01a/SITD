@@ -527,6 +527,15 @@ namespace SITD::Engine
         changed |= api.sliderFloat("Close Activation Ratio", &g_uiConfig.closeActivationRatio, 0.0f, 2.0f, "%.2f", 0);
         changed |= api.sliderFloat("Vertical Up Ratio", &g_uiConfig.verticalUpRatio, 0.05f, 2.0f, "%.2f", 0);
         changed |= api.sliderFloat("Vertical Down Ratio", &g_uiConfig.verticalDownRatio, 0.05f, 2.0f, "%.2f", 0);
+        changed |= api.sliderFloat("Ranged / Archer Radius Mult", &g_uiConfig.rangedRadiusMult, 1.0f, 2.0f, "%.2fx", 0);
+        changed |= api.checkbox("Smart High-Ground Overlook", &g_uiConfig.enableHighGroundVision);
+        if (g_uiConfig.enableHighGroundVision) {
+          changed |= api.sliderFloat("High-Ground Max Drop (u)", &g_uiConfig.highGroundMaxDrop, 0.0f, 2000.0f, "%.0f", 0);
+          changed |= api.sliderFloat("High-Ground +Range / Drop", &g_uiConfig.highGroundRangePerDrop, 0.0f, 2.5f, "%.2f", 0);
+          changed |= api.sliderFloat("High-Ground Max Range Mult", &g_uiConfig.highGroundMaxRangeMult, 1.0f, 3.0f, "%.2fx", 0);
+          changed |= api.sliderFloat("Under-Wall Dead Zone Slope", &g_uiConfig.highGroundDeadZoneSlope, 0.0f, 1.5f, "%.2f", 0);
+          changed |= api.sliderFloat("High-Ground Far Fill Mult", &g_uiConfig.highGroundFarSpeedMult, 0.20f, 1.00f, "%.2fx", 0);
+        }
         changed |= api.sliderFloat("Scan Radius", &g_uiConfig.scanRadius, 500.0f, 6000.0f, "%.0f", 0);
         api.separator();
         changed |= api.sliderFloat("Cone Half-Angle (deg)", &g_uiConfig.coneHalfAngleDeg, 5.0f, 60.0f, "%.1f", 0);

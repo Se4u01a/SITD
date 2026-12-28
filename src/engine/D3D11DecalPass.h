@@ -23,7 +23,7 @@ namespace SITD::Engine
 
     float facingYawRad{0.0f};
     float visualAlphaScale{1.0f};
-    float pad1{0.0f};
+    float overlookDrop{0.0f};
     float pad2{0.0f};
   };
   static_assert(sizeof(DecalEnemyGpuData) == 48);
@@ -55,6 +55,10 @@ namespace SITD::Engine
     bool                                       visionConeOnly{true};
     float                                      verticalUpRatio{0.35f};
     float                                      verticalDownRatio{0.35f};
+    bool                                       enableHighGroundVision{true};
+    float                                      highGroundRangePerDrop{0.85f};
+    float                                      highGroundMaxRangeMult{1.85f};
+    float                                      highGroundDeadZoneSlope{0.55f};
     std::array<float, 4>                       shadowWorldTintRGBA{0.68f, 0.82f, 1.00f, 0.65f};
     std::array<float, 4>                       circleColorRGBA{0.94f, 0.97f, 1.0f, 0.68f};
     std::array<float, 4>                       highAlertCircleColorRGBA{1.0f, 0.58f, 0.18f, 0.68f};

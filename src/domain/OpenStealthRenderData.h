@@ -31,6 +31,8 @@ namespace SITD::Domain
     bool  isInCombat{false};
     bool  isBehindEnemy{false};
     bool  isReflexSpotter{false};
+    float overlookDrop{0.0f};
+    bool  isRanged{false};
   };
 
   enum class StealthWeaponProfile : std::uint8_t
