@@ -830,3 +830,21 @@
     - восстановлена оригинальная формула чистой зоны `FogManager` (`0.55x` чисто → `1.55x` плавный переход) с дефолтом `DarkMistClearBubbleRadius=240.0` (`[0..600]`);
     - добавлен настраиваемый предел непрозрачности `DarkMistMaxOpacity=0.62` (`[0.10..0.95]`, передаётся в `GpuMistBuffer::maxOpacity` / `LocalFogMaxOpacity`), гарантирующий игроку читаемость силуэтов врагов и окружения сквозь собственный туман;
     - скорректированы дефолты плотности и цвета: `DarkMistDensity=0.0075`, `DarkMistColorRGBA=0.09,0.08,0.13,1.0`, `kMistNoiseScale=0.0056`.
+
+---
+
+## 2026-12-28 — Live-диагностика `Dark Mist` через DevBench, переработка 3D-дыма и [VISUAL_UI_FIXES.md](VISUAL_UI_FIXES.md)
+
+- **Диагностика (DevBench `http://127.0.0.1:8920` + попиксельный diff `2560x1440` скриншотов):**
+  - Подтверждено по логу и диффам, что `VolumetricMistPass` работает и проходит через Community Shaders DLSS (`dr=(0.67,0.67)`): на `day_mist_far` — падение яркости до `-54` RGB по всему экрану, на `snow_mist` (520 u сбоку) — локальное затемнение только тела игрока.
+  - Выявлены 4 причины, почему туман выглядел невидимым или как плоское затемнение:
+    1. Сверхнизкое альбедо `0.12,0.11,0.17` (linear `0.009,0.008,0.020`) давало почти нулевое рассеяние (`scene * (1 - op) + 0.003`);
+    2. Слишком крупный шум (`kMistNoiseScale=0.0056`, ~1.5 пятна на облако `280 u`) и чрезмерная высота (`238 + 158 = ~446 u`), заливавшая весь экран без видимого клубящегося верха;
+    3. `nearFade` был привязан к камере (`posOffsetActual=-338 u` в 3-м лице), из-за чего пузырь `115 u` очищал воздух за облаком, а не вокруг игрока;
+    4. Линейное умножение на `maxOpacity` глушило контраст тонких клубов.
+- **Исправления ([VolumetricMistLayout.h](file:///D:/projects/ShadowsInTheDarkness/src/domain/VolumetricMistLayout.h), [OpenStealthConfig.h](file:///D:/projects/ShadowsInTheDarkness/src/domain/OpenStealthConfig.h)/[OpenStealthConfig.cpp](file:///D:/projects/ShadowsInTheDarkness/src/domain/OpenStealthConfig.cpp), [ShadowsInTheDarkness.ini](file:///D:/projects/ShadowsInTheDarkness/config/ShadowsInTheDarkness.ini), [MistDisturbances.cpp](file:///D:/projects/ShadowsInTheDarkness/src/domain/MistDisturbances.cpp), [VolumetricMistPass.cpp](file:///D:/projects/ShadowsInTheDarkness/src/engine/VolumetricMistPass.cpp), [DebugMenu.cpp](file:///D:/projects/ShadowsInTheDarkness/src/engine/DebugMenu.cpp)):**
+  - `GpuMistFrameConstants` расширен полем `playerPosAndMisc` (`448 B`, `c11`, `PointLights` сдвинут на `c12`).
+  - Пузырь видимости `DarkMistClearBubbleRadius=95.0` центрирован на игроке (`playerPos + (0,0,75)`) с мягким коридором обзора для 3-го лица (`26..78 u -> 0.35x`) и ближней отсечкой линзы (`18..52 u`).
+  - Перенастроены плотность/цвет/турбулентность: `DarkMistDensity=0.026`, `DarkMistMaxOpacity=0.76` (мягкий нелинейный потолок `rawOpacity / (1 + rawOpacity * (1/maxOpacity - 1))`), `DarkMistColorRGBA=0.24,0.22,0.30,1.0`, `kMistNoiseScale=0.0155`, `kMistNoiseContrast=0.88`, `layerHeight=clamp(0.54*r, 125, 185)`, `topWispiness=clamp(0.25*r, 52, 90)`, `48/56` шагов и усиленное скульптурное освещение гребней (`coreShadow`, `baseRelief=0.34`).
+- **Бэклог UI:** создан [docs/VISUAL_UI_FIXES.md](file:///D:/projects/ShadowsInTheDarkness/docs/VISUAL_UI_FIXES.md) (`P0` центрирование текста во всех 6 точках HUD через `igCalcTextSize` / `igGetFontSize`, `P1` коллизия кольца `DARK MIST`, DPI/`STB`-композиция, разные иконки меток, проверка `brightGuard`, `P2` КД тумана и плавность снятия `DA02ArmorShadow`).
+- **Верификация:** `.\tools\Dev.ps1 check` — **5/5 инвариантов**, 3 таргета `/W4 /WX` (0 ошибок/предупреждений), `ShadowsInTheDarkness.Tests`: **1613 assertions passed, 0 failed**.

@@ -4115,13 +4115,14 @@ DetectionEyeScale=5.0
     // 1. New [DarkMist] INI keys parsing & sanitization.
     const OpenStealthConfig defaults{};
     EXPECT(defaults.darkMistVolumetric);
-    EXPECT(NearlyEqual(defaults.darkMistDensity, 0.015f));
-    EXPECT(NearlyEqual(defaults.darkMistMaxOpacity, 0.65f));
-    EXPECT(NearlyEqual(defaults.darkMistClearBubbleRadius, 115.0f));
-    EXPECT(NearlyEqual(defaults.darkMistColorRGBA[0], 0.12f));
-    EXPECT(NearlyEqual(defaults.darkMistColorRGBA[1], 0.11f));
-    EXPECT(NearlyEqual(defaults.darkMistColorRGBA[2], 0.17f));
+    EXPECT(NearlyEqual(defaults.darkMistDensity, 0.026f));
+    EXPECT(NearlyEqual(defaults.darkMistMaxOpacity, 0.76f));
+    EXPECT(NearlyEqual(defaults.darkMistClearBubbleRadius, 95.0f));
+    EXPECT(NearlyEqual(defaults.darkMistColorRGBA[0], 0.24f));
+    EXPECT(NearlyEqual(defaults.darkMistColorRGBA[1], 0.22f));
+    EXPECT(NearlyEqual(defaults.darkMistColorRGBA[2], 0.30f));
     EXPECT(NearlyEqual(defaults.darkMistColorRGBA[3], 1.0f));
+    static_assert(sizeof(GpuMistFrameConstants) == 448);
 
     const auto parsed = ParseIniConfig(
       "[DarkMist]\n"
@@ -4143,7 +4144,7 @@ DetectionEyeScale=5.0
     const auto                       emptyBuf = BuildGpuMistBuffer(emptyClouds, defaults, 1.5f);
     EXPECT(emptyBuf.volumeCount == 0u);
     EXPECT(NearlyEqual(emptyBuf.timeSeconds, 1.5f));
-    EXPECT(NearlyEqual(emptyBuf.maxOpacity, 0.65f));
+    EXPECT(NearlyEqual(emptyBuf.maxOpacity, 0.76f));
 
     std::vector<DarkMistCloudVisual> clouds{
       DarkMistCloudVisual{{100.0f, 200.0f, 155.0f}, 280.0f, 2.0f, 4.0f},  // fully faded in & out
@@ -4155,7 +4156,9 @@ DetectionEyeScale=5.0
     EXPECT(NearlyEqual(buf.maxOpacity, defaults.darkMistMaxOpacity));
     EXPECT(NearlyEqual(buf.volumes[0].centerAndRadius.z, 100.0f));  // baseZ = center.z - 55
     EXPECT(NearlyEqual(buf.volumes[0].centerAndRadius.w, 280.0f));
+    EXPECT(NearlyEqual(buf.volumes[0].heightAndDensity.x, 151.2f, 0.1f));
     EXPECT(NearlyEqual(buf.volumes[0].heightAndDensity.z, defaults.darkMistDensity));
+    EXPECT(NearlyEqual(buf.volumes[0].noiseAndDrift.x, 0.0155f));
     EXPECT(NearlyEqual(buf.volumes[0].shapeAndMisc.z, defaults.darkMistClearBubbleRadius));
     EXPECT(NearlyEqual(buf.volumes[0].colorAndWeight.w, 1.0f));
     EXPECT(buf.volumes[0].colorAndWeight.x < defaults.darkMistColorRGBA[0]);  // linear < sRGB

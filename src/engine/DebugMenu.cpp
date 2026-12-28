@@ -275,7 +275,7 @@ namespace SITD::Engine
           if (g_uiConfig.darkMistVolumetric) {
             changed |= api.sliderFloat("Volumetric Smoke Density", &g_uiConfig.darkMistDensity, 0.001f, 0.060f, "%.4f", 0);
             changed |= api.sliderFloat("Max Mist Opacity", &g_uiConfig.darkMistMaxOpacity, 0.10f, 0.95f, "%.2f", 0);
-            changed |= api.sliderFloat("Clear Camera Bubble (u)", &g_uiConfig.darkMistClearBubbleRadius, 0.0f, 600.0f, "%.0f", 0);
+            changed |= api.sliderFloat("Clear Player Bubble (u)", &g_uiConfig.darkMistClearBubbleRadius, 0.0f, 600.0f, "%.0f", 0);
             if (api.colorEdit4) {
               changed |= api.colorEdit4("Mist Smoke Color", g_uiConfig.darkMistColorRGBA.data(), SMF::kColorEditNoInputs);
             }

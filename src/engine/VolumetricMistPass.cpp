@@ -116,7 +116,8 @@ cbuffer FogFrameCB : register(b1)
 	float4 SunColorAndInterior : packoffset(c8);
 	float4 AmbientAndLightCount : packoffset(c9);
 	float4 SkyColorAndMisc : packoffset(c10);
-	FogPointLightData PointLights[LOCAL_FOG_MAX_POINT_LIGHTS] : packoffset(c11);
+	float4 PlayerPosAndMisc : packoffset(c11);
+	FogPointLightData PointLights[LOCAL_FOG_MAX_POINT_LIGHTS] : packoffset(c12);
 };
 
 cbuffer FogDisturbancesCB : register(b2)
@@ -193,23 +194,23 @@ float SampleBillowNoise(float3 absPosWS, float noiseScale, float2 driftXY)
 	const float3 p = absPosWS * safeScale;
 	const float2 d = driftXY * safeScale;
 
-	const float3 warpBase = p * 0.55f - float3(d.x * 0.45f, d.y * 0.45f, 0.22f) * t;
+	const float3 warpBase = p * 0.55f - float3(d.x * 0.45f, d.y * 0.45f, 0.36f) * t;
 	const float wx = ValueNoise3D(warpBase + float3(3.1f, 11.7f, -5.3f)) - 0.5f;
 	const float wy = ValueNoise3D(warpBase + float3(-17.3f, 2.9f, 13.1f)) - 0.5f;
 	const float wz = ValueNoise3D(warpBase + float3(9.7f, -13.9f, 7.3f)) - 0.5f;
 	const float3 warp = float3(wx, wy, wz) * 1.15f;
 
 	const float2 crossDrift = float2(-d.y, d.x) * 0.85f + d * 0.35f;
-	const float3 p1 = p + warp - float3(d.x, d.y, 0.20f) * t;
-	const float3 p2 = p * 2.07f - warp * 0.75f - float3(crossDrift.x, crossDrift.y, 0.34f) * t + float3(13.7f, -7.3f, 4.1f);
-	const float3 p3 = p * 4.19f + warp * 0.45f - float3(-d.x * 0.65f, d.y * 0.75f, 0.44f) * t + float3(-5.9f, 19.3f, -11.7f);
+	const float3 p1 = p + warp - float3(d.x, d.y, 0.36f) * t;
+	const float3 p2 = p * 2.07f - warp * 0.75f - float3(crossDrift.x, crossDrift.y, 0.56f) * t + float3(13.7f, -7.3f, 4.1f);
+	const float3 p3 = p * 4.19f + warp * 0.45f - float3(-d.x * 0.65f, d.y * 0.75f, 0.72f) * t + float3(-5.9f, 19.3f, -11.7f);
 
 	const float n1 = ValueNoise3D(p1);
 	const float n2 = ValueNoise3D(p2);
 	const float n3 = ValueNoise3D(p3);
 
 	const float rawFbm = n1 * 0.56f + n2 * 0.30f + n3 * 0.14f;
-	return smoothstep(0.24f, 0.76f, rawFbm);
+	return smoothstep(0.20f, 0.78f, rawFbm);
 }
 
 void ReconstructRayAndDistance(float2 screenUV, float rawDepth, out float3 outRayDir, out float outSceneDist)
@@ -264,7 +265,7 @@ bool ComputeVolumeRaySpan(float3 cameraPosWS, float3 invRayDir, float maxDist, o
 		const float falloff = max(vol.heightAndDensity.y, 0.2f);
 		const float groundSink = max(vol.shapeAndMisc.x, 0.0f);
 		const float topWispiness = max(vol.shapeAndMisc.y, 0.0f);
-		const float maxHoriz = radius * 1.18f;
+		const float maxHoriz = radius * 1.24f;
 		const float maxZ = layerHeight + topWispiness * 0.60f + TopFadeDistance(layerHeight, falloff);
 
 		const float3 boxMin = vol.centerAndRadius.xyz + float3(-maxHoriz, -maxHoriz, -groundSink);
@@ -362,7 +363,7 @@ bool EvaluateFogAtPoint(
 		}
 
 		const float3 rel = absPosWS - vol.centerAndRadius.xyz;
-		const float maxHoriz = radius * 1.18f;
+		const float maxHoriz = radius * 1.24f;
 		if (abs(rel.x) > maxHoriz || abs(rel.y) > maxHoriz) {
 			continue;
 		}
@@ -383,9 +384,9 @@ bool EvaluateFogAtPoint(
 		const float horizDist = (vol.shapeAndMisc.w < 0.5f)
 			? (length(rel.xy) / radius)
 			: (max(abs(rel.x), abs(rel.y)) / radius);
-		const float warpedDist = horizDist + (billow - 0.5f) * (0.42f * edgeSoftness);
+		const float warpedDist = horizDist + (billow - 0.5f) * (0.58f * edgeSoftness);
 		const float innerR = saturate(1.0f - edgeSoftness);
-		const float radialMask = 1.0f - smoothstep(innerR, 1.06f, warpedDist);
+		const float radialMask = 1.0f - smoothstep(innerR, 1.14f, warpedDist);
 		if (radialMask <= 1e-4f) {
 			continue;
 		}
@@ -396,30 +397,45 @@ bool EvaluateFogAtPoint(
 		const float effectiveHeight = max(layerHeight + (billow - 0.40f) * topWispiness, 10.0f);
 		const float topMask = 1.0f - smoothstep(effectiveHeight, effectiveHeight + topFade, rel.z);
 		const float heightFrac = saturate((rel.z + groundSink * 0.20f) / max(effectiveHeight + groundSink * 0.20f, 20.0f));
-		const float groundDensityBoost = lerp(1.25f, 0.90f, saturate(rel.z / effectiveHeight));
+		const float groundDensityBoost = lerp(1.45f, 0.72f, saturate(rel.z / effectiveHeight));
 		const float verticalMask = bottomMask * topMask * groundDensityBoost;
 
-		const float clumpSignal = lerp(0.12f, 1.85f, billow);
+		const float clumpCurve = billow * billow * (3.0f - 2.0f * billow);
+		const float clumpSignal = lerp(0.05f, 2.35f, clumpCurve);
 		const float clump = lerp(1.0f, clumpSignal, saturate(vol.noiseAndDrift.y));
 
-		// Clear inner visibility bubble around player/camera (original FogManager transition: 0.55x clear -> 1.55x smooth wall).
+		// Clear inner visibility bubble anchored on the player (+ soft 3rd-person view corridor) with lens near-cut.
 		const float nearFadeDist = vol.shapeAndMisc.z;
+		const float3 camPosWS = CameraPosAndFrame.xyz;
+		const bool hasPlayer = PlayerPosAndMisc.w > 0.5f;
+		const float3 bubbleCenter = hasPlayer ? PlayerPosAndMisc.xyz : camPosWS;
 		float nearFade = 1.0f;
 		if (nearFadeDist > 1.0f) {
-			const float edgeRipple = (billow - 0.5f) * min(nearFadeDist * 0.35f, 110.0f);
-			const float warpedCamDist = camDist + edgeRipple;
-			const float innerClear = nearFadeDist * 0.55f;
-			const float outerWall = nearFadeDist * 1.55f;
-			const float rawNear = smoothstep(innerClear, outerWall, warpedCamDist);
+			const float bubbleDist = length(absPosWS - bubbleCenter);
+			const float edgeRipple = (billow - 0.5f) * min(nearFadeDist * 0.40f, 55.0f);
+			const float rawNear = smoothstep(nearFadeDist * 0.55f, nearFadeDist * 1.55f, bubbleDist + edgeRipple);
 			nearFade = rawNear * rawNear * (1.8f - 0.8f * rawNear);
 		}
+		if (hasPlayer) {
+			const float3 camToPlayer = bubbleCenter - camPosWS;
+			const float camToPlayerLen = length(camToPlayer);
+			if (camToPlayerLen > 45.0f) {
+				const float3 dirToPlayer = camToPlayer / camToPlayerLen;
+				const float along = dot(absPosWS - camPosWS, dirToPlayer);
+				if (along > 0.0f && along < camToPlayerLen) {
+					const float tubeDist = length(absPosWS - (camPosWS + dirToPlayer * along));
+					nearFade *= lerp(1.0f, 0.35f, 1.0f - smoothstep(26.0f, 78.0f, tubeDist));
+				}
+			}
+		}
+		nearFade *= smoothstep(18.0f, 52.0f, camDist);
 
 		const float volExt = peakDensity * weight * radialMask * verticalMask * clump * nearFade *
 			LocalFogGlobalIntensity * densityMultiplier;
 		if (volExt > 1e-7f) {
 			outExtinction += volExt;
 			outAlbedoExt += volExt * saturate(vol.colorAndWeight.rgb);
-			const float crest = saturate(heightFrac * 0.65f + billow * 0.35f);
+			const float crest = saturate(heightFrac * 0.58f + billow * 0.42f);
 			weightedHeight += volExt * crest;
 		}
 	}
@@ -512,7 +528,7 @@ void RaymarchFogCS(uint3 dispatchID : SV_DispatchThreadID)
 	const float3 skyColor = SkyColorAndMisc.rgb;
 
 	const uint disturbanceMask = DisturbancesOnRay(cameraPosWS, invRayDir, tStart, tEnd);
-	const uint steps = disturbanceMask == 0u ? 44u : 56u;
+	const uint steps = disturbanceMask == 0u ? 48u : 56u;
 	const float span = tEnd - tStart;
 	const float dt = span / float(steps);
 	const float jitter = InterleavedGradientNoise(float2(dispatchID.xy), CameraPosAndFrame.w);
@@ -532,16 +548,17 @@ void RaymarchFogCS(uint3 dispatchID : SV_DispatchThreadID)
 		float ext;
 		float heightShade;
 		if (EvaluateFogAtPoint(absPosWS, t, disturbanceMask, albedoExt, ext, heightShade)) {
-			// Sculptural rim/crest lighting: torches, sun, and sky softly catch outer smoky contours
-			// while low-albedo Beer-Lambert extinction dominates into deep obsidian shadow smoke.
-			const float verticalLight = lerp(0.55f, 1.25f, heightShade);
+			// Sculptural rim/crest lighting: obsidian cores contrasted against readable smoky ash-indigo crests,
+			// with torches, sun, and sky softly sculpting outer billows.
+			const float smoothCrest = heightShade * heightShade * (3.0f - 2.0f * heightShade);
+			const float coreShadow = lerp(0.28f, 1.55f, smoothCrest);
 			const float3 sceneLight =
-				sunColor * (sunPhase * 0.55f * verticalLight) +
-				ambientColor * lerp(0.65f, 1.05f, heightShade) +
-				skyColor * (0.35f * verticalLight);
-			const float3 baseRelief = (0.09f * verticalLight).xxx;
-			const float3 lighting = max(LimitLightingChroma(sceneLight, 0.14f), baseRelief) +
-				LimitLightingChroma(EvaluatePointLights(absPosWS, rayDir), 0.45f);
+				sunColor * (sunPhase * 0.60f * coreShadow) +
+				ambientColor * lerp(0.45f, 1.35f, heightShade) +
+				skyColor * (0.45f * coreShadow);
+			const float3 baseRelief = (0.34f * coreShadow).xxx;
+			const float3 lighting = max(LimitLightingChroma(sceneLight, 0.20f), baseRelief) +
+				LimitLightingChroma(EvaluatePointLights(absPosWS, rayDir), 0.55f);
 
 			const float stepOpticalDepth = ext * dt;
 			const float stepTransmittance = exp(-stepOpticalDepth);
@@ -622,12 +639,14 @@ void CompositeFogCS(uint3 dispatchID : SV_DispatchThreadID)
 	}
 
 	const float4 fog = accumFog / weightSum;
-	const float maxOpacity = clamp(LocalFogMaxOpacity, 0.05f, 0.98f);
+	const float maxOpacity = clamp(LocalFogMaxOpacity, 0.10f, 0.95f);
 	const float rawOpacity = 1.0f - saturate(fog.a);
-	// Cap opacity smoothly so enemy silhouettes and terrain remain readable to the player inside their own shadow mist.
-	const float opacity = rawOpacity * maxOpacity;
+	// Soft nonlinear opacity ceiling keeps thin billowing wisps crisp while preserving silhouette readability at peak depth.
+	const float invMaxMinusOne = (1.0f / maxOpacity) - 1.0f;
+	const float opacity = rawOpacity / (1.0f + rawOpacity * invMaxMinusOne);
 	const float transmittance = 1.0f - opacity;
-	const float3 scattering = max(fog.rgb, 0.0f.xxx) * maxOpacity;
+	const float scatterScale = (rawOpacity > 1e-4f) ? (opacity / rawOpacity) : 1.0f;
+	const float3 scattering = max(fog.rgb, 0.0f.xxx) * scatterScale;
 	float3 blended = max(sceneColor.rgb * transmittance + scattering, 0.0f.xxx);
 	if (SkyColorAndMisc.w > 0.5f) {
 		blended = DitherPackedHdr(blended, dispatchID.xy, opacity);
@@ -1472,6 +1491,12 @@ void CompositeFogCS(uint3 dispatchID : SV_DispatchThreadID)
     std::uint32_t pointLightCount = 0u;
     PopulateLighting(frameCb, frameCb.cameraPosAndFrame, pointLightCount);
     frameCb.skyColorAndMisc.w = (impl_->cachedColorFormat == DXGI_FORMAT_R11G11B10_FLOAT) ? 1.0f : 0.0f;
+    if (auto* player = RE::PlayerCharacter::GetSingleton()) {
+      const auto pPos = player->GetPosition();
+      if (std::isfinite(pPos.x) && std::isfinite(pPos.y) && std::isfinite(pPos.z)) {
+        frameCb.playerPosAndMisc = Domain::Float4{pPos.x, pPos.y, pPos.z + 75.0f, 1.0f};
+      }
+    }
     lastPointLights_.store(pointLightCount, std::memory_order_relaxed);
 
     auto*         ctx   = impl_->context;

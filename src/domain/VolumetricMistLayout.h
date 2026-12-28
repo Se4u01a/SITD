@@ -67,7 +67,7 @@ namespace SITD::Domain
     std::uint32_t                             volumeCount{0u};
     float                                     timeSeconds{0.0f};
     float                                     globalIntensity{1.0f};
-    float                                     maxOpacity{0.65f};
+    float                                     maxOpacity{0.76f};
     std::array<GpuMistVolume, kMaxGpuMistVolumes> volumes{};
   };
   static_assert(sizeof(GpuMistBuffer) == 1296);
@@ -112,11 +112,13 @@ namespace SITD::Domain
     Float4                                     sunColorAndInterior{};
     Float4                                     ambientAndLightCount{};
     Float4                                     skyColorAndMisc{};
+    Float4                                     playerPosAndMisc{};
     std::array<GpuPointLight, kMaxGpuPointLights> pointLights{};
   };
-  static_assert(sizeof(GpuMistFrameConstants) == 432);
+  static_assert(sizeof(GpuMistFrameConstants) == 448);
   static_assert(alignof(GpuMistFrameConstants) == 16);
-  static_assert(offsetof(GpuMistFrameConstants, pointLights) == 176);
+  static_assert(offsetof(GpuMistFrameConstants, playerPosAndMisc) == 176);
+  static_assert(offsetof(GpuMistFrameConstants, pointLights) == 192);
 
   // Packs active Dark Mist clouds into the GPU constant-buffer representation.
   [[nodiscard]] GpuMistBuffer BuildGpuMistBuffer(

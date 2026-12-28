@@ -13,7 +13,7 @@
   - Добавлен Papyrus API: `scripts/Source/ShadowsInTheDarkness.psc` + скомпилирован `scripts/ShadowsInTheDarkness.pex` (`StartOpenStealth`, `StopOpenStealth`, `ToggleOpenStealth`, `IsOpenStealthActive`, `GetRemainingDuration`, `GetRemainingCooldown`, `GetMaxThreatProgress`, `IsAmbushWindowOpen`), зарегистрирован через `SKSE::GetPapyrusInterface()->Register(...)` в `src/Plugin.cpp`.
   - Добавлен 5-й инвариант `papyrus_sync` в `tools/VerifyInvariants.py`, команда `.\tools\Dev.ps1 papyrus` и деплой/упаковка `Scripts/ShadowsInTheDarkness.pex` + `Scripts/Source/ShadowsInTheDarkness.psc`.
 - **Фактически запущенные автоматические проверки:**
-  - `.\tools\Dev.ps1 check` — **5/5 инвариантов пройдено**, сборка всех 3 таргетов под `/W4 /WX` (0 ошибок, 0 предупреждений), `ShadowsInTheDarkness.Tests` (**1607 assertions passed, 0 failed**).
+  - `.\tools\Dev.ps1 check` — **5/5 инвариантов пройдено**, сборка всех 3 таргетов под `/W4 /WX` (0 ошибок, 0 предупреждений), `ShadowsInTheDarkness.Tests` (**1613 assertions passed, 0 failed**).
 
 ## Подтверждено в реальной / ручной проверке (Skyrim SE `1.5.97`, MO2 `SBORKA`)
 - Прогоны #1–#5 (Этапы 3.1–4.1 + визуал): подтверждены работа хуков, D3D11 постпроцесса, десатурации, мультипликативного освещения земли, тени-фантома, проверки меча и `Shadow Dash`.
@@ -37,6 +37,9 @@
 - **Этап 12.4 (ручной каст «Тёмного тумана» удержанием `X`):**
   - Добавлены 5 ключей `[DarkMist]` (`DarkMistCastOnHoldHotkey=1`, `DarkMistHoldDuration=0.35`, `DarkMistCastCost=40.0`, `DarkMistCastCooldownSec=8.0`, `DarkMistCastAllowOutOfShroud=1`), доменный автомат удержания `UpdateManualDarkMistHold` (по `realDt` до проверки `Reflex Window` и `DetectionEye`, порог `0.12 с` против ложных отказов на `X`/`X+X`, защита `darkMistHoldConsumed_` + `BlockHoldUntilReleaseIfHeld`, приоритет legacy-блинка при `EnableAutoFocus=0`).
   - Добавлен `DetectionOverrides::BreakMistLOS` для одноразового сброса `hasLOS` и перевода `CombatGroup` ближайших врагов в `kTargetLost` к центру облака при ручном касте; добавлено HUD-кольцо зарядки `DARK MIST`, подсказка `Hold X for Dark Mist` при `DetectedByEnemy` и настройки в `DebugMenu`. Задеплоено в `D:\Games\stb\[STB] Mod Organizer\mods\ShadowsInTheDarkness` (профиль `STB`); ожидает ручного прогона.
+- **Фикс визуала `VolumetricMistPass` + бэклог UI-правок ([VISUAL_UI_FIXES.md](VISUAL_UI_FIXES.md)):**
+  - По live-диагностике DevBench и попиксельному diff перенастроены контраст, высота и прозрачный пузырь объёмного дыма: `DarkMistColorRGBA=0.24,0.22,0.30,1.0`, `DarkMistDensity=0.026`, `DarkMistMaxOpacity=0.76` (нелинейный потолок для читаемых силуэтов), `DarkMistClearBubbleRadius=95.0` (привязан к игроку через `PlayerPosAndMisc` + коридор видимости 3-го лица), `kMistNoiseScale=0.0155`, `layerHeight=clamp(0.54*r,125,185)`.
+  - Создан [VISUAL_UI_FIXES.md](VISUAL_UI_FIXES.md) со списком визуальных/HUD-правок по скриншотам (включая `P0` центрирование текста во всех 6 точках через `igCalcTextSize` / `igGetFontSize`).
 
 ## Следующие шаги
 1. Проверить ручной каст «Тёмного тумана» удержанием `X` (в `Shroud`, вне `Shroud` под `Detected` и в `Reflex Window`) вместе с оставшимися пунктами [MANUAL_TEST_CHECKLIST.md](MANUAL_TEST_CHECKLIST.md).

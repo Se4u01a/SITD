@@ -12,13 +12,13 @@ namespace SITD::Domain
     constexpr float kMaxMergedTrailLength = 270.0f;
     constexpr float kMaxMergeAge          = 0.14f;
     constexpr float kMistCenterToFeetZ    = 55.0f;
-    constexpr float kMistGroundSink       = 85.0f;
-    constexpr float kMistHeightFalloff    = 1.35f;
-    constexpr float kMistEdgeSoftness     = 0.44f;
-    constexpr float kMistNoiseScale       = 0.0056f;
-    constexpr float kMistNoiseContrast    = 0.64f;
-    constexpr float kMistWindX            = 16.0f;
-    constexpr float kMistWindY            = 11.0f;
+    constexpr float kMistGroundSink       = 95.0f;
+    constexpr float kMistHeightFalloff    = 2.25f;
+    constexpr float kMistEdgeSoftness     = 0.34f;
+    constexpr float kMistNoiseScale       = 0.0155f;
+    constexpr float kMistNoiseContrast    = 0.88f;
+    constexpr float kMistWindX            = 32.0f;
+    constexpr float kMistWindY            = 22.0f;
     constexpr float kMistFadeInSec        = 0.30f;
     constexpr float kMistFadeOutSec       = 0.85f;
 
@@ -63,9 +63,9 @@ namespace SITD::Domain
         return false;
       }
       const float padding      = shape.radius * (1.0f + kRadiusGrowth) * kRimOuterRadius;
-      const float horizontal   = cloud.radius * 1.18f + padding;
-      const float layerHeight  = std::max(140.0f, cloud.radius * 0.85f);
-      const float topWispiness = std::max(48.0f, cloud.radius * 0.30f);
+      const float horizontal   = cloud.radius * 1.24f + padding;
+      const float layerHeight  = std::clamp(cloud.radius * 0.54f, 125.0f, 185.0f);
+      const float topWispiness = std::clamp(cloud.radius * 0.25f, 52.0f, 90.0f);
       const float topFade      = std::max(layerHeight * 0.90f / kMistHeightFalloff, 20.0f);
       const float baseZ        = cloud.center.z - kMistCenterToFeetZ;
 
@@ -130,8 +130,8 @@ namespace SITD::Domain
           : 1.0f;
       const float fadeOut      = std::clamp(cloud.remainingSeconds / kMistFadeOutSec, 0.0f, 1.0f);
       const float weight       = std::min(fadeIn, fadeOut);
-      const float layerHeight  = std::max(140.0f, cloud.radius * 0.85f);
-      const float topWispiness = std::max(48.0f, cloud.radius * 0.30f);
+      const float layerHeight  = std::clamp(cloud.radius * 0.54f, 125.0f, 185.0f);
+      const float topWispiness = std::clamp(cloud.radius * 0.25f, 52.0f, 90.0f);
 
       if (weight <= 1e-4f) {
         continue;
