@@ -13,7 +13,7 @@
   - Добавлен Papyrus API: `scripts/Source/ShadowsInTheDarkness.psc` + скомпилирован `scripts/ShadowsInTheDarkness.pex` (`StartOpenStealth`, `StopOpenStealth`, `ToggleOpenStealth`, `IsOpenStealthActive`, `GetRemainingDuration`, `GetRemainingCooldown`, `GetMaxThreatProgress`, `IsAmbushWindowOpen`), зарегистрирован через `SKSE::GetPapyrusInterface()->Register(...)` в `src/Plugin.cpp`.
   - Добавлен 5-й инвариант `papyrus_sync` в `tools/VerifyInvariants.py`, команда `.\tools\Dev.ps1 papyrus` и деплой/упаковка `Scripts/ShadowsInTheDarkness.pex` + `Scripts/Source/ShadowsInTheDarkness.psc`.
 - **Фактически запущенные автоматические проверки:**
-  - `.\tools\Dev.ps1 check` — **5/5 инвариантов пройдено**, сборка всех 3 таргетов под `/W4 /WX` (0 ошибок, 0 предупреждений), `ShadowsInTheDarkness.Tests` (**1645 assertions passed, 0 failed**).
+  - `.\tools\Dev.ps1 check` — **5/5 инвариантов пройдено**, сборка всех 3 таргетов под `/W4 /WX` (0 ошибок, 0 предупреждений), `ShadowsInTheDarkness.Tests` (**1647 assertions passed, 0 failed**).
 
 ## Подтверждено в реальной / ручной проверке (Skyrim SE `1.5.97`, MO2 `SBORKA`)
 - Прогоны #1–#5 (Этапы 3.1–4.1 + визуал): подтверждены работа хуков, D3D11 постпроцесса, десатурации, мультипликативного освещения земли, тени-фантома, проверки меча и `Shadow Dash`.
@@ -46,6 +46,8 @@
   - Добавлен `WidgetIconAtlas` (WIC + D3D11 SRV с отложенным освобождением на 1 кадр, `Reload Widget Icons` в `DebugMenu`), бинарно верифицированные экспорты `SKSEMenuFramework.dll` (`igCalcTextSize`, `igGetFontSize`, `ImDrawList_AddImage`).
   - Отцентрирован весь текст HUD относительно иконок/баров, добавлено 1080p DPI-масштабирование (`EnableHudDpiScale`), убрана коллизия кольца `DARK MIST` с подписью `Detection Eye`, добавлен микро-виджет КД `Dark Mist` (`EnableDarkMistCooldownWidget`), раздельные масштабы `AmbushMarkScale` / `ShadowMarkScale` и тинт `TintCustomIcons`.
   - Закрыты находки [RETRO_AUDIT.md](RETRO_AUDIT.md) и [VISUAL_UI_FIXES.md](VISUAL_UI_FIXES.md): `DarkMistHotkeyScanCode` (`TryCastDarkMistImmediate`), `ReflexOutcome::Canceled` на `ManualToggle`/`Reset`, гашение альфы хвоста `DA02ArmorShadow`, удаление мёртвой `STB.esp|0x017AA9`, смягчение `brightGuard` в `D3D11DecalPass`, `pairedEligible` и повышение уровня лога пассивного `SpawnDarkMist` до `info`, ленивый `phantom.AcquireAPI()`.
+- **Полусфера `Dark Mist` (`MistVolumeShape::Hemisphere = 2`, собрано и покрыто автотестами; ожидает проверки в игре):**
+  - Вместо плоского цилиндра объёмный туман переведён на 3D-полусферу (`domeHeight = clamp(0.95 * r, 80, 600)`, `kMistEdgeSoftness = 0.36`), добавлено аналитическое сужение луча `IntersectEllipsoid` для лучей выше основания купола, `56/64` шагов и затенение кривизны купола (`domeUp`, `sunWrap`, `shellRim`, `billow`) без изменения цвета/плотности.
 
 ## Следующие шаги
 1. Проверить обновлённую сборку в игре (центрирование HUD, PNG-иконки, КД `Dark Mist`, `DarkMistHotkeyScanCode`, `DA02ArmorShadow` после выхода из `Shroud`) вместе с оставшимися пунктами [MANUAL_TEST_CHECKLIST.md](MANUAL_TEST_CHECKLIST.md).

@@ -4156,14 +4156,21 @@ DetectionEyeScale=5.0
     EXPECT(NearlyEqual(buf.maxOpacity, defaults.darkMistMaxOpacity));
     EXPECT(NearlyEqual(buf.volumes[0].centerAndRadius.z, 100.0f));  // baseZ = center.z - 55
     EXPECT(NearlyEqual(buf.volumes[0].centerAndRadius.w, 280.0f));
-    EXPECT(NearlyEqual(buf.volumes[0].heightAndDensity.x, 151.2f, 0.1f));
+    EXPECT(NearlyEqual(buf.volumes[0].heightAndDensity.x, 266.0f, 0.1f));  // 280 * 0.95 hemisphere height
     EXPECT(NearlyEqual(buf.volumes[0].heightAndDensity.z, defaults.darkMistDensity));
     EXPECT(NearlyEqual(buf.volumes[0].noiseAndDrift.x, 0.0155f));
     EXPECT(NearlyEqual(buf.volumes[0].shapeAndMisc.z, defaults.darkMistClearBubbleRadius));
+    EXPECT(NearlyEqual(buf.volumes[0].shapeAndMisc.w, static_cast<float>(MistVolumeShape::Hemisphere)));
     EXPECT(NearlyEqual(buf.volumes[0].colorAndWeight.w, 1.0f));
     EXPECT(buf.volumes[0].colorAndWeight.x < defaults.darkMistColorRGBA[0]);  // linear < sRGB
     EXPECT(NearlyEqual(buf.volumes[1].colorAndWeight.w, 0.5f, 0.01f));
     EXPECT(NearlyEqual(buf.volumes[2].colorAndWeight.w, 0.5f, 0.01f));
+
+    std::vector<DarkMistCloudVisual> largeCloud{
+      DarkMistCloudVisual{{0.0f, 0.0f, 55.0f}, 400.0f, 2.0f, 4.0f},
+    };
+    const auto largeBuf = BuildGpuMistBuffer(largeCloud, defaults, 0.0f);
+    EXPECT(NearlyEqual(largeBuf.volumes[0].heightAndDensity.x, 380.0f, 0.1f));  // scales with radius, not capped at 185
 
     std::vector<DarkMistCloudVisual> manyClouds(20u, clouds[0]);
     EXPECT(BuildGpuMistBuffer(manyClouds, defaults, 0.0f).volumeCount == kMaxGpuMistVolumes);

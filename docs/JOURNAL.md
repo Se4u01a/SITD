@@ -884,3 +884,17 @@
   - В [D3D11DecalPass.cpp](file:///D:/projects/ShadowsInTheDarkness/src/engine/D3D11DecalPass.cpp) смягчён `brightGuard`.
   - Добавлен unit-тест `TestCustomWidgetConfigImmediateMistAndReflexCanceled` в [MainTests.cpp](file:///D:/projects/ShadowsInTheDarkness/tests/MainTests.cpp) (с `rfCtrl.Reset(cmds)` перед проверкой отмены `Reflex Window` на `Reset`).
 - **Верификация:** `.\tools\Dev.ps1 check` — **5/5 инвариантов**, 3 таргета `/W4 /WX` (0 ошибок/предупреждений), `ShadowsInTheDarkness.Tests`: **1645 assertions passed, 0 failed**.
+
+---
+
+## 2026-12-28 — Перевод объёмного `Dark Mist` из цилиндра в 3D-полусферу (`MistVolumeShape::Hemisphere`)
+
+- По скриншоту теста в `F9` цвет и плотность тумана пользователя устроили, но плоская верхушка читалась как цилиндр.
+- **Домен ([VolumetricMistLayout.h](file:///D:/projects/ShadowsInTheDarkness/src/domain/VolumetricMistLayout.h), [MistDisturbances.cpp](file:///D:/projects/ShadowsInTheDarkness/src/domain/MistDisturbances.cpp)):**
+  - Добавлен `MistVolumeShape::Hemisphere = 2u`; `ComputeMistDomeHeight(r) = clamp(0.95 * r, 80, 600)` (для `280 u` → `266 u` вместо прежнего капа `185 u`), `kMistEdgeSoftness = 0.36`, `topWispiness = clamp(0.22 * r, 36, 110)`; обновлена AABB-проверка `IntersectsMistCloud`.
+- **Шейдер ([VolumetricMistPass.cpp](file:///D:/projects/ShadowsInTheDarkness/src/engine/VolumetricMistPass.cpp)):**
+  - Добавлена `IntersectEllipsoid` для сужения отрезка луча в `ComputeVolumeRaySpan` при `min(zEnter, zExit) >= center.z`.
+  - В `EvaluateFogAtPoint` ветка `isHemisphere` строит 3D-расстояние `domeDist = length(rel.x/r, rel.y/r, max(rel.z, 0)/domeHeight)` с ранним отсечением `domeDist > 1.20` до `SampleBillowNoise`, мягкой 3D-деформацией краёв и затенением кривизны (`domeUp * 0.42 + billow * 0.34 + shellRim * 0.14 + sunWrap * 0.10`); оставлена совместимая ветка `else` для цилиндра/бокса; шаги подняты до `56/64`.
+- **Тесты и доки ([MainTests.cpp](file:///D:/projects/ShadowsInTheDarkness/tests/MainTests.cpp), [SPEC.md](file:///D:/projects/ShadowsInTheDarkness/docs/SPEC.md), [STATUS.md](file:///D:/projects/ShadowsInTheDarkness/docs/STATUS.md)):**
+  - Проверены `heightAndDensity.x == 266.0` для `R = 280`, `shapeAndMisc.w == Hemisphere`, и масштабирование `R = 400 -> 380.0`.
+- **Верификация:** `.\tools\Dev.ps1 check` — **5/5 инвариантов**, 3 таргета `/W4 /WX` (0 ошибок/предупреждений), `ShadowsInTheDarkness.Tests`: **1647 assertions passed, 0 failed**.

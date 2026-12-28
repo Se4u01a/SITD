@@ -14,7 +14,13 @@ namespace SITD::Domain
     constexpr float kMistCenterToFeetZ    = 55.0f;
     constexpr float kMistGroundSink       = 95.0f;
     constexpr float kMistHeightFalloff    = 2.25f;
-    constexpr float kMistEdgeSoftness     = 0.34f;
+    constexpr float kMistDomeHeightRatio  = 0.95f;
+    constexpr float kMistEdgeSoftness     = 0.36f;
+
+    [[nodiscard]] float ComputeMistDomeHeight(float radius) noexcept
+    {
+      return std::clamp(radius * kMistDomeHeightRatio, 80.0f, 600.0f);
+    }
     constexpr float kMistNoiseScale       = 0.0155f;
     constexpr float kMistNoiseContrast    = 0.88f;
     constexpr float kMistWindX            = 32.0f;
@@ -62,12 +68,10 @@ namespace SITD::Domain
       if (cloud.radius <= 1.0f || cloud.remainingSeconds <= 1e-4f) {
         return false;
       }
-      const float padding      = shape.radius * (1.0f + kRadiusGrowth) * kRimOuterRadius;
-      const float horizontal   = cloud.radius * 1.24f + padding;
-      const float layerHeight  = std::clamp(cloud.radius * 0.54f, 125.0f, 185.0f);
-      const float topWispiness = std::clamp(cloud.radius * 0.25f, 52.0f, 90.0f);
-      const float topFade      = std::max(layerHeight * 0.90f / kMistHeightFalloff, 20.0f);
-      const float baseZ        = cloud.center.z - kMistCenterToFeetZ;
+      const float padding    = shape.radius * (1.0f + kRadiusGrowth) * kRimOuterRadius;
+      const float horizontal = cloud.radius * 1.18f + padding;
+      const float domeHeight = ComputeMistDomeHeight(cloud.radius);
+      const float baseZ      = cloud.center.z - kMistCenterToFeetZ;
 
       float enter = 0.0f;
       float exit  = 1.0f;
@@ -77,7 +81,7 @@ namespace SITD::Domain
                shape.start.z,
                shape.end.z,
                baseZ - kMistGroundSink - padding,
-               baseZ + layerHeight + 0.60f * topWispiness + topFade + padding,
+               baseZ + domeHeight * 1.18f + padding,
                enter,
                exit);
     }
@@ -130,8 +134,8 @@ namespace SITD::Domain
           : 1.0f;
       const float fadeOut      = std::clamp(cloud.remainingSeconds / kMistFadeOutSec, 0.0f, 1.0f);
       const float weight       = std::min(fadeIn, fadeOut);
-      const float layerHeight  = std::clamp(cloud.radius * 0.54f, 125.0f, 185.0f);
-      const float topWispiness = std::clamp(cloud.radius * 0.25f, 52.0f, 90.0f);
+      const float domeHeight   = ComputeMistDomeHeight(cloud.radius);
+      const float topWispiness = std::clamp(cloud.radius * 0.22f, 36.0f, 110.0f);
 
       if (weight <= 1e-4f) {
         continue;
@@ -139,14 +143,14 @@ namespace SITD::Domain
 
       GpuMistVolume vol{};
       vol.centerAndRadius  = Float4{cloud.center.x, cloud.center.y, cloud.center.z - kMistCenterToFeetZ, cloud.radius};
-      vol.heightAndDensity = Float4{layerHeight, kMistHeightFalloff, density, kMistEdgeSoftness};
+      vol.heightAndDensity = Float4{domeHeight, kMistHeightFalloff, density, kMistEdgeSoftness};
       vol.colorAndWeight   = Float4{linR, linG, linB, weight};
       vol.noiseAndDrift    = Float4{kMistNoiseScale, kMistNoiseContrast, kMistWindX, kMistWindY};
       vol.shapeAndMisc     = Float4{
         kMistGroundSink,
         topWispiness,
         clearR,
-        static_cast<float>(MistVolumeShape::CreepingCylinder),
+        static_cast<float>(MistVolumeShape::Hemisphere),
       };
       buffer.volumes[outCount++] = vol;
     }

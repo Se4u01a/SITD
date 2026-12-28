@@ -33,7 +33,8 @@ namespace SITD::Domain
   enum class MistVolumeShape : std::uint32_t
   {
     CreepingCylinder = 0u,
-    CreepingBox      = 1u
+    CreepingBox      = 1u,
+    Hemisphere       = 2u
   };
 
   // Packed per-volume GPU payload (5 x float4 = 80 bytes).
@@ -50,7 +51,7 @@ namespace SITD::Domain
     // z = wind drift speed X, w = wind drift speed Y
     Float4 noiseAndDrift{};
     // x = ground sink depth below baseZ, y = top surface billow wispiness (game units),
-    // z = clear inner visibility radius around camera (game units), w = shape enum (as float)
+    // z = clear inner visibility radius around camera (game units), w = shape enum: 0=cyl, 1=box, 2=hemisphere
     Float4 shapeAndMisc{};
   };
   static_assert(sizeof(GpuMistVolume) == 80);

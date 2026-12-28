@@ -82,7 +82,7 @@ struct LocalFogVolumeData
 	float4 heightAndDensity;  // x = layerHeight, y = heightFalloff, z = peak extinction, w = edgeSoftness
 	float4 colorAndWeight;    // rgb = linear mist albedo, w = fade weight [0..1]
 	float4 noiseAndDrift;     // x = noiseScale, y = noiseContrast, z = driftSpeedX, w = driftSpeedY
-	float4 shapeAndMisc;      // x = groundSink, y = topWispiness, z = clearVisibilityRadius, w = shape (0=cyl, 1=box)
+	float4 shapeAndMisc;      // x = groundSink, y = topWispiness, z = clearVisibilityRadius, w = shape (0=cyl, 1=box, 2=hemisphere)
 };
 
 struct FogPointLightData
@@ -237,6 +237,26 @@ bool IntersectAABB(float3 rayOrigin, float3 invRayDir, float3 boxMin, float3 box
 	return tExit > max(tEnter, 0.0f);
 }
 
+bool IntersectEllipsoid(float3 rayOrigin, float3 rayDir, float3 center, float3 invRadii, out float tEnter, out float tExit)
+{
+	const float3 o = (rayOrigin - center) * invRadii;
+	const float3 d = rayDir * invRadii;
+	const float a = dot(d, d);
+	const float b = dot(o, d);
+	const float c = dot(o, o) - 1.0f;
+	const float disc = b * b - a * c;
+	if (disc <= 0.0f || a <= 1e-8f) {
+		tEnter = 0.0f;
+		tExit = 0.0f;
+		return false;
+	}
+	const float s = sqrt(disc);
+	const float invA = rcp(a);
+	tEnter = (-b - s) * invA;
+	tExit = (-b + s) * invA;
+	return tExit > max(tEnter, 0.0f);
+}
+
 float TopFadeDistance(float layerHeight, float falloff)
 {
 	return max(layerHeight * 0.90f / falloff, 20.0f);
@@ -244,7 +264,7 @@ float TopFadeDistance(float layerHeight, float falloff)
 )HLSL";
 
     constexpr const char* kMistHlslPart2 = R"HLSL(
-bool ComputeVolumeRaySpan(float3 cameraPosWS, float3 invRayDir, float maxDist, out float outStart, out float outEnd)
+bool ComputeVolumeRaySpan(float3 cameraPosWS, float3 rayDir, float3 invRayDir, float maxDist, out float outStart, out float outEnd)
 {
 	outStart = maxDist;
 	outEnd = 0.0f;
@@ -265,14 +285,30 @@ bool ComputeVolumeRaySpan(float3 cameraPosWS, float3 invRayDir, float maxDist, o
 		const float falloff = max(vol.heightAndDensity.y, 0.2f);
 		const float groundSink = max(vol.shapeAndMisc.x, 0.0f);
 		const float topWispiness = max(vol.shapeAndMisc.y, 0.0f);
-		const float maxHoriz = radius * 1.24f;
-		const float maxZ = layerHeight + topWispiness * 0.60f + TopFadeDistance(layerHeight, falloff);
+		const bool isHemisphere = (vol.shapeAndMisc.w >= 1.5f);
+		const float maxHoriz = isHemisphere ? (radius * 1.18f) : (radius * 1.24f);
+		const float maxZ = isHemisphere
+			? (layerHeight * 1.18f)
+			: (layerHeight + topWispiness * 0.60f + TopFadeDistance(layerHeight, falloff));
 
 		const float3 boxMin = vol.centerAndRadius.xyz + float3(-maxHoriz, -maxHoriz, -groundSink);
 		const float3 boxMax = vol.centerAndRadius.xyz + float3(maxHoriz, maxHoriz, maxZ);
 
 		float t0, t1;
 		if (IntersectAABB(cameraPosWS, invRayDir, boxMin, boxMax, t0, t1)) {
+			if (isHemisphere) {
+				const float zEnter = cameraPosWS.z + rayDir.z * max(t0, 0.0f);
+				const float zExit = cameraPosWS.z + rayDir.z * min(t1, maxDist);
+				if (min(zEnter, zExit) >= vol.centerAndRadius.z) {
+					float e0, e1;
+					const float3 invRadii = float3(rcp(maxHoriz), rcp(maxHoriz), rcp(maxZ));
+					if (!IntersectEllipsoid(cameraPosWS, rayDir, vol.centerAndRadius.xyz, invRadii, e0, e1)) {
+						continue;
+					}
+					t0 = max(t0, e0);
+					t1 = min(t1, e1);
+				}
+			}
 			const float clampedStart = max(t0, 0.0f);
 			const float clampedEnd = min(t1, maxDist);
 			if (clampedEnd > clampedStart) {
@@ -337,6 +373,7 @@ float DisturbFog(float3 position, uint mask, out float3 displacement)
 bool EvaluateFogAtPoint(
 	float3 absPosWS,
 	float camDist,
+	float3 sunDir,
 	uint disturbanceMask,
 	out float3 outAlbedoExt,
 	out float outExtinction,
@@ -363,7 +400,8 @@ bool EvaluateFogAtPoint(
 		}
 
 		const float3 rel = absPosWS - vol.centerAndRadius.xyz;
-		const float maxHoriz = radius * 1.24f;
+		const bool isHemisphere = (vol.shapeAndMisc.w >= 1.5f);
+		const float maxHoriz = isHemisphere ? (radius * 1.18f) : (radius * 1.24f);
 		if (abs(rel.x) > maxHoriz || abs(rel.y) > maxHoriz) {
 			continue;
 		}
@@ -373,32 +411,60 @@ bool EvaluateFogAtPoint(
 		const float groundSink = max(vol.shapeAndMisc.x, 0.0f);
 		const float topWispiness = max(vol.shapeAndMisc.y, 0.0f);
 		const float topFade = TopFadeDistance(layerHeight, falloff);
-		const float maxZ = layerHeight + topWispiness * 0.60f + topFade;
+		const float maxZ = isHemisphere ? (layerHeight * 1.18f) : (layerHeight + topWispiness * 0.60f + topFade);
 		if (rel.z < -groundSink || rel.z > maxZ) {
 			continue;
 		}
 
 		const float edgeSoftness = clamp(vol.heightAndDensity.w, 0.05f, 1.0f);
-		const float billow = SampleBillowNoise(absPosWS - displacement, vol.noiseAndDrift.x, vol.noiseAndDrift.zw);
+		float billow = 0.5f;
+		float shapeMask = 0.0f;
+		float crest = 0.5f;
+		if (isHemisphere) {
+			const float3 domeCoord = float3(rel.x / radius, rel.y / radius, max(rel.z, 0.0f) / layerHeight);
+			const float domeDist = length(domeCoord);
+			if (domeDist > 1.20f) {
+				continue;
+			}
+			billow = SampleBillowNoise(absPosWS - displacement, vol.noiseAndDrift.x, vol.noiseAndDrift.zw);
+			const float billowWarp = (billow - 0.5f) * (0.50f * edgeSoftness);
+			const float innerR = saturate(1.0f - edgeSoftness);
+			const float domeMask = 1.0f - smoothstep(innerR, 1.10f, domeDist + billowWarp);
+			if (domeMask <= 1e-4f) {
+				continue;
+			}
+			const float bottomMask = (groundSink > 1.0f)
+				? smoothstep(-groundSink, -groundSink * 0.25f, rel.z)
+				: smoothstep(-12.0f, 0.0f, rel.z);
+			const float groundDensityBoost = lerp(1.22f, 0.85f, saturate(rel.z / layerHeight));
+			shapeMask = domeMask * bottomMask * groundDensityBoost;
 
-		const float horizDist = (vol.shapeAndMisc.w < 0.5f)
-			? (length(rel.xy) / radius)
-			: (max(abs(rel.x), abs(rel.y)) / radius);
-		const float warpedDist = horizDist + (billow - 0.5f) * (0.58f * edgeSoftness);
-		const float innerR = saturate(1.0f - edgeSoftness);
-		const float radialMask = 1.0f - smoothstep(innerR, 1.14f, warpedDist);
-		if (radialMask <= 1e-4f) {
-			continue;
+			const float3 domeNormal = (domeDist > 1e-3f) ? (domeCoord / domeDist) : float3(0.0f, 0.0f, 1.0f);
+			const float domeUp = saturate(domeNormal.z);
+			const float sunWrap = saturate(dot(domeNormal, sunDir) * 0.5f + 0.5f);
+			const float shellRim = smoothstep(0.45f, 1.02f, domeDist);
+			crest = saturate(domeUp * 0.42f + billow * 0.34f + shellRim * 0.14f + sunWrap * 0.10f);
+		} else {
+			billow = SampleBillowNoise(absPosWS - displacement, vol.noiseAndDrift.x, vol.noiseAndDrift.zw);
+			const float horizDist = (vol.shapeAndMisc.w < 0.5f)
+				? (length(rel.xy) / radius)
+				: (max(abs(rel.x), abs(rel.y)) / radius);
+			const float warpedDist = horizDist + (billow - 0.5f) * (0.58f * edgeSoftness);
+			const float innerR = saturate(1.0f - edgeSoftness);
+			const float radialMask = 1.0f - smoothstep(innerR, 1.14f, warpedDist);
+			if (radialMask <= 1e-4f) {
+				continue;
+			}
+			const float bottomMask = (groundSink > 1.0f)
+				? smoothstep(-groundSink, -groundSink * 0.30f, rel.z)
+				: smoothstep(-12.0f, 0.0f, rel.z);
+			const float effectiveHeight = max(layerHeight + (billow - 0.40f) * topWispiness, 10.0f);
+			const float topMask = 1.0f - smoothstep(effectiveHeight, effectiveHeight + topFade, rel.z);
+			const float heightFrac = saturate((rel.z + groundSink * 0.20f) / max(effectiveHeight + groundSink * 0.20f, 20.0f));
+			const float groundDensityBoost = lerp(1.45f, 0.72f, saturate(rel.z / effectiveHeight));
+			shapeMask = radialMask * bottomMask * topMask * groundDensityBoost;
+			crest = saturate(heightFrac * 0.58f + billow * 0.42f);
 		}
-
-		const float bottomMask = (groundSink > 1.0f)
-			? smoothstep(-groundSink, -groundSink * 0.30f, rel.z)
-			: smoothstep(-12.0f, 0.0f, rel.z);
-		const float effectiveHeight = max(layerHeight + (billow - 0.40f) * topWispiness, 10.0f);
-		const float topMask = 1.0f - smoothstep(effectiveHeight, effectiveHeight + topFade, rel.z);
-		const float heightFrac = saturate((rel.z + groundSink * 0.20f) / max(effectiveHeight + groundSink * 0.20f, 20.0f));
-		const float groundDensityBoost = lerp(1.45f, 0.72f, saturate(rel.z / effectiveHeight));
-		const float verticalMask = bottomMask * topMask * groundDensityBoost;
 
 		const float clumpCurve = billow * billow * (3.0f - 2.0f * billow);
 		const float clumpSignal = lerp(0.22f, 2.50f, clumpCurve);
@@ -430,12 +496,11 @@ bool EvaluateFogAtPoint(
 		}
 		nearFade *= smoothstep(18.0f, 52.0f, camDist);
 
-		const float volExt = peakDensity * weight * radialMask * verticalMask * clump * nearFade *
+		const float volExt = peakDensity * weight * shapeMask * clump * nearFade *
 			LocalFogGlobalIntensity * densityMultiplier;
 		if (volExt > 1e-7f) {
 			outExtinction += volExt;
 			outAlbedoExt += volExt * saturate(vol.colorAndWeight.rgb);
-			const float crest = saturate(heightFrac * 0.58f + billow * 0.42f);
 			weightedHeight += volExt * crest;
 		}
 	}
@@ -512,7 +577,7 @@ void RaymarchFogCS(uint3 dispatchID : SV_DispatchThreadID)
 	const float3 cameraPosWS = CameraPosAndFrame.xyz;
 	const float3 invRayDir = rcp(max(abs(rayDir), 1e-6f) * (step(0.0f, rayDir) * 2.0f - 1.0f));
 	float tStart, tEnd;
-	if (!ComputeVolumeRaySpan(cameraPosWS, invRayDir, sceneDist, tStart, tEnd)) {
+	if (!ComputeVolumeRaySpan(cameraPosWS, rayDir, invRayDir, sceneDist, tStart, tEnd)) {
 		OutColorUAV[dispatchID.xy] = float4(0.0f, 0.0f, 0.0f, 1.0f);
 		return;
 	}
@@ -528,7 +593,7 @@ void RaymarchFogCS(uint3 dispatchID : SV_DispatchThreadID)
 	const float3 skyColor = SkyColorAndMisc.rgb;
 
 	const uint disturbanceMask = DisturbancesOnRay(cameraPosWS, invRayDir, tStart, tEnd);
-	const uint steps = disturbanceMask == 0u ? 48u : 56u;
+	const uint steps = disturbanceMask == 0u ? 56u : 64u;
 	const float span = tEnd - tStart;
 	const float dt = span / float(steps);
 	const float jitter = InterleavedGradientNoise(float2(dispatchID.xy), CameraPosAndFrame.w);
@@ -547,7 +612,7 @@ void RaymarchFogCS(uint3 dispatchID : SV_DispatchThreadID)
 		float3 albedoExt;
 		float ext;
 		float heightShade;
-		if (EvaluateFogAtPoint(absPosWS, t, disturbanceMask, albedoExt, ext, heightShade)) {
+		if (EvaluateFogAtPoint(absPosWS, t, sunDir, disturbanceMask, albedoExt, ext, heightShade)) {
 			// Sculptural rim/crest lighting: obsidian cores contrasted against readable smoky ash-indigo crests,
 			// with torches, sun, and sky softly sculpting outer billows.
 			const float smoothCrest = heightShade * heightShade * (3.0f - 2.0f * heightShade);
