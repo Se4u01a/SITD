@@ -1022,3 +1022,14 @@
   - `P1-3`: luma-aware гашение пересвета на ярких поверхностях, `darkMistCloseVisionRadius` в `vignetteParams[3]` (сохраняет конус вблизи `<= 155 u`), применение `g_VisionParams.z` (`PeripheralRadiusMult`) в `sdPie`, смягчённый 48-сегментный ImGui fallback-круг.
 - **Тесты ([MainTests.cpp](tests/MainTests.cpp)):** обновлены ожидания существующих тестов под новые дефолты/правила (убрана лишняя `&& canAfford` в `OpenStealthController.cpp:1145`), добавлен `TestAuditStabilizationSprint()` (`P1-4`, `P2-2`, `CooldownOnTimerExpired=1` combat vs OOC, `Sneak 0` связка `80 - 20 - 60 = 0`, подавление `Weak Mist` на `Auto-Shroud`, `Weak Mist` на `Reflex` dash).
 - **Верификация:** `.\tools\Dev.ps1 check` — **5/5 инвариантов**, 3 таргета `/W4 /WX` (0 ошибок/предупреждений), `ShadowsInTheDarkness.Tests`: **1964 assertions passed, 0 failed**. Ручная проверка в живой игре ожидается пользователем.
+
+---
+
+## 2026-12-28 — Возврат и фиксация `Shadow Mist Visual v1` (тег `shadow-mist-v1`)
+
+- **Запрос пользователя:** вернуть предыдущий визуал `shadow mist` (до правок `0541376`) и зафиксировать его как `v1`.
+- **Восстановленные параметры и шейдер (`449b418` / `16cddfc`):**
+  - [VolumetricMistPass.cpp](src/engine/VolumetricMistPass.cpp): 3P-коридор `26..75 u -> 0.15x` (`along < camToPlayerLen`), освещение `verticalLight = lerp(0.66, 1.18, heightShade)`, `sunPhase * 0.55`, `ambientColor * lerp(0.75, 1.05, heightShade)`, `skyColor * 0.35`, `baseRelief = 0.18 * verticalLight`.
+  - [ShadowsInTheDarkness.ini](config/ShadowsInTheDarkness.ini), [OpenStealthConfig.h](src/domain/OpenStealthConfig.h), [OpenStealthConfig.cpp](src/domain/OpenStealthConfig.cpp): `DarkMistDensity=0.028`, `DarkMistMaxOpacity=0.96`, `DarkMistClearBubbleRadius=155.0` (`DarkMistColorRGBA=0.42,0.43,0.47,1.0` без изменений).
+  - Все остальные правки из `0541376` (`P0`/`P1`/`P2`, `D3D11DecalPass`, `ProbeOverlookDrop`, ребаланс INI) сохранены полностью.
+- **Тесты и документация:** обновлены проверки дефолтов в [MainTests.cpp](tests/MainTests.cpp); визуал зафиксирован как **`Shadow Mist Visual v1`** в [SPEC.md](docs/SPEC.md) и [STATUS.md](docs/STATUS.md), создан локальный тег `shadow-mist-v1`.

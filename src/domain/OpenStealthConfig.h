@@ -208,9 +208,9 @@ namespace SITD::Domain
     float                darkMistInsideRadiusMult{0.50f};
     float                darkMistCloseVisionRadius{155.0f};
     bool                 darkMistVolumetric{true};
-    float                darkMistDensity{0.018f};
-    float                darkMistMaxOpacity{0.82f};
-    float                darkMistClearBubbleRadius{190.0f};
+    float                darkMistDensity{0.028f};
+    float                darkMistMaxOpacity{0.96f};
+    float                darkMistClearBubbleRadius{155.0f};
     std::array<float, 4> darkMistColorRGBA{0.42f, 0.43f, 0.47f, 1.0f};
     bool                 darkMistCastOnHoldHotkey{false};
     float                darkMistHoldDuration{0.35f};

@@ -4299,9 +4299,9 @@ DetectionEyeScale=5.0
     // 1. New [DarkMist] INI keys parsing & sanitization.
     const OpenStealthConfig defaults{};
     EXPECT(defaults.darkMistVolumetric);
-    EXPECT(NearlyEqual(defaults.darkMistDensity, 0.018f));
-    EXPECT(NearlyEqual(defaults.darkMistMaxOpacity, 0.82f));
-    EXPECT(NearlyEqual(defaults.darkMistClearBubbleRadius, 190.0f));
+    EXPECT(NearlyEqual(defaults.darkMistDensity, 0.028f));
+    EXPECT(NearlyEqual(defaults.darkMistMaxOpacity, 0.96f));
+    EXPECT(NearlyEqual(defaults.darkMistClearBubbleRadius, 155.0f));
     EXPECT(NearlyEqual(defaults.darkMistCloseVisionRadius, 155.0f));
     EXPECT(NearlyEqual(defaults.darkMistColorRGBA[0], 0.42f));
     EXPECT(NearlyEqual(defaults.darkMistColorRGBA[1], 0.43f));
@@ -4329,7 +4329,7 @@ DetectionEyeScale=5.0
     const auto                       emptyBuf = BuildGpuMistBuffer(emptyClouds, defaults, 1.5f);
     EXPECT(emptyBuf.volumeCount == 0u);
     EXPECT(NearlyEqual(emptyBuf.timeSeconds, 1.5f));
-    EXPECT(NearlyEqual(emptyBuf.maxOpacity, 0.82f));
+    EXPECT(NearlyEqual(emptyBuf.maxOpacity, 0.96f));
 
     std::vector<DarkMistCloudVisual> clouds{
       DarkMistCloudVisual{{100.0f, 200.0f, 155.0f}, 280.0f, 2.0f, 4.0f},  // fully faded in & out

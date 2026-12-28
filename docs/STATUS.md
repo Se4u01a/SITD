@@ -1,7 +1,7 @@
 # Status — ShadowsInTheDarkness (`SITD`)
 
 ## Быстрое восстановление контекста (Handover)
-- **Текущая веха:** `Stabilization & Polish Sprint (CARBON_AUDIT)` (`DONE`, собрано и покрыто автотестами; ожидает ручной проверки в игре) — закрыты все `P0-1..P0-4`, `P1-1..P1-5`, `P2-1`, `P2-2`, `P2-4` и геймдизайн-/INI-тюнинг из [CARBON_AUDIT.md](CARBON_AUDIT.md).
+- **Текущая веха:** `Stabilization & Polish Sprint + Shadow Mist Visual v1` (`DONE`, собрано и покрыто автотестами; ожидает ручной проверки в игре) — закрыты `P0-1..P0-4`, `P1-1..P1-5`, `P2-1`, `P2-2`, `P2-4` и геймдизайн-/INI-тюнинг из [CARBON_AUDIT.md](CARBON_AUDIT.md); визуал тумана возвращён к версии `449b418`/`16cddfc` и зафиксирован как **`Shadow Mist Visual v1`** (тег `shadow-mist-v1`).
 - **Автономность:** `ShadowsInTheDarkness.dll` полностью независим от `SOF9.dll` / `SOF9.esp` и от `WizardingTraversal.esl` (использует собственный минимальный `ShadowsInTheDarkness.esl`, 0 слотов ESP, мастер только `Skyrim.esm`).
 - **Единая команда проверки:** `.\tools\Dev.ps1 check`
 - **Блокеры:** нет.
@@ -72,13 +72,13 @@
     - `P0-3`: переупорядочен `AmbushSystem::CalculateSneakAttackThunk` (`SneakStateEmulation::ScopedBypass` для не-кинжалов/mid-dash/cleave/вторичных целей, `ScopedAmbushSneakContext` вокруг `g_origCalculateSneakAttack` для всех `Ambush`-ударов, отложенный `ExecuteCommands(DisableStealth)` через `AddTask` с проверкой `activeSessionId`).
     - `P0-4`: в `EnemySensor::SampleWorldDetection` учтён сектор зрения (`ClassifyVisionZone != Outside` при `VisionConeOnly=1`), чтобы враги спиной не держали глаз в `DETECTED`.
     - `P1-1`: `HavokRayQueries::ProbeOverlookDrop` — единый `BSReadLockGuard(world->worldLock)`, луч поверх парапетов/зубцов, фильтр резкого обрыва от лестниц/холмов и lean-over проверка LOS у кромки стены.
-    - `P1-2`: `VolumetricMistPass` — HDR-пол рассеяния от сценического света (`sun/ambient/sky`), расширенный 3P-коридор `55..140 u` (`0.08x`) и продление `+115 u` за игрока.
+    - `P1-2` (`VolumetricMistPass`): **возвращён и зафиксирован как `Shadow Mist Visual v1` (тег `shadow-mist-v1`)** — по запросу пользователя восстановлены параметры `449b418`/`16cddfc` (`DarkMistDensity=0.028`, `DarkMistMaxOpacity=0.96`, `DarkMistClearBubbleRadius=155.0`, `baseRelief=0.18`, `verticalLight=0.66..1.18`, 3P-коридор `26..75 u -> 0.15x`).
     - `P1-3`: `D3D11DecalPass` — luma-aware гашение пересвета на брусчатке/снеге, передача `darkMistCloseVisionRadius` в `vignetteParams[3]` (конусы видны `<= 155 u`), применение `g_VisionParams.z` (`PeripheralRadiusMult`) в `sdPie`, смягчённый 48-сегментный fallback-круг в `ImGuiOpenStealthRenderer`.
     - `P1-4`: добавлен `pendingBlinkRefundCost_ = spentCost;` в отложенный блинк Варианта Б (`DashInputMode = 1`).
     - `P1-5`: полные гейты готовности/анимации/оружия в `onDarkMistHotkey` (`C`) и учёт `closeVisionRadius` в `DetectionOverrides::BreakMistLOS`.
     - `P2-1` / `P2-2` / `P2-4`: `IsActorRanged` требует `IsWeaponDrawn()`, UB-free пословный атомарный `DetectionSnapshot`, полная синхронизация `docs/SPEC.md` с `HEAD`.
-  - **Геймдизайн и INI-тюнинг:** `ShadowBaseShards=4` (`80..160`), `ShadowBlinkCost=60.0`, `ShadowRegenInCombat=0.5`, `ShadowGainOnHit=4.0`, `CooldownOnTimerExpired=1` (`0с` вне боя, `4с` в бою), `DarkMistStrongEnableAmbush=0`, `ShadowBlinkAllowOutOfShroud=0`, тусклый ромб авто-фокуса при нехватке очков, `Weak Mist` на убийстве только без `Auto-Shroud` (без обхода `155 u`), `Weak Mist` на `X+X` только в бою/`Reflex Window`, `DarkMistDensity=0.018`, `DarkMistMaxOpacity=0.82`, `DarkMistClearBubbleRadius=190.0`, `CircleLightIntensity=0.50`.
+  - **Геймдизайн и INI-тюнинг:** `ShadowBaseShards=4` (`80..160`), `ShadowBlinkCost=60.0`, `ShadowRegenInCombat=0.5`, `ShadowGainOnHit=4.0`, `CooldownOnTimerExpired=1` (`0с` вне боя, `4с` в бою), `DarkMistStrongEnableAmbush=0`, `ShadowBlinkAllowOutOfShroud=0`, тусклый ромб авто-фокуса при нехватке очков, `Weak Mist` на убийстве только без `Auto-Shroud` (без обхода `155 u`), `Weak Mist` на `X+X` только в бою/`Reflex Window`, `CircleLightIntensity=0.50` (`Dark Mist` остаётся на **`Shadow Mist Visual v1`**: `0.028 / 0.96 / 155.0`).
 
 ## Следующие шаги
-1. Проверить обновлённую сборку в игре (проверка `P0` фиксов, пересвета брусчатки Вайтрана, видимости в `Dark Mist` на снегу, `ProbeOverlookDrop` на зубцах стен, тусклого ромба и нового баланса `4..8` осколков / `Blink 60`).
+1. Проверить обновлённую сборку в игре (проверка `P0` фиксов, пересвета брусчатки Вайтрана, **`Shadow Mist Visual v1`**, `ProbeOverlookDrop` на зубцах стен, тусклого ромба и нового баланса `4..8` осколков / `Blink 60`).
 2. После проверки — **`Этап 14`** (2D обрезка конусов по геометрии стен и колонн в `D3D11DecalPass`), затем **`Этап 13`** (ветка Скрытности `SITD_*`). Мечи `[NightBlade]` остаются в ящике.

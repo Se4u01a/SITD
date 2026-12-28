@@ -18,7 +18,7 @@
   - динамическая экономика **Очков тьмы** (`4..8` осколков = `80..160` очков от `Sneak 0..80+`, `+2.0/с` вне боя всегда, `+0.5/с` в бою вне `Shroud`, `+4.0` за удар, `+20.0` за убийство, бесплатный `Auto-Shroud` на убийстве по метке / ваншоте из `Ambush`);
   - двухуровневый **«Тёмный туман» (`Dark Mist`)**: сильный объёмный купол (`C`, `40` очков, КД `14 с`, `360 u`, `6.0 с`, микро-стаггер, `-50%` обзор / `-30%` поворот врагов внутри, `DarkMistStrongEnableAmbush = 0` по умолчанию) + слабая реактивная дымка (`210 u`, `3.2 с`, на убийствах **без** `Auto-Shroud` и на `X + X` рывках в бою / `Reflex Window`);
   - глаз обнаружения (`RequireLostSightToEnter = 1`, `LostSightDelaySec = 0.75 с`, честный ближний обзор врага `DarkMistCloseVisionRadius = 155 u` внутри тумана);
-  - рендер `IOpenStealthRenderer`: Pre-UI D3D11 depth-decal (`D3D11DecalPass`, единый закруглённый `sdPie` + `smin`, luma-aware защита от пересвета брусчатки/снега, учёт `PeripheralRadiusMult` и `DarkMistCloseVisionRadius`), 3D compute-проход `VolumetricMistPass` (тёмно-серый объёмный туман с HDR-полом рассеяния и расширенным 3P-коридором), ImGui HUD с `256x256` PNG-иконками, DPI-масштабом и `DebugMenu`;
+  - рендер `IOpenStealthRenderer`: Pre-UI D3D11 depth-decal (`D3D11DecalPass`, единый закруглённый `sdPie` + `smin`, luma-aware защита от пересвета брусчатки/снега, учёт `PeripheralRadiusMult` и `DarkMistCloseVisionRadius`), 3D compute-проход `VolumetricMistPass` (**`Shadow Mist Visual v1`** — зафиксированный базовый визуал `FogManager`), ImGui HUD с `256x256` PNG-иконками, DPI-масштабом и `DebugMenu`;
   - замороженный C++ ABI `IVSITD_1` (`include/ShadowsInTheDarknessAPI.h`) и Papyrus API (`ShadowsInTheDarkness.psc/.pex`).
 - **Отложено / будущие этапы:**
   - архетип меча `[NightBlade]` (`EnableSwordNightBlade = 0`, `AllowSwordsInShroud = 0` — сохранён под флагами, временно отключён);
@@ -115,9 +115,9 @@ $$\text{visualRadius} = \text{clamp}\big(\text{clampedRadius} \cdot M_{\text{hig
   - `DarkMistWeakRadius = 210.0`, `DarkMistWeakDurationSec = 3.2`, `DarkMistWeakDensityMult = 0.80`, никогда не вытесняет сильный купол.
   - На убийстве (`DarkMistWeakOnKill = 1`): спавнится **только если не срабатывает `Auto-Shroud`** (либо при `NightBlade` auto-vanish). Не обходит `DarkMistCloseVisionRadius = 155 u`, но снимает задержку `LostSightDelaySec = 0.75 с` при отсутствии близких зрячих врагов.
   - На `Shadow Dash (X+X)` (`DarkMistWeakOnDash = 1`): спавнится **только в бою или в `Reflex Window`**.
-- **Объёмный рендер (`VolumetricMistPass`):**
-  - 3D-полусфера (`MistVolumeShape::Hemisphere = 2`), `DarkMistColorRGBA = 0.42,0.43,0.47,1.0`, `DarkMistDensity = 0.018`, `DarkMistMaxOpacity = 0.82`, `DarkMistClearBubbleRadius = 190.0`.
-  - HDR-пол рассеяния масштабируется от сценического света (`sun/ambient/sky`), а коридор прозрачности 3P расширен до `55..140 u` (`0.08x`) и продлён на `+115 u` за игрока для читаемости силуэтов на ярком снегу.
+- **Объёмный рендер (`VolumetricMistPass` — `Shadow Mist Visual v1`, зафиксированный базовый визуал, не менять без явного запроса пользователя; тег `shadow-mist-v1`):**
+  - 3D-полусфера (`MistVolumeShape::Hemisphere = 2`), `DarkMistColorRGBA = 0.42,0.43,0.47,1.0`, `DarkMistDensity = 0.028`, `DarkMistMaxOpacity = 0.96`, `DarkMistClearBubbleRadius = 155.0`.
+  - Освещение `FogManager`: `verticalLight = lerp(0.66, 1.18, heightShade)`, `sunPhase * 0.55`, `ambientColor * lerp(0.75, 1.05, heightShade)`, `skyColor * 0.35`, `baseRelief = 0.18 * verticalLight`; коридор прозрачности 3P `26..75 u -> 0.15x` до позиции игрока (`along < camToPlayerLen`).
   - В `D3D11DecalPass` подавление конусов `mistGroundSuppress` сохраняет видимость конуса врага на дистанции `<= DarkMistCloseVisionRadius` (`155 u`), а на яркой брусчатке/снеге (`luma > 0.42`) мультипликативный буст плавно гасится (`CircleLightIntensity = 0.50`).
 
 ---
@@ -179,4 +179,4 @@ $$\text{visualRadius} = \text{clamp}\big(\text{clampedRadius} \cdot M_{\text{hig
    - *When* в `DashInputMode = 1` отложенный `Shadow Blink` отменяется после старта задержки → `RefundLateAbortedShadowBlink()` возвращает `60` очков.
 8. **Визуальные инварианты D3D11 и `VolumetricMistPass`:**
    - *Given* солнечная брусчатка (`luma > 0.42`) → `D3D11DecalPass` сохраняет рельеф камня без выжигания в плоский белый цвет, не гасит конус врага ближе `155 u` внутри тумана и применяет `PeripheralRadiusMult` в `sdPie`.
-   - *Given* `Dark Mist` на ярком снегу в 3-м лице → `VolumetricMistPass` сохраняет пепельно-серый тон и читаемость силуэта игрока и цели благодаря HDR-полу рассеяния и коридору `55..140 u` (+`115 u` за игроком).
+   - *Given* `Dark Mist` в 3-м лице → `VolumetricMistPass` рендерит зафиксированный **`Shadow Mist Visual v1`** (`DarkMistDensity = 0.028`, `DarkMistMaxOpacity = 0.96`, `DarkMistClearBubbleRadius = 155.0`, `baseRelief = 0.18`, `verticalLight = 0.66..1.18`, 3P-коридор `26..75 u -> 0.15x`).

@@ -230,9 +230,9 @@ namespace SITD::Domain
     config.darkMistMaxClouds         = std::clamp(config.darkMistMaxClouds, 1u, 4u);
     config.darkMistInsideRadiusMult  = ClampFinite(config.darkMistInsideRadiusMult, 0.15f, 1.0f, 0.50f);
     config.darkMistCloseVisionRadius = ClampFinite(config.darkMistCloseVisionRadius, 0.0f, 400.0f, 155.0f);
-    config.darkMistDensity           = ClampFinite(config.darkMistDensity, 0.001f, 0.060f, 0.018f);
-    config.darkMistMaxOpacity        = ClampFinite(config.darkMistMaxOpacity, 0.10f, 1.00f, 0.82f);
-    config.darkMistClearBubbleRadius = ClampFinite(config.darkMistClearBubbleRadius, 0.0f, 600.0f, 190.0f);
+    config.darkMistDensity           = ClampFinite(config.darkMistDensity, 0.001f, 0.060f, 0.028f);
+    config.darkMistMaxOpacity        = ClampFinite(config.darkMistMaxOpacity, 0.10f, 1.00f, 0.96f);
+    config.darkMistClearBubbleRadius = ClampFinite(config.darkMistClearBubbleRadius, 0.0f, 600.0f, 155.0f);
     for (auto& c : config.darkMistColorRGBA) c = ClampFinite(c, 0.0f, 1.0f, 0.43f);
     config.darkMistHoldDuration          = ClampFinite(config.darkMistHoldDuration, 0.10f, 2.0f, 0.35f);
     config.darkMistCastCost              = ClampFinite(config.darkMistCastCost, 0.0f, 200.0f, 40.0f);
