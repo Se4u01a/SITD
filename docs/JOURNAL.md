@@ -797,3 +797,22 @@
   - Добавлен `ScopedBypassSetAlphaClamp` + `ApplyAlphaInternal` для собственных вызовов `SITD` (`ApplyStealthVisuals`, `UpdateLiveAlpha` из `DebugMenu` / `DirectionalDash`, `RestoreVisuals`, `Reset`).
   - Обновлена `UpdateAlphaThunk` — вызывает `ApplyAlphaInternal` только если `GetAlpha() > target + 1e-4f`.
 - **Документация:** обновлены [docs/ARCHITECTURE.md](file:///D:/projects/ShadowsInTheDarkness/docs/ARCHITECTURE.md) и [docs/STATUS.md](file:///D:/projects/ShadowsInTheDarkness/docs/STATUS.md).
+
+---
+
+## 2026-12-28 — Этап 12.4: Ручной каст «Тёмного тумана» удержанием `X` (`GDDv04.md`)
+
+- **Спецификация и конфиг ([SPEC.md](file:///D:/projects/ShadowsInTheDarkness/docs/SPEC.md), [ShadowsInTheDarkness.ini](file:///D:/projects/ShadowsInTheDarkness/config/ShadowsInTheDarkness.ini), [OpenStealthConfig.h](file:///D:/projects/ShadowsInTheDarkness/src/domain/OpenStealthConfig.h)/[OpenStealthConfig.cpp](file:///D:/projects/ShadowsInTheDarkness/src/domain/OpenStealthConfig.cpp)):**
+  - Добавлены 5 ключей `[DarkMist]`: `DarkMistCastOnHoldHotkey=1`, `DarkMistHoldDuration=0.35`, `DarkMistCastCost=40.0`, `DarkMistCastCooldownSec=8.0`, `DarkMistCastAllowOutOfShroud=1`.
+- **Чистый домен ([OpenStealthRenderData.h](file:///D:/projects/ShadowsInTheDarkness/src/domain/OpenStealthRenderData.h), [OpenStealthController.h](file:///D:/projects/ShadowsInTheDarkness/src/domain/OpenStealthController.h)/[OpenStealthController.cpp](file:///D:/projects/ShadowsInTheDarkness/src/domain/OpenStealthController.cpp)):**
+  - Реализован `UpdateManualDarkMistHold` в начале `Tick` (до `playerInMist` и `Reflex Window`), работающий по реальному `realDt`:
+    - порог начала визуальной зарядки и отказов `min(0.12 с, 0.35 * holdDur)` защищает быстрые клики `X` и двойной тап `X + X` от ложных миганий;
+    - успешный вход в `Shroud`, `Shadow Blink`, `NightBlade`, `DirectionalDash` или сам каст тумана ставит `darkMistHoldConsumed_ = true` до отпускания клавиши, тогда как отклонённое нажатие (например `DetectedByEnemy`) позволяет сразу додержать ту же клавишу `X` для каста тумана;
+    - в `Reflex Window` туман по `realDt` в тот же кадр обрывает LOS и закрывает окно исходом `ReflexOutcome::Escaped`;
+    - при `EnableAutoFocus=0` (legacy hold-`X`) сохранён приоритет зарядки `Shadow Blink` при наведении на цель; пассивный спавн тумана на убийстве не зависит от ручного КД.
+- **Движок, HUD и меню ([GameEvents.cpp](file:///D:/projects/ShadowsInTheDarkness/src/engine/GameEvents.cpp), [DetectionOverrides.h](file:///D:/projects/ShadowsInTheDarkness/src/engine/DetectionOverrides.h)/[DetectionOverrides.cpp](file:///D:/projects/ShadowsInTheDarkness/src/engine/DetectionOverrides.cpp), [Plugin.cpp](file:///D:/projects/ShadowsInTheDarkness/src/Plugin.cpp), [ImGuiOpenStealthRenderer.h](file:///D:/projects/ShadowsInTheDarkness/src/engine/ImGuiOpenStealthRenderer.h)/[ImGuiOpenStealthRenderer.cpp](file:///D:/projects/ShadowsInTheDarkness/src/engine/ImGuiOpenStealthRenderer.cpp), [DebugMenu.cpp](file:///D:/projects/ShadowsInTheDarkness/src/engine/DebugMenu.cpp)):**
+  - Убрана слепая блокировка удержания в `InputEventSink` при `!active`; блокировка перенесена на реально сработавшие команды в `Plugin.cpp`.
+  - Добавлен `DetectionOverrides::BreakMistLOS` для одноразового обрыва `hasLOS` и перевода `CombatGroup` затронутых врагов в `kTargetLost` на центр облака тумана.
+  - В HUD добавлено обсидианово-фиолетовое кольцо зарядки `DARK MIST` вокруг якоря глаза обнаружения, подсказка `Enemies can see you (Hold X for Dark Mist)` при `DetectedByEnemy` и одноразовые уведомления об отказе (`OnCooldown` / `Not enough Shadow Points`).
+  - В `DebugMenu` добавлены все 5 новых настроек в секцию `Dark Mist`.
+- **Верификация и деплой:** `.\tools\Dev.ps1 check` — **5/5 инвариантов**, 3 таргета `/W4 /WX` (0 ошибок/предупреждений), `ShadowsInTheDarkness.Tests`: **1607 assertions passed, 0 failed**. `.\tools\Dev.ps1 deploy -NoBuild` — задеплоено в `D:\Games\stb\[STB] Mod Organizer\mods\ShadowsInTheDarkness`.

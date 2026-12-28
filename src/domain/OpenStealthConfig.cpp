@@ -227,6 +227,9 @@ namespace SITD::Domain
     config.darkMistDensity           = ClampFinite(config.darkMistDensity, 0.002f, 0.060f, 0.016f);
     config.darkMistClearBubbleRadius = ClampFinite(config.darkMistClearBubbleRadius, 0.0f, 300.0f, 78.0f);
     for (auto& c : config.darkMistColorRGBA) c = ClampFinite(c, 0.0f, 1.0f, 0.02f);
+    config.darkMistHoldDuration    = ClampFinite(config.darkMistHoldDuration, 0.10f, 2.0f, 0.35f);
+    config.darkMistCastCost        = ClampFinite(config.darkMistCastCost, 0.0f, 200.0f, 40.0f);
+    config.darkMistCastCooldownSec = ClampFinite(config.darkMistCastCooldownSec, 0.0f, 120.0f, 8.0f);
 
     config.markDuration            = ClampFinite(config.markDuration, 0.5f, 30.0f, 5.0f);
     config.markDurationMin         = ClampFinite(config.markDurationMin, 0.5f, 30.0f, 4.0f);
@@ -511,6 +514,11 @@ namespace SITD::Domain
         else if (key == "darkmistdensity") cfg.darkMistDensity = ParseFloat(val, cfg.darkMistDensity);
         else if (key == "darkmistclearbubbleradius") cfg.darkMistClearBubbleRadius = ParseFloat(val, cfg.darkMistClearBubbleRadius);
         else if (key == "darkmistcolorrgba") cfg.darkMistColorRGBA = ParseRGBA(val, cfg.darkMistColorRGBA);
+        else if (key == "darkmistcastonholdhotkey") cfg.darkMistCastOnHoldHotkey = ParseBool(val, cfg.darkMistCastOnHoldHotkey);
+        else if (key == "darkmistholdduration") cfg.darkMistHoldDuration = ParseFloat(val, cfg.darkMistHoldDuration);
+        else if (key == "darkmistcastcost") cfg.darkMistCastCost = ParseFloat(val, cfg.darkMistCastCost);
+        else if (key == "darkmistcastcooldownsec") cfg.darkMistCastCooldownSec = ParseFloat(val, cfg.darkMistCastCooldownSec);
+        else if (key == "darkmistcastallowoutofshroud") cfg.darkMistCastAllowOutOfShroud = ParseBool(val, cfg.darkMistCastAllowOutOfShroud);
       } else if (section == "shadowmark") {
         if (key == "enableturnslowmark") cfg.enableTurnSlowMark = ParseBool(val, cfg.enableTurnSlowMark);
         else if (key == "markonlyfrombehind") cfg.markOnlyFromBehind = ParseBool(val, cfg.markOnlyFromBehind);

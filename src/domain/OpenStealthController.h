@@ -139,6 +139,7 @@ namespace SITD::Domain
     // SpawnDarkMist payload
     Vec3  mistPosition{};
     float mistRadius{280.0f};
+    bool  mistFromManualCast{false};
 
     // ActivateNightBlade payload
     float nightBladeDuration{5.0f};
@@ -320,6 +321,9 @@ namespace SITD::Domain
     [[nodiscard]] float       GetReflexCooldownRemaining() const noexcept { return reflexCooldownRemaining_; }
     [[nodiscard]] std::uint32_t GetReflexSpotterFormId() const noexcept { return reflexSpotterFormId_; }
     [[nodiscard]] std::size_t GetActiveDarkMistCount() const noexcept { return darkMist_.Size(); }
+    [[nodiscard]] float       GetDarkMistHoldProgress() const noexcept { return darkMistHoldVisualProgress_; }
+    [[nodiscard]] float       GetDarkMistCastCooldownRemaining() const noexcept { return darkMistCastCooldownRemaining_; }
+    [[nodiscard]] bool        CanCastDarkMist() const noexcept;
     [[nodiscard]] float       GetAutoShroudGraceRemaining() const noexcept { return autoShroudGraceRemaining_; }
     [[nodiscard]] float       GetAutoShroudAttackGraceRemaining() const noexcept { return autoShroudAttackGraceRemaining_; }
     [[nodiscard]] float       GetMaxThreatProgress() const noexcept { return maxThreatProgress_; }
@@ -389,6 +393,10 @@ namespace SITD::Domain
       float                 dt,
       float                 realDt,
       bool                  effectiveInCombat,
+      std::vector<Command>& outCommands);
+    void        UpdateManualDarkMistHold(
+      const FrameInput&     input,
+      float                 realDt,
       std::vector<Command>& outCommands);
     void        UpdateDetectionEye(
       const FrameInput& input,
@@ -483,6 +491,13 @@ namespace SITD::Domain
 
     ShadowPointsTracker                                shadowPoints_{};
     DarkMistTracker                                    darkMist_{};
+    float                                              darkMistHoldElapsed_{0.0f};
+    float                                              darkMistHoldVisualProgress_{0.0f};
+    float                                              darkMistCastCooldownRemaining_{0.0f};
+    float                                              darkMistCastCooldownMax_{0.0f};
+    bool                                               darkMistHoldRejected_{false};
+    bool                                               darkMistHoldConsumed_{false};
+    DarkMistCastRejectReason                           darkMistCastRejectReason_{DarkMistCastRejectReason::None};
     std::unordered_map<std::uint32_t, EnemyTrackState> tracks_{};
     OpenStealthRenderFrame                             renderFrame_{};
   };

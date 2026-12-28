@@ -216,10 +216,6 @@ namespace SITD::Engine
           }
 
           if (btn->IsDown()) {
-            const bool active = g_callbacks.isStealthActive && g_callbacks.isStealthActive();
-            if (!active) {
-              g_hotkeyBlockHoldUntilRelease.store(true, std::memory_order_release);
-            }
             g_hotkeyHeld.store(true, std::memory_order_release);
             QueueOnMainThread([]() {
               if (g_callbacks.onToggleHotkey) {

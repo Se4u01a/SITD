@@ -106,6 +106,13 @@ namespace SITD::Domain
     float maxDuration{4.0f};
   };
 
+  enum class DarkMistCastRejectReason : std::uint8_t
+  {
+    None                     = 0,
+    OnCooldown               = 1,
+    InsufficientShadowPoints = 2
+  };
+
   enum class DetectionEyeState : std::uint8_t
   {
     Hidden    = 0,
@@ -150,5 +157,9 @@ namespace SITD::Domain
     std::vector<EnemyRenderTrack>      enemies{};
     std::vector<TurnSlowMarkVisual> markedEnemies{};
     std::vector<DarkMistCloudVisual> darkMistClouds{};
+    float                            darkMistHoldProgress{0.0f};  // [0.0..1.0] hold-X manual Dark Mist charge ring
+    float                            darkMistCastCooldownRemaining{0.0f};
+    float                            darkMistCastCooldownMax{0.0f};
+    DarkMistCastRejectReason         darkMistCastRejectReason{DarkMistCastRejectReason::None};
   };
 }  // namespace SITD::Domain

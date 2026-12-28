@@ -1,6 +1,9 @@
 #include "PCH.h"
 #include "engine/DetectionOverrides.h"
 
+#include "domain/DarkMist.h"
+
+#include <algorithm>
 #include <unordered_set>
 
 namespace SITD::Engine
@@ -235,6 +238,87 @@ namespace SITD::Engine
           target.flags.set(RE::CombatTarget::Flags::kTargetLost);
           target.lastKnownLoc = anchorWorldLoc;
           target.searchLoc    = anchorWorldLoc;
+          break;
+        }
+      }
+    }
+  }
+
+  void DetectionOverrides::BreakMistLOS(
+    RE::PlayerCharacter* player,
+    const Domain::Vec3&  mistCenter,
+    float                mistRadius,
+    float                scanRadius)
+  {
+    if (!player || mistRadius <= 1.0f) return;
+
+    auto* processLists = RE::ProcessLists::GetSingleton();
+    if (!processLists) return;
+
+    const auto         playerHandle = player->GetHandle();
+    const RE::NiPoint3 playerPos    = player->GetPosition();
+    const Domain::Vec3 playerFoot{playerPos.x, playerPos.y, playerPos.z};
+    const Domain::Vec3 playerHead{playerPos.x, playerPos.y, playerPos.z + 110.0f};
+    const bool         playerInMist = Domain::IsPointInSphere(playerFoot, mistCenter, mistRadius) ||
+                                      Domain::IsPointInSphere(playerHead, mistCenter, mistRadius);
+    const float radiusSq = scanRadius * scanRadius;
+
+    Domain::AnchorPose mistAnchor = CaptureAnchorPose(player);
+    mistAnchor.x                  = mistCenter.x;
+    mistAnchor.y                  = mistCenter.y;
+    mistAnchor.z                  = mistCenter.z;
+    const RE::BGSWorldLocation mistWorldLoc = MakeWorldLocation(mistAnchor);
+
+    std::unordered_set<RE::CombatGroup*> visitedGroups;
+    visitedGroups.reserve(16);
+
+    for (const auto& actorHandle : processLists->highActorHandles) {
+      auto  actorPtr = actorHandle.get();
+      auto* actor    = actorPtr.get();
+      if (!actor || actor->IsPlayerRef() || actor->IsDead()) continue;
+
+      const RE::NiPoint3 actorPos = actor->GetPosition();
+      if (actorPos.GetSquaredDistance(playerPos) > radiusSq) continue;
+
+      const Domain::Vec3 actorFoot{actorPos.x, actorPos.y, actorPos.z};
+      const Domain::Vec3 actorEye{actorPos.x, actorPos.y, actorPos.z + 110.0f};
+      const bool         affected =
+        playerInMist || Domain::IsPointInSphere(actorFoot, mistCenter, mistRadius) ||
+        Domain::IsPointInSphere(actorEye, mistCenter, mistRadius) ||
+        Domain::DoesSegmentIntersectSphere(actorEye, playerHead, mistCenter, mistRadius);
+      if (!affected) continue;
+
+      if (auto* proc = actor->GetActorRuntimeData().currentProcess; proc && proc->high) {
+        auto*                high = proc->high;
+        RE::BSWriteLockGuard kLocker(high->knowledgeLock);
+        for (auto& entry : high->knowledgeArray) {
+          auto* knowledge = entry.second.get();
+          if (!knowledge || knowledge->target != playerHandle) continue;
+          if (auto* state = knowledge->detectionState.get()) {
+            state->hasLOS = 0;
+            state->unk15  = 0;
+            state->unk16  = 0;
+            if (state->level > 0) {
+              state->level = 0;
+            }
+          }
+        }
+      }
+
+      if (!actor->IsInCombat()) continue;
+
+      auto* group = actor->GetCombatGroup();
+      if (!group || !visitedGroups.insert(group).second) continue;
+
+      RE::BSWriteLockGuard locker(group->lock);
+      for (auto& target : group->targets) {
+        if (target.targetHandle == playerHandle) {
+          target.detectLevel   = std::min(target.detectLevel, 0);
+          target.stealthPoints = 0.0f;
+          target.flags.reset(RE::CombatTarget::Flags::kTargetKnown);
+          target.flags.set(RE::CombatTarget::Flags::kTargetLost);
+          target.lastKnownLoc = mistWorldLoc;
+          target.searchLoc    = mistWorldLoc;
           break;
         }
       }

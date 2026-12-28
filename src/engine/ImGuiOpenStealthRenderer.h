@@ -99,6 +99,9 @@ namespace SITD::Engine
       std::vector<PreparedEnemyVisual>         enemies{};
       std::vector<Domain::TurnSlowMarkVisual>  markedEnemies{};
       std::vector<Domain::DarkMistCloudVisual> darkMistClouds{};
+      float                                    darkMistHoldProgress{0.0f};
+      float                                    darkMistCastCooldownRemaining{0.0f};
+      float                                    darkMistCastCooldownMax{0.0f};
       bool                                     reflexActive{false};
       float                                    reflexRemaining{0.0f};
       float                                    reflexMaxDuration{0.0f};

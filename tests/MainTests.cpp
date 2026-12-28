@@ -4271,6 +4271,311 @@ DetectionEyeScale=5.0
     EXPECT(!bCtrl.RefundLateAbortedShadowBlink());
     EXPECT(NearlyEqual(bCtrl.GetShadowPoints(), 20.0f));
   }
+
+  void TestManualDarkMistHoldCast()
+  {
+    using namespace SITD::Domain;
+
+    // 1. INI parsing and clamping for manual Dark Mist hold-X keys.
+    const auto parsed = ParseIniConfig(R"(
+[DarkMist]
+DarkMistCastOnHoldHotkey=1
+DarkMistHoldDuration=0.45
+DarkMistCastCost=50.0
+DarkMistCastCooldownSec=12.5
+DarkMistCastAllowOutOfShroud=0
+)");
+    EXPECT(parsed.darkMistCastOnHoldHotkey);
+    EXPECT(NearlyEqual(parsed.darkMistHoldDuration, 0.45f));
+    EXPECT(NearlyEqual(parsed.darkMistCastCost, 50.0f));
+    EXPECT(NearlyEqual(parsed.darkMistCastCooldownSec, 12.5f));
+    EXPECT(!parsed.darkMistCastAllowOutOfShroud);
+
+    const auto clamped = ParseIniConfig(R"(
+[DarkMist]
+DarkMistHoldDuration=0.01
+DarkMistCastCost=999.0
+DarkMistCastCooldownSec=500.0
+)");
+    EXPECT(NearlyEqual(clamped.darkMistHoldDuration, 0.10f));
+    EXPECT(NearlyEqual(clamped.darkMistCastCost, 200.0f));
+    EXPECT(NearlyEqual(clamped.darkMistCastCooldownSec, 120.0f));
+
+    // 2. Inside Shroud: entry press consumes hold until release; short taps (<startDelay) stay silent;
+    //    holding 0.35s spends 40 pts, spawns manual Dark Mist, starts 8s CD, keeps Shroud active.
+    OpenStealthConfig cfg{};
+    cfg.shadowScaleMaxWithSneak      = false;
+    cfg.maxShadowPoints              = 100.0f;
+    cfg.shadowRegenOutOfCombat       = 0.0f;
+    cfg.shadowRegenInCombat          = 0.0f;
+    cfg.enableDarkMist               = true;
+    cfg.darkMistCastOnHoldHotkey     = true;
+    cfg.darkMistHoldDuration         = 0.35f;
+    cfg.darkMistCastCost             = 40.0f;
+    cfg.darkMistCastCooldownSec      = 8.0f;
+    cfg.darkMistCastAllowOutOfShroud = true;
+
+    OpenStealthController ctrl(cfg);
+    std::vector<Command>  cmds;
+    HotkeyPressContext    hCtx{};
+    hCtx.hasValidAmbushWeapon = true;
+    hCtx.weaponProfile        = StealthWeaponProfile::Dagger;
+
+    EXPECT(ctrl.OnHotkeyPress(hCtx, cmds) == StartResult::Accepted);
+    EXPECT(ctrl.IsActive());
+    EXPECT(ctrl.CanCastDarkMist());
+
+    // Continuing to hold the initial entry press must NOT cast Dark Mist until released.
+    FrameInput in{};
+    in.deltaSeconds        = 0.25f;
+    in.realDeltaSeconds    = 0.25f;
+    in.playerPosition      = {100.0f, 200.0f, 10.0f};
+    in.isHotkeyHeldForDash = true;
+    cmds.clear();
+    ctrl.Tick(in, cmds);
+    ctrl.Tick(in, cmds);
+    EXPECT(ctrl.GetActiveDarkMistCount() == 0u);
+    EXPECT(NearlyEqual(ctrl.GetDarkMistHoldProgress(), 0.0f));
+
+    // Release X.
+    in.isHotkeyHeldForDash = false;
+    in.deltaSeconds        = 0.05f;
+    in.realDeltaSeconds    = 0.05f;
+    ctrl.Tick(in, cmds);
+
+    // Quick tap (< 0.12s startDelay): no visual charge, no mist.
+    in.isHotkeyHeldForDash = true;
+    in.deltaSeconds        = 0.08f;
+    in.realDeltaSeconds    = 0.08f;
+    cmds.clear();
+    ctrl.Tick(in, cmds);
+    EXPECT(NearlyEqual(ctrl.GetDarkMistHoldProgress(), 0.0f));
+    EXPECT(ctrl.GetActiveDarkMistCount() == 0u);
+    EXPECT(ctrl.GetRenderFrame().darkMistCastRejectReason == DarkMistCastRejectReason::None);
+
+    // Hold past startDelay (0.08 + 0.16 = 0.24s): visible progress between 0 and 1.
+    in.deltaSeconds     = 0.16f;
+    in.realDeltaSeconds = 0.16f;
+    ctrl.Tick(in, cmds);
+    EXPECT(ctrl.GetDarkMistHoldProgress() > 0.10f && ctrl.GetDarkMistHoldProgress() < 0.99f);
+    EXPECT(ctrl.GetActiveDarkMistCount() == 0u);
+
+    // Finish hold (0.24 + 0.15 = 0.39s >= 0.35s): casts Dark Mist, spends 40 pts, starts 8.0s CD, keeps Shroud active.
+    in.deltaSeconds     = 0.15f;
+    in.realDeltaSeconds = 0.15f;
+    cmds.clear();
+    ctrl.Tick(in, cmds);
+    EXPECT(ctrl.IsActive());
+    EXPECT(ctrl.GetActiveDarkMistCount() == 1u);
+    EXPECT(NearlyEqual(ctrl.GetShadowPoints(), 60.0f));
+    EXPECT(NearlyEqual(ctrl.GetDarkMistCastCooldownRemaining(), 8.0f));
+    EXPECT(!ctrl.CanCastDarkMist());
+    bool sawManualMistCmd = false;
+    for (const auto& c : cmds) {
+      if (c.type == CommandType::SpawnDarkMist && c.mistFromManualCast &&
+          NearlyEqual(c.mistPosition.x, 100.0f) && NearlyEqual(c.mistPosition.y, 200.0f) &&
+          NearlyEqual(c.mistPosition.z, 65.0f)) {
+        sawManualMistCmd = true;
+      }
+    }
+    EXPECT(sawManualMistCmd);
+
+    // Keeping X held after cast must NOT re-cast or emit OnCooldown rejection.
+    cmds.clear();
+    ctrl.Tick(in, cmds);
+    EXPECT(ctrl.GetRenderFrame().darkMistCastRejectReason == DarkMistCastRejectReason::None);
+
+    // 3. OnCooldown rejection fires once after startDelay on a fresh hold; kill-spawn mist ignores manual CD.
+    in.isHotkeyHeldForDash = false;
+    in.deltaSeconds        = 0.05f;
+    in.realDeltaSeconds    = 0.05f;
+    ctrl.Tick(in, cmds);
+
+    in.isHotkeyHeldForDash = true;
+    in.deltaSeconds        = 0.08f;
+    in.realDeltaSeconds    = 0.08f;
+    ctrl.Tick(in, cmds);
+    EXPECT(ctrl.GetRenderFrame().darkMistCastRejectReason == DarkMistCastRejectReason::None);
+
+    in.deltaSeconds     = 0.10f;
+    in.realDeltaSeconds = 0.10f;
+    ctrl.Tick(in, cmds);
+    EXPECT(ctrl.GetRenderFrame().darkMistCastRejectReason == DarkMistCastRejectReason::OnCooldown);
+
+    ctrl.Tick(in, cmds);
+    EXPECT(ctrl.GetRenderFrame().darkMistCastRejectReason == DarkMistCastRejectReason::None);
+
+    // Passive kill-spawn Dark Mist still works during manual cooldown.
+    cmds.clear();
+    (void)ctrl.OnPlayerKill(901u, true, Vec3{400.0f, 0.0f, 0.0f}, true, &cmds);
+    bool sawKillMistCmd = false;
+    for (const auto& c : cmds) {
+      if (c.type == CommandType::SpawnDarkMist && !c.mistFromManualCast) {
+        sawKillMistCmd = true;
+      }
+    }
+    EXPECT(sawKillMistCmd);
+    EXPECT(ctrl.GetActiveDarkMistCount() == 2u);
+
+    // 4. Out-of-Shroud cast under Detected: rejected X press does NOT block holding X -> cast breaks eye -> X enters Shroud.
+    OpenStealthConfig outCfg = cfg;
+    outCfg.requireLostSightToEnter = true;
+    outCfg.lostSightDelaySec       = 0.75f;
+    outCfg.shroudEnterCostInCombat = 20.0f;
+    outCfg.shroudMinPointsInCombat = 20.0f;
+
+    OpenStealthController outCtrl(outCfg);
+    FrameInput            oIn{};
+    oIn.deltaSeconds                      = 0.10f;
+    oIn.realDeltaSeconds                  = 0.10f;
+    oIn.playerPosition                    = {0.0f, 0.0f, 0.0f};
+    oIn.isPlayerInCombat                  = true;
+    oIn.worldDetection.valid              = true;
+    oIn.worldDetection.anyEnemySeesPlayer = true;
+    oIn.worldDetection.seeingEnemyCount   = 1u;
+    oIn.worldDetection.highestDetectLevel = 100;
+    cmds.clear();
+    outCtrl.Tick(oIn, cmds);
+    EXPECT(outCtrl.GetDetectionEyeState() == DetectionEyeState::Detected);
+
+    // Press X while Detected: rejected with DetectedByEnemy, does NOT consume hold!
+    hCtx.isInCombat = true;
+    cmds.clear();
+    EXPECT(outCtrl.OnHotkeyPress(hCtx, cmds) == StartResult::DetectedByEnemy);
+    EXPECT(!outCtrl.IsActive());
+
+    // Keep holding that same X for 0.40s: casts manual Dark Mist AND unlocks DetectionEye on the exact same tick!
+    oIn.isHotkeyHeldForDash = true;
+    oIn.deltaSeconds        = 0.40f;
+    oIn.realDeltaSeconds    = 0.40f;
+    cmds.clear();
+    outCtrl.Tick(oIn, cmds);
+    EXPECT(outCtrl.GetActiveDarkMistCount() == 1u);
+    EXPECT(NearlyEqual(outCtrl.GetShadowPoints(), 60.0f));
+    EXPECT(outCtrl.GetDetectionEyeState() != DetectionEyeState::Detected);
+    EXPECT(outCtrl.GetDetectionEyeSnapshot().canEnterShroud);
+
+    // Now short X immediately enters Shroud in combat (60 -> 40 pts).
+    cmds.clear();
+    EXPECT(outCtrl.OnHotkeyPress(hCtx, cmds) == StartResult::Accepted);
+    EXPECT(outCtrl.IsActive());
+    EXPECT(NearlyEqual(outCtrl.GetShadowPoints(), 40.0f));
+
+    // When DarkMistCastAllowOutOfShroud=0, holding X outside Shroud does not cast mist.
+    OpenStealthConfig shroudOnlyCfg        = outCfg;
+    shroudOnlyCfg.darkMistCastAllowOutOfShroud = false;
+    OpenStealthController soCtrl(shroudOnlyCfg);
+    oIn.isHotkeyHeldForDash = true;
+    cmds.clear();
+    soCtrl.Tick(oIn, cmds);
+    EXPECT(soCtrl.GetActiveDarkMistCount() == 0u);
+
+    // 5. Insufficient Shadow Points triggers once after startDelay + flashes shard widget.
+    OpenStealthConfig lowPtsCfg = cfg;
+    lowPtsCfg.maxShadowPoints   = 30.0f;
+    lowPtsCfg.darkMistCastCost  = 40.0f;
+    OpenStealthController lowCtrl(lowPtsCfg);
+    FrameInput            lIn{};
+    lIn.deltaSeconds        = 0.20f;
+    lIn.realDeltaSeconds    = 0.20f;
+    lIn.isHotkeyHeldForDash = true;
+    cmds.clear();
+    lowCtrl.Tick(lIn, cmds);
+    EXPECT(lowCtrl.GetActiveDarkMistCount() == 0u);
+    EXPECT(lowCtrl.GetRenderFrame().darkMistCastRejectReason == DarkMistCastRejectReason::InsufficientShadowPoints);
+    EXPECT(lowCtrl.GetRenderFrame().shadowPoints.insufficientFlash > 0.5f);
+    lowCtrl.Tick(lIn, cmds);
+    EXPECT(lowCtrl.GetRenderFrame().darkMistCastRejectReason == DarkMistCastRejectReason::None);
+
+    // 6. Manual Dark Mist during Reflex Window charges on realDt and resolves Reflex as Escaped on the same tick.
+    OpenStealthConfig rCfg = cfg;
+    rCfg.enableReflexWindow     = true;
+    rCfg.reflexDurationRealSec  = 1.80f;
+    rCfg.reflexCooldownSec      = 45.0f;
+    rCfg.baseFillSpeed          = 5.0f;
+    rCfg.highAlertDuration      = 7.0f;
+    OpenStealthController rCtrl(rCfg);
+    hCtx.isInCombat = false;
+    cmds.clear();
+    EXPECT(rCtrl.OnHotkeyPress(hCtx, cmds) == StartResult::Accepted);
+
+    std::vector<EnemySample> rEnemies{
+      EnemySample{801u, 77u, {0.0f, 150.0f, 0.0f}, std::numbers::pi_v<float>, 10.0f, true, true, false},
+      EnemySample{802u, 77u, {50.0f, 200.0f, 0.0f}, std::numbers::pi_v<float>, 10.0f, false, true, false},
+    };
+    FrameInput rIn{};
+    rIn.deltaSeconds        = 0.50f;
+    rIn.realDeltaSeconds    = 0.50f;
+    rIn.playerPosition      = {0.0f, 0.0f, 0.0f};
+    rIn.isHotkeyHeldForDash = false;
+    rIn.enemies             = rEnemies;
+    cmds.clear();
+    rCtrl.Tick(rIn, cmds);
+    EXPECT(rCtrl.IsReflexActive());
+
+    // Slow world dt (0.03s), fast realDt (0.20s x 2 = 0.40s >= 0.35s): casts mist & escapes Reflex on the same tick.
+    rIn.isHotkeyHeldForDash = true;
+    rIn.deltaSeconds        = 0.03f;
+    rIn.realDeltaSeconds    = 0.20f;
+    cmds.clear();
+    rCtrl.Tick(rIn, cmds);
+    EXPECT(rCtrl.IsReflexActive());
+    EXPECT(rCtrl.GetDarkMistHoldProgress() > 0.10f);
+
+    cmds.clear();
+    rCtrl.Tick(rIn, cmds);
+    EXPECT(rCtrl.GetActiveDarkMistCount() == 1u);
+    EXPECT(!rCtrl.IsReflexActive());
+    EXPECT(rCtrl.IsActive());
+    EXPECT(!rCtrl.IsEnemyHighAlert(802u));
+    bool sawEscapedExit = false;
+    for (const auto& c : cmds) {
+      if (c.type == CommandType::ExitReflexWindow && c.reflexCanceled && c.reflexOutcome == ReflexOutcome::Escaped) {
+        sawEscapedExit = true;
+      }
+    }
+    EXPECT(sawEscapedExit);
+
+    // 7. Legacy hold-X priority when EnableAutoFocus=0: aiming at target charges Blink, empty aim casts Dark Mist.
+    OpenStealthConfig legCfg = cfg;
+    legCfg.enableAutoFocus        = false;
+    legCfg.shadowDashOnHoldHotkey = true;
+    legCfg.shadowDashHoldDuration = 0.50f;
+    legCfg.shadowBlinkCost        = 80.0f;
+    OpenStealthController legCtrl(legCfg);
+    cmds.clear();
+    EXPECT(legCtrl.OnHotkeyPress(hCtx, cmds) == StartResult::Accepted);
+
+    FrameInput legIn{};
+    legIn.deltaSeconds                  = 0.05f;
+    legIn.realDeltaSeconds              = 0.05f;
+    legIn.isHotkeyHeldForDash           = false;
+    legIn.hasValidAmbushWeapon          = true;
+    legCtrl.Tick(legIn, cmds);  // release entry hold
+
+    legIn.isHotkeyHeldForDash           = true;
+    legIn.deltaSeconds                  = 0.40f;
+    legIn.realDeltaSeconds              = 0.40f;
+    legIn.hasCrosshairTarget            = true;
+    legIn.crosshairTarget.isValidTarget = true;
+    legIn.crosshairTarget.actorFormId   = 555u;
+    legIn.crosshairTarget.position      = {0.0f, 300.0f, 0.0f};
+    legIn.crosshairTarget.hasLOS        = true;
+    cmds.clear();
+    legCtrl.Tick(legIn, cmds);
+    EXPECT(legCtrl.GetActiveDarkMistCount() == 0u);  // Blink charge took priority
+    EXPECT(legCtrl.GetRenderFrame().ambushMarker.chargeProgress > 0.5f);
+
+    // Without crosshair target, legacy mode still allows manual Dark Mist hold-X.
+    legIn.hasCrosshairTarget = false;
+    legCtrl.Tick(legIn, cmds);
+    EXPECT(legCtrl.GetActiveDarkMistCount() == 1u);
+
+    // 8. Reset clears manual Dark Mist cooldown and hold progress.
+    legCtrl.Reset(cmds);
+    EXPECT(NearlyEqual(legCtrl.GetDarkMistCastCooldownRemaining(), 0.0f));
+    EXPECT(NearlyEqual(legCtrl.GetDarkMistHoldProgress(), 0.0f));
+  }
 }  // namespace
 
 int main()
@@ -4308,6 +4613,7 @@ int main()
   TestDetectionEyeAndShroudEntryGate();
   TestSwordNightBladeArchetypeAndCleave();
   TestVolumetricMistAndLateBlinkRefund();
+  TestManualDarkMistHoldCast();
 
   std::cout << "ShadowsInTheDarkness.Tests: " << g_passed << " assertions passed, " << g_failed << " failed\n";
   return g_failed == 0 ? 0 : 1;

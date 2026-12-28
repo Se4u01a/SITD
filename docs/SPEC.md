@@ -161,7 +161,7 @@ $$M_{\text{combat}} = \text{isInCombat}\ ?\ \text{CombatRadiusMult}\ :\ 1.0$$
 - `[ShadowDash]`: `EnableShadowDash`, `DashInputMode`, `DashDoubleTapWindowSec`, `DashBufferWindowSec`, `DashStaminaCost`, `DashPointCost`, `DashDistance`, `DashDurationSec`, `DashCooldownSec`, `DashPassThroughActors`, `DashDissolveAlpha`
 - `[ReflexWindow]`: `EnableReflexWindow`, `ReflexAllowInCombat`, `ReflexDurationRealSec`, `ReflexWorldTimeScale`, `ReflexPlayerTimeScale`, `ReflexCooldownSec`, `ReflexInstantFocusOnDetector`, `ReflexFreezeOtherCones`, `ReflexEscapePersonalHighAlert`, `ReflexLocalDuelOnNonLethalHit`
 - `[NightBlade]`: `EnableSwordNightBlade`, `AllowSwordsInShroud`, `AllowTwoHandedSwords`, `NightBladeAllowOutOfShroud`, `NightBladeCost`, `NightBladeDurationSec`, `NightBladeMaxDurationSec`, `NightBladeAttackSpeedBonus`, `NightBladeStepRangeMeters`, `NightBladeStepStopOffset`, `NightBladeStepDurationSec`, `NightBladeCleaveRangeMeters`, `NightBladeCleaveAngleDeg`, `NightBladeCleaveDamageMult`, `NightBladeCleaveAppliesMark`, `NightBladeExtendOnMarkedSec`, `NightBladeStaminaOnHit`, `NightBladeCdReduceOnHitSec`, `NightBladeVanishKillsRequired`, `NightBladeAutoVanish`, `NightBladeVisualArcs`
-- `[DarkMist]`: `EnableDarkMist`, `DarkMistRadius`, `DarkMistDurationSec`, `DarkMistMaxClouds`, `DarkMistInsideRadiusMult`, `DarkMistVolumetric`, `DarkMistDensity`, `DarkMistClearBubbleRadius`, `DarkMistColorRGBA`
+- `[DarkMist]`: `EnableDarkMist`, `DarkMistRadius`, `DarkMistDurationSec`, `DarkMistMaxClouds`, `DarkMistInsideRadiusMult`, `DarkMistVolumetric`, `DarkMistDensity`, `DarkMistClearBubbleRadius`, `DarkMistColorRGBA`, `DarkMistCastOnHoldHotkey`, `DarkMistHoldDuration`, `DarkMistCastCost`, `DarkMistCastCooldownSec`, `DarkMistCastAllowOutOfShroud`
 - `[ShadowMark]`: `EnableTurnSlowMark`, `MarkOnlyFromBehind`, `MarkDuration`, `MarkScaleWithSneak`, `MarkDurationMin`, `MarkDurationMax`, `MarkArmorShredMin`, `MarkArmorShredMax`, `MarkIncomingStaggerMult`, `MarkTurnSpeedMult`, `MarkMaxTurnDegPerSec`, `MarkBackstabDamageMult`, `EnableMarkVisual`
 - `[ShadowPoints]`: `EnableShadowPoints`, `MaxShadowPoints`, `ShadowScaleMaxWithSneak`, `ShadowPointsPerShard`, `ShadowBaseShards`, `ShadowMaxShards`, `ShadowSneakPerShard`, `ShadowRegenOutOfCombat`, `ShadowRegenInCombat`, `ShroudEnterCostInCombat`, `ShroudMinPointsInCombat`, `ShroudDrainPerSecInCombat`, `ShroudDrainGraceSec`, `ShadowBlinkCost`, `ShadowGainOnKill`, `ShadowGainOnHit`, `FreeShroudOnMarkedKill`, `FreeShroudOnAmbushOneShot`, `AutoEnterShroudOnMarkedKill`, `AutoShroudGraceSec`, `AutoShroudAttackGraceSec`, `FreeShroudWindowSec`, `ShadowGainAmbushKillBonus`, `ShadowGainOnBackstabHit`, `ShadowGainOnMarkedHit`, `ShadowGainOnMarkedBackstabHit`, `MarkedBackstabCdReduceSec`, `ShadowHitGainIcdSec`, `ShadowGainOnDodge`, `ShadowDodgeEnemyRadius`, `ShadowDodgeGainIcdSec`
 - `[Triggers]`: `HotkeyScanCode` (`45` = `X`), `HotkeyCanCancelShroud` (`0` = удержание заряжает рывок без отмены режима)
@@ -332,3 +332,31 @@ $$M_{\text{combat}} = \text{isInCombat}\ ?\ \text{CombatRadiusMult}\ :\ 1.0$$
   - `Plugin.cpp`: взаимное исключение `DirectionalDash` и `ShadowDash`, трамплин `1024 B`.
   - `ShadowDash.cpp` / `OpenStealthController`: возврат `80` Очков тьмы при поздней отмене `Shadow Blink` во время `0.22 с` задержки (`RefundLateAbortedShadowBlink`), и `g_speedBoostCompensateTimeScale = !config.ambushSlowMo`.
   - `OpenStealthController::OnPlayerAttack`: передача `lightRadiusMult_` в `ComputeDetectionRadius`.
+
+---
+
+### Этап 12.4 — Ручной каст «Тёмного тумана» удержанием `X` (`GDDv04.md`)
+
+- **Механика (`[DarkMist]`):** при `EnableDarkMist = 1` и `DarkMistCastOnHoldHotkey = 1` удержание клавиши `X` на `DarkMistHoldDuration = 0.35 с` (по реальному времени `realDt`, не замедляется в `Reflex Window`) создаёт облако объёмного чёрного «Тёмного тумана» вокруг игрока (`playerPos + (0, 0, 55)`), списывая `DarkMistCastCost = 40.0` Очков тьмы (`2` осколка) и запуская внутренний откат `DarkMistCastCooldownSec = 8.0 с` (не мешает бесплатному пассивному туману при убийстве).
+- **Работа вне `Shroud` (`DarkMistCastAllowOutOfShroud = 1`) и под `Detected` / `High Alert`:**
+  - Успешный вход в `Shroud`, запуск `Shadow Blink`, `NightBlade` или `DirectionalDash` на нажатии `X` блокирует удержание до отпускания клавиши (`BlockHoldUntilReleaseIfHeld` + доменный `darkMistHoldConsumed_`), чтобы обычный клик не кастовал туман случайно.
+  - Если же вход в `Shroud` отклонён (например, враги видят игрока — `DetectedByEnemy`, или `Shroud` на КД), то **то же самое удержание `X`** сразу заряжает ручной «Тёмный туман». После срабатывания `DetectionOverrides::BreakMistLOS` сбрасывает `hasLOS`/`kTargetKnown` ближайших врагов на центр тумана, а глаз обнаружения мгновенно открывает вход в `Shroud of Shadow`.
+  - При `Reflex Window` ручной туман удержанием `X` (по `realDt`) на том же кадре обрывает LOS заметившего и завершает окно исходом `ReflexOutcome::Escaped` с сохранением `Shroud`.
+- **Защита от ложных срабатываний и UX:**
+  - Порог начала визуальной зарядки и проверок отказа — `min(0.12 с, 0.35 * DarkMistHoldDuration)`, чтобы быстрые клики `X` и двойной тап `X + X` (`Shadow Dash`) не показывали кольцо и не спамили предупреждения о КД/очках.
+  - При `EnableAutoFocus = 0` (legacy hold-`X`) и наличии цели в прицеле приоритет остаётся за зарядкой `Shadow Blink`; без цели удержание `X` кастует «Тёмный туман».
+  - В HUD во время зарядки рисуется компактное обсидианово-фиолетовое кольцо `DARK MIST`; отказы (`OnCooldown`, `InsufficientShadowPoints`) выдают одноразовое уведомление за удержание.
+
+| Ключ INI (`[DarkMist]`) | Дефолт | Диапазон | Назначение |
+|---|---|---|---|
+| `DarkMistCastOnHoldHotkey` | `1` | `0 / 1` | Включение ручного каста «Тёмного тумана» удержанием `X` |
+| `DarkMistHoldDuration` | `0.35` | `0.10..2.0` | Длительность удержания `X` в реальных секундах (`realDt`) |
+| `DarkMistCastCost` | `40.0` | `0.0..200.0` | Стоимость ручного каста в Очках тьмы (`2` осколка) |
+| `DarkMistCastCooldownSec` | `8.0` | `0.0..120.0` | Кулдаун ручного каста (не влияет на туман от убийств) |
+| `DarkMistCastAllowOutOfShroud` | `1` | `0 / 1` | Разрешение ручного каста вне `Shroud of Shadow` |
+
+- **BDD-сценарии Этапа 12.4:**
+  - *Given* игрок в `Shroud` с `>= 40` очками → *When* удерживает `X` `0.35 с` → *Then* списывается `40` очков, спавнится `DarkMistCloud` вокруг игрока (`mistFromManualCast = true`), запускается КД `8.0 с`, `Shroud` сохраняется, а дальнейшее удержание `X` не повторяет каст до отпускания клавиши.
+  - *Given* игрок вне `Shroud` в бою под взглядом врага (`Detected`) с `>= 40` очками → *When* нажимает и держит `X` `0.35 с` → *Then* `OnHotkeyPress` возвращает `DetectedByEnemy` без блокировки удержания, через `0.35 с` появляется туман, глаз обнаружения на том же кадре разблокируется (`canEnterShroud = true`), и следующее нажатие `X` входит в `Shroud`.
+  - *Given* активно `Reflex Window` (`dt` замедлен до `0.28x`) → *When* игрок удерживает `X` `0.35 с` реального времени (`realDt`) → *Then* появляется туман и на том же кадре `Reflex Window` отменяется с `ReflexOutcome::Escaped` без `High Alert` группы.
+  - *Given* игрок нажимает `X` на `< 0.12 с` (или `X + X`) при нехватке очков / на КД тумана → *Then* кольцо `DARK MIST` не появляется и отказ не срабатывает. При удержании `>= 0.12 с` отказ срабатывает ровно один раз за нажатие, а убийство врага по-прежнему создаёт пассивный туман независимо от ручного КД.

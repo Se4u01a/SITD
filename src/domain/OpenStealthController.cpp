@@ -69,6 +69,8 @@ namespace SITD::Domain
     const float maxCd  = std::max(config_.cooldown, config_.combatCooldown);
     maxCooldown_       = std::min(maxCooldown_, maxCd);
     remainingCooldown_ = std::min(remainingCooldown_, maxCd);
+    darkMistCastCooldownMax_       = std::min(darkMistCastCooldownMax_, config_.darkMistCastCooldownSec);
+    darkMistCastCooldownRemaining_ = std::min(darkMistCastCooldownRemaining_, config_.darkMistCastCooldownSec);
     shadowPoints_.OnConfigChanged(config_);
 
     if (active_ && !explicitApiDuration_) {
@@ -133,6 +135,10 @@ namespace SITD::Domain
     pendingFocusTriggerRemaining_  = 0.0f;
     pendingFocusHasValidWeapon_    = false;
     directionalDashPauseRemaining_ = 0.0f;
+    darkMistHoldElapsed_           = 0.0f;
+    darkMistHoldVisualProgress_    = 0.0f;
+    darkMistHoldRejected_          = false;
+    darkMistHoldConsumed_          = true;
     lastBreakReason_               = BreakReason::None;
     shadowPoints_.OnEnterShroud(request.isInCombat, config_);
 
@@ -228,8 +234,12 @@ namespace SITD::Domain
                                     ? EmitNightBladeCommand(focusedTargetId_, focusedTargetPos_, focusedDashPlan_, outCommands)
                                     : EmitShadowDashCommand(
                                         focusedTargetId_, focusedPlayerPos_, focusedTargetPos_, focusedDashPlan_, outCommands);
-        ambushAvailable_       = true;
-        ambushWindowRemaining_ = config_.ambushWindow + extraWindow;
+        ambushAvailable_            = true;
+        ambushWindowRemaining_      = config_.ambushWindow + extraWindow;
+        darkMistHoldElapsed_        = 0.0f;
+        darkMistHoldVisualProgress_ = 0.0f;
+        darkMistHoldRejected_       = false;
+        darkMistHoldConsumed_       = true;
         ClearAutoFocusState();
         renderFrame_.ambushMarker = {};
         SyncRenderFrameMetadata(renderFrame_.playerPosition, renderFrame_.playerYawRad);
@@ -284,7 +294,11 @@ namespace SITD::Domain
                                       ? EmitNightBladeCommand(focusedTargetId_, focusedTargetPos_, focusedDashPlan_, outCommands)
                                       : EmitShadowDashCommand(
                                           focusedTargetId_, focusedPlayerPos_, focusedTargetPos_, focusedDashPlan_, outCommands);
-          ambushWindowRemaining_ = config_.ambushWindow + extraWindow;
+          ambushWindowRemaining_      = config_.ambushWindow + extraWindow;
+          darkMistHoldElapsed_        = 0.0f;
+          darkMistHoldVisualProgress_ = 0.0f;
+          darkMistHoldRejected_       = false;
+          darkMistHoldConsumed_       = true;
           StopInternal(
             isSwordFocus ? BreakReason::NightBladeEntry : BreakReason::DaggerAttack,
             /*clearAmbush=*/false,
@@ -348,6 +362,10 @@ namespace SITD::Domain
 
     directionalDashCooldownRemaining_ = config_.dashCooldownSec;
     directionalDashPauseRemaining_    = config_.dashDurationSec;
+    darkMistHoldElapsed_              = 0.0f;
+    darkMistHoldVisualProgress_       = 0.0f;
+    darkMistHoldRejected_             = false;
+    darkMistHoldConsumed_             = true;
 
     Command cmd{};
     cmd.type                             = CommandType::ExecuteDirectionalDash;
@@ -401,6 +419,13 @@ namespace SITD::Domain
     reflexRevealCmd_               = {};
     lastBlinkRollback_.valid       = false;
     darkMist_.Clear();
+    darkMistHoldElapsed_           = 0.0f;
+    darkMistHoldVisualProgress_    = 0.0f;
+    darkMistCastCooldownRemaining_ = 0.0f;
+    darkMistCastCooldownMax_       = 0.0f;
+    darkMistHoldRejected_          = false;
+    darkMistHoldConsumed_          = false;
+    darkMistCastRejectReason_      = DarkMistCastRejectReason::None;
     active_                        = false;
     unlimited_                     = false;
     explicitApiDuration_           = false;
@@ -470,7 +495,15 @@ namespace SITD::Domain
     if (reflexCooldownRemaining_ > 0.0f) {
       reflexCooldownRemaining_ = std::max(0.0f, reflexCooldownRemaining_ - dt);
     }
+    if (darkMistCastCooldownRemaining_ > 0.0f) {
+      darkMistCastCooldownRemaining_ = std::max(0.0f, darkMistCastCooldownRemaining_ - dt);
+    }
+    darkMistCastRejectReason_ = DarkMistCastRejectReason::None;
     darkMist_.Tick(dt);
+
+    // Process manual hold-X Dark Mist BEFORE playerInMist / Reflex checks so a cast during
+    // Reflex Window or under Detected immediately cuts LOS and resolves on the exact same frame.
+    UpdateManualDarkMistHold(input, realDt, outCommands);
 
     if (config_.enableDynamicLighting && std::isfinite(input.playerLightLevel) && input.playerLightLevel >= 0.0f) {
       if (!hasSmoothedLight_) {
@@ -751,7 +784,11 @@ namespace SITD::Domain
                                         ? EmitNightBladeCommand(focusedTargetId_, focusedTargetPos_, focusedDashPlan_, outCommands)
                                         : EmitShadowDashCommand(
                                             focusedTargetId_, focusedPlayerPos_, focusedTargetPos_, focusedDashPlan_, outCommands);
-            ambushWindowRemaining_ = config_.ambushWindow + extraWindow;
+            ambushWindowRemaining_      = config_.ambushWindow + extraWindow;
+            darkMistHoldElapsed_        = 0.0f;
+            darkMistHoldVisualProgress_ = 0.0f;
+            darkMistHoldRejected_       = false;
+            darkMistHoldConsumed_       = true;
             StopInternal(
               isSword ? BreakReason::NightBladeEntry : BreakReason::DaggerAttack,
               /*clearAmbush=*/false,
@@ -1171,6 +1208,101 @@ namespace SITD::Domain
       dashHoldElapsed_                         = 0.0f;
       dashHoldTargetId_                        = 0u;
       renderFrame_.ambushMarker.chargeProgress = 0.0f;
+    }
+  }
+
+  bool OpenStealthController::CanCastDarkMist() const noexcept
+  {
+    return config_.enableDarkMist && config_.darkMistCastOnHoldHotkey &&
+           (active_ || config_.darkMistCastAllowOutOfShroud) &&
+           darkMistCastCooldownRemaining_ <= 0.0f &&
+           shadowPoints_.CanAfford(config_.darkMistCastCost, config_);
+  }
+
+  void OpenStealthController::UpdateManualDarkMistHold(
+    const FrameInput&     input,
+    float                 realDt,
+    std::vector<Command>& outCommands)
+  {
+    if (!input.isHotkeyHeldForDash) {
+      darkMistHoldElapsed_        = 0.0f;
+      darkMistHoldVisualProgress_ = 0.0f;
+      darkMistHoldRejected_       = false;
+      darkMistHoldConsumed_       = false;
+      return;
+    }
+
+    if (darkMistHoldConsumed_ || pendingFocusTriggerRemaining_ > 0.0f) {
+      darkMistHoldVisualProgress_ = 0.0f;
+      return;
+    }
+
+    // Preserve legacy hold-X Shadow Blink priority when EnableAutoFocus=0 and aiming at a valid target.
+    const bool legacyHoldBlinkActive =
+      !config_.enableAutoFocus && config_.shadowDashOnHoldHotkey && config_.enableShadowDash &&
+      (active_ || config_.shadowBlinkAllowOutOfShroud) && input.hasValidAmbushWeapon &&
+      input.hasCrosshairTarget && input.crosshairTarget.isValidTarget && input.crosshairTarget.actorFormId != 0u;
+    if (legacyHoldBlinkActive) {
+      darkMistHoldElapsed_        = 0.0f;
+      darkMistHoldVisualProgress_ = 0.0f;
+      return;
+    }
+
+    if (!config_.enableDarkMist || !config_.darkMistCastOnHoldHotkey ||
+        (!active_ && !config_.darkMistCastAllowOutOfShroud)) {
+      darkMistHoldElapsed_        = 0.0f;
+      darkMistHoldVisualProgress_ = 0.0f;
+      return;
+    }
+
+    darkMistHoldElapsed_ += realDt;
+    const float holdDur    = std::max(0.10f, config_.darkMistHoldDuration);
+    const float startDelay = std::min(0.12f, holdDur * 0.35f);
+    if (darkMistHoldElapsed_ < startDelay) {
+      darkMistHoldVisualProgress_ = 0.0f;
+      return;
+    }
+
+    if (darkMistCastCooldownRemaining_ > 0.0f) {
+      darkMistHoldVisualProgress_ = 0.0f;
+      if (!darkMistHoldRejected_) {
+        darkMistHoldRejected_     = true;
+        darkMistCastRejectReason_ = DarkMistCastRejectReason::OnCooldown;
+      }
+      return;
+    }
+
+    if (!shadowPoints_.CanAfford(config_.darkMistCastCost, config_)) {
+      darkMistHoldVisualProgress_ = 0.0f;
+      if (!darkMistHoldRejected_) {
+        darkMistHoldRejected_     = true;
+        darkMistCastRejectReason_ = DarkMistCastRejectReason::InsufficientShadowPoints;
+        shadowPoints_.TriggerInsufficientFlash();
+      }
+      return;
+    }
+
+    const float denom           = std::max(0.01f, holdDur - startDelay);
+    darkMistHoldVisualProgress_ = std::clamp((darkMistHoldElapsed_ - startDelay) / denom, 0.0f, 1.0f);
+
+    if (darkMistHoldElapsed_ >= holdDur) {
+      (void)shadowPoints_.TrySpend(config_.darkMistCastCost, config_);
+      darkMistCastCooldownRemaining_ = config_.darkMistCastCooldownSec;
+      darkMistCastCooldownMax_       = config_.darkMistCastCooldownSec;
+      darkMistHoldElapsed_           = 0.0f;
+      darkMistHoldVisualProgress_    = 0.0f;
+      darkMistHoldConsumed_          = true;
+      dashDoubleTapRemaining_        = 0.0f;
+
+      const Vec3 mistCenter{input.playerPosition.x, input.playerPosition.y, input.playerPosition.z + 55.0f};
+      darkMist_.Spawn(mistCenter, config_);
+
+      Command mistCmd{};
+      mistCmd.type               = CommandType::SpawnDarkMist;
+      mistCmd.mistPosition       = mistCenter;
+      mistCmd.mistRadius         = config_.darkMistRadius;
+      mistCmd.mistFromManualCast = true;
+      outCommands.push_back(mistCmd);
     }
   }
 
@@ -1895,6 +2027,10 @@ namespace SITD::Domain
         .maxDuration      = cloud.maxDuration,
       });
     }
+    renderFrame_.darkMistHoldProgress          = darkMistHoldVisualProgress_;
+    renderFrame_.darkMistCastCooldownRemaining = darkMistCastCooldownRemaining_;
+    renderFrame_.darkMistCastCooldownMax       = darkMistCastCooldownMax_;
+    renderFrame_.darkMistCastRejectReason      = darkMistCastRejectReason_;
   }
 
   void OpenStealthController::PruneInactiveTracks()

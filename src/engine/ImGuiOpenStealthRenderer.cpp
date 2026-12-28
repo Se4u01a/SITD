@@ -381,11 +381,12 @@ namespace SITD::Engine
       frame.shadowPoints.gainFlash > 0.01f || frame.shadowPoints.spendFlash > 0.01f ||
       frame.shadowPoints.insufficientFlash > 0.01f;
     const bool isRegen  = frame.shadowPoints.isRegenerating;
-    const bool hasCd    = frame.remainingCooldown > 0.01f;
-    const bool hasFree  = frame.shadowPoints.freeShroudReady;
+    const bool hasCd       = frame.remainingCooldown > 0.01f;
+    const bool hasFree     = frame.shadowPoints.freeShroudReady;
+    const bool holdingMist = frame.darkMistHoldProgress > 0.005f;
     const bool wantWidget =
       spEnabled &&
-      (!config.shadowWidgetAutoHide || frame.isActive || frame.shadowPoints.isInCombat || isRegen || hasCd || hasFlash || hasFree);
+      (!config.shadowWidgetAutoHide || frame.isActive || frame.shadowPoints.isInCombat || isRegen || hasCd || hasFlash || hasFree || holdingMist);
     if (wantWidget) {
       shadowWidgetAlpha_ = std::min(1.0f, shadowWidgetAlpha_ + safeDt / 0.18f);
     } else {
@@ -422,6 +423,9 @@ namespace SITD::Engine
     next.detectionEye          = frame.detectionEye;
     next.markedEnemies         = frame.markedEnemies;
     next.darkMistClouds        = frame.darkMistClouds;
+    next.darkMistHoldProgress          = frame.darkMistHoldProgress;
+    next.darkMistCastCooldownRemaining = frame.darkMistCastCooldownRemaining;
+    next.darkMistCastCooldownMax       = frame.darkMistCastCooldownMax;
     next.nightBlade            = frame.nightBlade;
     next.nightBladeSlashes     = frame.nightBladeSlashes;
     next.reflexActive          = frame.reflexActive;
@@ -431,7 +435,7 @@ namespace SITD::Engine
     next.config                = config;
 
     const bool hasVisibleMarks = config.enableMarkVisual && !frame.markedEnemies.empty();
-    const bool hasMistOrReflex = !frame.darkMistClouds.empty() || frame.reflexActive;
+    const bool hasMistOrReflex = !frame.darkMistClouds.empty() || frame.reflexActive || holdingMist;
     const bool hasAmbushMark   = config.enableAmbushMark && frame.ambushMarker.valid;
     const bool hasNightBlade   = frame.nightBlade.active || !frame.nightBladeSlashes.empty();
     const bool needsTime       = config.enableRenderer &&
@@ -1354,6 +1358,43 @@ namespace SITD::Engine
       const SMF::ImVec2 textPos{cx - labelHalf, cy + halfH + 3.0f * scale};
       api.addText(fg, {textPos.x + 1.0f, textPos.y + 1.0f}, SMF::PackRGBA(0.0f, 0.0f, 0.0f, 0.82f * alpha), label, nullptr);
       api.addText(fg, textPos, SMF::PackRGBA(rimR, rimG, rimB, 0.92f * alpha), label, nullptr);
+    }
+
+    // 2d. Hold-X manual Dark Mist radial charge ring around the Detection Eye anchor.
+    if (snap.darkMistHoldProgress > 0.005f) {
+      const float prog  = std::clamp(snap.darkMistHoldProgress, 0.0f, 1.0f);
+      const float scale = std::clamp(snap.config.detectionEyeScale, 0.5f, 2.0f);
+      const float cx    = vpPos.x + vpSize.x * std::clamp(snap.config.detectionEyePosX, 0.05f, 0.95f);
+      const float cy    = vpPos.y + vpSize.y * std::clamp(snap.config.detectionEyePosY, 0.05f, 0.95f);
+      const float rad   = 31.0f * scale;
+
+      constexpr int                      kMistRingSegs = 28;
+      constexpr float                    kStartAng     = -std::numbers::pi_v<float> * 0.5f;
+      std::array<SMF::ImVec2, kMistRingSegs + 1> trackPts{};
+      for (int s = 0; s <= kMistRingSegs; ++s) {
+        const float a = kStartAng + kTwoPi * (static_cast<float>(s) / static_cast<float>(kMistRingSegs));
+        trackPts[static_cast<std::size_t>(s)] = SMF::ImVec2{cx + std::cos(a) * rad, cy + std::sin(a) * rad};
+      }
+      api.addPolyline(fg, trackPts.data(), kMistRingSegs + 1, SMF::PackRGBA(0.03f, 0.02f, 0.06f, 0.72f), SMF::kDrawFlagsNone, 5.6f * scale);
+      api.addPolyline(fg, trackPts.data(), kMistRingSegs + 1, SMF::PackRGBA(0.46f, 0.36f, 0.74f, 0.30f), SMF::kDrawFlagsNone, 1.6f * scale);
+
+      const int activeSegs = std::max(1, static_cast<int>(std::ceil(prog * static_cast<float>(kMistRingSegs))));
+      std::array<SMF::ImVec2, kMistRingSegs + 1> arcPts{};
+      for (int s = 0; s <= activeSegs; ++s) {
+        const float t = (static_cast<float>(s) / static_cast<float>(activeSegs)) * prog;
+        const float a = kStartAng + kTwoPi * t;
+        arcPts[static_cast<std::size_t>(s)] = SMF::ImVec2{cx + std::cos(a) * rad, cy + std::sin(a) * rad};
+      }
+      const float glowR = 0.46f + 0.36f * prog;
+      const float glowG = 0.32f + 0.36f * prog;
+      const float glowB = 0.86f + 0.14f * prog;
+      api.addPolyline(fg, arcPts.data(), activeSegs + 1, SMF::PackRGBA(glowR, glowG, glowB, 0.42f + 0.30f * prog), SMF::kDrawFlagsNone, 6.8f * scale);
+      api.addPolyline(fg, arcPts.data(), activeSegs + 1, SMF::PackRGBA(0.84f, 0.78f, 1.00f, 0.96f), SMF::kDrawFlagsNone, 2.8f * scale);
+
+      const char*       mistLabel = "DARK MIST";
+      const SMF::ImVec2 mPos{cx - 30.0f * scale, cy - rad - 16.0f * scale};
+      api.addText(fg, {mPos.x + 1.0f, mPos.y + 1.0f}, SMF::PackRGBA(0.0f, 0.0f, 0.0f, 0.88f), mistLabel, nullptr);
+      api.addText(fg, mPos, SMF::PackRGBA(0.86f, 0.78f, 1.00f, 0.96f), mistLabel, nullptr);
     }
 
     // 3. Dynamic "Shadow Shards" vector HUD widget (3..8 shards scaled with Sneak by default).

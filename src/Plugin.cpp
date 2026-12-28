@@ -386,12 +386,24 @@ namespace
         case Domain::CommandType::SpawnDarkMist: {
           g_runtime->audio.PlayDarkMistSound(
             RE::NiPoint3{cmd.mistPosition.x, cmd.mistPosition.y, cmd.mistPosition.z}, g_runtime->config);
-          logger::debug(
-            "Dark Mist spawned at ({:.0f},{:.0f},{:.0f}), radius={:.0f}",
-            cmd.mistPosition.x,
-            cmd.mistPosition.y,
-            cmd.mistPosition.z,
-            cmd.mistRadius);
+          if (cmd.mistFromManualCast) {
+            Engine::GameEvents::BlockHoldUntilReleaseIfHeld();
+            Engine::DetectionOverrides::BreakMistLOS(
+              player, cmd.mistPosition, cmd.mistRadius, g_runtime->config.scanRadius);
+            logger::info(
+              "Dark Mist manually cast at ({:.0f},{:.0f},{:.0f}), radius={:.0f}",
+              cmd.mistPosition.x,
+              cmd.mistPosition.y,
+              cmd.mistPosition.z,
+              cmd.mistRadius);
+          } else {
+            logger::debug(
+              "Dark Mist spawned at ({:.0f},{:.0f},{:.0f}), radius={:.0f}",
+              cmd.mistPosition.x,
+              cmd.mistPosition.y,
+              cmd.mistPosition.z,
+              cmd.mistRadius);
+          }
           break;
         }
       }
@@ -592,7 +604,10 @@ namespace
     input.playerLightLevel     = lightLevel;
     input.isPlayerSprinting    = sprinting;
     input.isPlayerInCombat     = player->IsInCombat();
-    input.isHotkeyHeldForDash  = Engine::GameEvents::IsHotkeyHeldForDash();
+    input.isHotkeyHeldForDash  = Engine::GameEvents::IsHotkeyHeldForDash() &&
+                                 !g_runtime->dash.IsBusyWithAmbush() &&
+                                 !g_runtime->nightBlade.IsStepping() &&
+                                 !g_runtime->directionalDash.IsActive();
     input.hasValidAmbushWeapon = hasValidAmbushWeapon;
     input.weaponProfile        = weaponProfile;
     if (g_runtime->controller.IsReflexActive()) {
@@ -624,6 +639,17 @@ namespace
     // One-shot soft ready click when passive Auto-Focus hits 100% (works both in and outside Shroud).
     if (g_runtime->controller.GetRenderFrame().ambushMarker.focusJustReady) {
       g_runtime->audio.PlayFocusReadySound(g_runtime->config);
+    }
+
+    // One-shot HUD feedback when a manual hold-X Dark Mist attempt is blocked by cooldown or points.
+    const auto mistReject = g_runtime->controller.GetRenderFrame().darkMistCastRejectReason;
+    if (mistReject == Domain::DarkMistCastRejectReason::OnCooldown) {
+      const auto msg = std::format(
+        "Dark Mist on cooldown ({:.1f}s)",
+        g_runtime->controller.GetDarkMistCastCooldownRemaining());
+      RE::SendHUDMessage::ShowHUDMessage(msg.c_str());
+    } else if (mistReject == Domain::DarkMistCastRejectReason::InsufficientShadowPoints) {
+      RE::SendHUDMessage::ShowHUDMessage("Not enough Shadow Points");
     }
 
     // Draw dagger smoothly while holding X in legacy mode (Auto-Focus draws only on X trigger inside ShadowDash::Start).
@@ -1265,12 +1291,16 @@ SKSEPluginLoad(const SKSE::LoadInterface* skse)
         std::vector<Domain::Command> cmds;
         const auto                   res = g_runtime->controller.OnHotkeyPress(ctx, cmds);
         if (res == Domain::StartResult::Accepted && !cmds.empty()) {
+          Engine::GameEvents::BlockHoldUntilReleaseIfHeld();
           ExecuteCommands(cmds, player);
         } else if (res == Domain::StartResult::OnCooldown) {
           logger::debug("Shroud of Shadow / Shadow Dash on cooldown ({:.2f}s remaining)", g_runtime->controller.GetRemainingCooldown());
         } else if (res == Domain::StartResult::DetectedByEnemy) {
           SyncMirrors();
-          RE::SendHUDMessage::ShowHUDMessage("Enemies can see you");
+          RE::SendHUDMessage::ShowHUDMessage(
+            g_runtime->controller.CanCastDarkMist()
+              ? "Enemies can see you (Hold X for Dark Mist)"
+              : "Enemies can see you");
           logger::debug("Shroud of Shadow entry rejected: player is currently detected by an enemy");
         } else if (res == Domain::StartResult::InsufficientStamina) {
           RE::FlashHUDMeter(RE::ActorValue::kStamina);

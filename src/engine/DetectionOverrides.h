@@ -1,6 +1,7 @@
 #pragma once
 
 #include "domain/DetectionSnapshot.h"
+#include "domain/OpenStealthRenderData.h"
 
 namespace RE
 {
@@ -24,5 +25,14 @@ namespace SITD::Engine
       RE::PlayerCharacter*      player,
       const Domain::AnchorPose& anchor,
       float                     radius);
+
+    // One-shot LOS break when a manual Dark Mist cloud erupts (outside or inside Shroud):
+    // clears hasLOS on nearby NPCs whose sightline hits the mist and switches CombatGroup target to kTargetLost
+    // anchored at the mist cloud center so enemies search the smoke rather than tracking through it.
+    static void BreakMistLOS(
+      RE::PlayerCharacter* player,
+      const Domain::Vec3&  mistCenter,
+      float                mistRadius,
+      float                scanRadius);
   };
 }  // namespace SITD::Engine

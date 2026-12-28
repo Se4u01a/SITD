@@ -202,6 +202,11 @@ namespace SITD::Domain
     float                darkMistDensity{0.016f};
     float                darkMistClearBubbleRadius{78.0f};
     std::array<float, 4> darkMistColorRGBA{0.022f, 0.018f, 0.042f, 1.0f};
+    bool                 darkMistCastOnHoldHotkey{true};
+    float                darkMistHoldDuration{0.35f};
+    float                darkMistCastCost{40.0f};
+    float                darkMistCastCooldownSec{8.0f};
+    bool                 darkMistCastAllowOutOfShroud{true};
 
     // [ShadowMark]
     bool  enableTurnSlowMark{true};

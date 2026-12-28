@@ -253,8 +253,16 @@ namespace SITD::Engine
       }
 
       if (api.collapsingHeader("Dark Mist", 0)) {
-        changed |= api.checkbox("Enable Dark Mist On Kill", &g_uiConfig.enableDarkMist);
+        changed |= api.checkbox("Enable Dark Mist", &g_uiConfig.enableDarkMist);
         if (g_uiConfig.enableDarkMist) {
+          changed |= api.checkbox("Manual Cast On Hold X", &g_uiConfig.darkMistCastOnHoldHotkey);
+          if (g_uiConfig.darkMistCastOnHoldHotkey) {
+            changed |= api.sliderFloat("Hold X Duration (s)", &g_uiConfig.darkMistHoldDuration, 0.10f, 2.0f, "%.2f", 0);
+            changed |= api.sliderFloat("Manual Cast Cost (Shadow Points)", &g_uiConfig.darkMistCastCost, 0.0f, 200.0f, "%.0f", 0);
+            changed |= api.sliderFloat("Manual Cast Cooldown (s)", &g_uiConfig.darkMistCastCooldownSec, 0.0f, 120.0f, "%.1f", 0);
+            changed |= api.checkbox("Allow Manual Cast Outside Shroud", &g_uiConfig.darkMistCastAllowOutOfShroud);
+          }
+          api.separator();
           changed |= api.sliderFloat("Mist Radius (u)", &g_uiConfig.darkMistRadius, 80.0f, 800.0f, "%.0f", 0);
           changed |= api.sliderFloat("Mist Duration (s)", &g_uiConfig.darkMistDurationSec, 0.5f, 30.0f, "%.1f", 0);
           int maxClouds = static_cast<int>(g_uiConfig.darkMistMaxClouds);
