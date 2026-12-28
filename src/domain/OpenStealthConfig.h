@@ -199,10 +199,10 @@ namespace SITD::Domain
     std::uint32_t        darkMistMaxClouds{2u};
     float                darkMistInsideRadiusMult{0.50f};
     bool                 darkMistVolumetric{true};
-    float                darkMistDensity{0.0075f};
-    float                darkMistMaxOpacity{0.62f};
-    float                darkMistClearBubbleRadius{240.0f};
-    std::array<float, 4> darkMistColorRGBA{0.09f, 0.08f, 0.13f, 1.0f};
+    float                darkMistDensity{0.015f};
+    float                darkMistMaxOpacity{0.65f};
+    float                darkMistClearBubbleRadius{115.0f};
+    std::array<float, 4> darkMistColorRGBA{0.12f, 0.11f, 0.17f, 1.0f};
     bool                 darkMistCastOnHoldHotkey{true};
     float                darkMistHoldDuration{0.35f};
     float                darkMistCastCost{40.0f};

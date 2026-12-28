@@ -539,7 +539,8 @@ void RaymarchFogCS(uint3 dispatchID : SV_DispatchThreadID)
 				sunColor * (sunPhase * 0.55f * verticalLight) +
 				ambientColor * lerp(0.65f, 1.05f, heightShade) +
 				skyColor * (0.35f * verticalLight);
-			const float3 lighting = LimitLightingChroma(sceneLight, 0.14f) +
+			const float3 baseRelief = (0.09f * verticalLight).xxx;
+			const float3 lighting = max(LimitLightingChroma(sceneLight, 0.14f), baseRelief) +
 				LimitLightingChroma(EvaluatePointLights(absPosWS, rayDir), 0.45f);
 
 			const float stepOpticalDepth = ext * dt;

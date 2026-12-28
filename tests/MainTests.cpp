@@ -4115,12 +4115,12 @@ DetectionEyeScale=5.0
     // 1. New [DarkMist] INI keys parsing & sanitization.
     const OpenStealthConfig defaults{};
     EXPECT(defaults.darkMistVolumetric);
-    EXPECT(NearlyEqual(defaults.darkMistDensity, 0.0075f));
-    EXPECT(NearlyEqual(defaults.darkMistMaxOpacity, 0.62f));
-    EXPECT(NearlyEqual(defaults.darkMistClearBubbleRadius, 240.0f));
-    EXPECT(NearlyEqual(defaults.darkMistColorRGBA[0], 0.09f));
-    EXPECT(NearlyEqual(defaults.darkMistColorRGBA[1], 0.08f));
-    EXPECT(NearlyEqual(defaults.darkMistColorRGBA[2], 0.13f));
+    EXPECT(NearlyEqual(defaults.darkMistDensity, 0.015f));
+    EXPECT(NearlyEqual(defaults.darkMistMaxOpacity, 0.65f));
+    EXPECT(NearlyEqual(defaults.darkMistClearBubbleRadius, 115.0f));
+    EXPECT(NearlyEqual(defaults.darkMistColorRGBA[0], 0.12f));
+    EXPECT(NearlyEqual(defaults.darkMistColorRGBA[1], 0.11f));
+    EXPECT(NearlyEqual(defaults.darkMistColorRGBA[2], 0.17f));
     EXPECT(NearlyEqual(defaults.darkMistColorRGBA[3], 1.0f));
 
     const auto parsed = ParseIniConfig(
@@ -4143,7 +4143,7 @@ DetectionEyeScale=5.0
     const auto                       emptyBuf = BuildGpuMistBuffer(emptyClouds, defaults, 1.5f);
     EXPECT(emptyBuf.volumeCount == 0u);
     EXPECT(NearlyEqual(emptyBuf.timeSeconds, 1.5f));
-    EXPECT(NearlyEqual(emptyBuf.maxOpacity, 0.62f));
+    EXPECT(NearlyEqual(emptyBuf.maxOpacity, 0.65f));
 
     std::vector<DarkMistCloudVisual> clouds{
       DarkMistCloudVisual{{100.0f, 200.0f, 155.0f}, 280.0f, 2.0f, 4.0f},  // fully faded in & out
