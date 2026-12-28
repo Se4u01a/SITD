@@ -35,7 +35,8 @@ namespace SITD::Engine
       RE::PlayerCharacter*                         player,
       float                                        dt,
       float                                        scanRadius,
-      std::span<const Domain::DarkMistCloudVisual> mistClouds);
+      std::span<const Domain::DarkMistCloudVisual> mistClouds,
+      float                                        closeVisionRadius = 155.0f);
 
     // Finds a valid target in the player's crosshair (CrosshairPickData first, then tight camera-ray fallback up to maxDistance).
     [[nodiscard]] static Domain::CrosshairTargetSample QueryCrosshairTarget(

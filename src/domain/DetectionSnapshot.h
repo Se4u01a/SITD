@@ -31,6 +31,7 @@ namespace SITD::Domain
     std::uint64_t                         sessionId{0};
     AnchorPose                            anchor{};
     std::uint32_t                         mistCount{0u};
+    float                                 mistCloseVisionRadius{155.0f};
     std::array<MistSphereSnapshot, 4>     mistClouds{};
   };
 

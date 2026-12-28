@@ -32,6 +32,14 @@ namespace SITD::Domain
     [[nodiscard]] bool IsPointInsideStrong(Vec3 point) const noexcept;
     [[nodiscard]] bool HasStrongCloud() const noexcept;
     [[nodiscard]] bool DoesSegmentIntersect(Vec3 a, Vec3 b) const noexcept;
+    // Returns true if active mist blocks visual sight between observer and target,
+    // respecting minimal face-to-face vision distance (closeVisionRadius).
+    [[nodiscard]] bool DoesBlockSight(
+      Vec3  observerPos,
+      Vec3  observerEye,
+      Vec3  targetPos,
+      Vec3  targetHead,
+      float closeVisionRadius) const noexcept;
     [[nodiscard]] std::span<const DarkMistCloud> GetClouds() const noexcept { return clouds_; }
     [[nodiscard]] std::size_t Size() const noexcept { return clouds_.size(); }
 

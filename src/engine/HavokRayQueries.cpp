@@ -18,13 +18,28 @@ namespace SITD::Engine::HavokRayQueries
       return pos;
     }
 
-    // Skips colliders belonging to ignoreA/ignoreB WITHOUT shrinking earlyOutHitFraction,
+    bool IsActorLayer(RE::COL_LAYER layer) noexcept
+    {
+      return layer == RE::COL_LAYER::kBiped || layer == RE::COL_LAYER::kCharController ||
+             layer == RE::COL_LAYER::kDeadBip || layer == RE::COL_LAYER::kBipedNoCC;
+    }
+
+    bool IsNonGroundLayer(RE::COL_LAYER layer) noexcept
+    {
+      return IsActorLayer(layer) || layer == RE::COL_LAYER::kWeapon ||
+             layer == RE::COL_LAYER::kProjectile || layer == RE::COL_LAYER::kTrigger ||
+             layer == RE::COL_LAYER::kNonCollidable || layer == RE::COL_LAYER::kSpell ||
+             layer == RE::COL_LAYER::kCloudTrap || layer == RE::COL_LAYER::kSpellExplosion ||
+             layer == RE::COL_LAYER::kProjectileZone;
+    }
+
+    // Skips colliders belonging to ignoreA/ignoreB (and optionally all actors) WITHOUT shrinking earlyOutHitFraction,
     // so rays originating inside an actor's own capsule still catch walls/doors behind them.
     class IgnoringClosestRayHitCollector final : public RE::hkpClosestRayHitCollector
     {
     public:
-      IgnoringClosestRayHitCollector(RE::Actor* a_ignoreA, RE::Actor* a_ignoreB) noexcept
-        : ignoreA_(a_ignoreA), ignoreB_(a_ignoreB)
+      IgnoringClosestRayHitCollector(RE::Actor* a_ignoreA, RE::Actor* a_ignoreB, bool a_ignoreAllActors) noexcept
+        : ignoreA_(a_ignoreA), ignoreB_(a_ignoreB), ignoreAllActors_(a_ignoreAllActors)
       {}
 
       void AddRayHit(
@@ -36,8 +51,14 @@ namespace SITD::Engine::HavokRayQueries
           root = root->parent;
         }
         if (const auto* collidable = static_cast<const RE::hkpCollidable*>(root)) {
+          if (ignoreAllActors_ && IsActorLayer(collidable->GetCollisionLayer())) {
+            return;
+          }
           if (const auto* hitRef = RE::TESHavokUtilities::FindCollidableRef(*collidable)) {
             if (hitRef == ignoreA_ || hitRef == ignoreB_) {
+              return;
+            }
+            if (ignoreAllActors_ && hitRef->GetFormType() == RE::FormType::ActorCharacter) {
               return;
             }
           }
@@ -48,6 +69,37 @@ namespace SITD::Engine::HavokRayQueries
     private:
       RE::Actor* ignoreA_{nullptr};
       RE::Actor* ignoreB_{nullptr};
+      bool       ignoreAllActors_{false};
+    };
+
+    class GroundOnlyRayHitCollector final : public RE::hkpClosestRayHitCollector
+    {
+    public:
+      explicit GroundOnlyRayHitCollector(RE::Actor* a_ignoreActor) noexcept : ignoreActor_(a_ignoreActor) {}
+
+      void AddRayHit(
+        const RE::hkpCdBody&                      a_body,
+        const RE::hkpShapeRayCastCollectorOutput& a_hitInfo) override
+      {
+        const RE::hkpCdBody* root = &a_body;
+        while (root->parent) {
+          root = root->parent;
+        }
+        if (const auto* collidable = static_cast<const RE::hkpCollidable*>(root)) {
+          if (IsNonGroundLayer(collidable->GetCollisionLayer())) {
+            return;
+          }
+          if (const auto* hitRef = RE::TESHavokUtilities::FindCollidableRef(*collidable)) {
+            if (hitRef == ignoreActor_ || hitRef->GetFormType() == RE::FormType::ActorCharacter) {
+              return;
+            }
+          }
+        }
+        RE::hkpClosestRayHitCollector::AddRayHit(a_body, a_hitInfo);
+      }
+
+    private:
+      RE::Actor* ignoreActor_{nullptr};
     };
   }  // namespace
 
@@ -57,7 +109,8 @@ namespace SITD::Engine::HavokRayQueries
     const RE::NiPoint3& toWorld,
     RE::Actor*          ignoreA,
     RE::Actor*          ignoreB,
-    float&              outHitFraction)
+    float&              outHitFraction,
+    bool                ignoreAllActors)
   {
     outHitFraction = 0.0f;
     if (!world) {
@@ -66,7 +119,7 @@ namespace SITD::Engine::HavokRayQueries
 
     const float worldScale = RE::bhkWorld::GetWorldScale();
 
-    IgnoringClosestRayHitCollector collector{ignoreA, ignoreB};
+    IgnoringClosestRayHitCollector collector{ignoreA, ignoreB, ignoreAllActors};
     RE::CFilter                    cf{};
     if (ignoreA) {
       ignoreA->GetCollisionFilterInfo(cf);
@@ -150,7 +203,8 @@ namespace SITD::Engine::HavokRayQueries
     float         upOffset,
     float         downOffset,
     float         maxAbsDelta,
-    float&        outZ)
+    float&        outZ,
+    RE::Actor*    ignoreActor)
   {
     if (!world) {
       outZ = refZ;
@@ -161,22 +215,24 @@ namespace SITD::Engine::HavokRayQueries
     const float fromZ      = refZ + upOffset;
     const float toZ        = refZ - downOffset;
 
-    RE::bhkPickData pick{};
+    GroundOnlyRayHitCollector collector{ignoreActor};
+    RE::bhkPickData           pick{};
     pick.rayInput.from = RE::hkVector4(x * worldScale, y * worldScale, fromZ * worldScale, 0.0f);
     pick.rayInput.to   = RE::hkVector4(x * worldScale, y * worldScale, toZ * worldScale, 0.0f);
     pick.rayInput.filterInfo.SetCollisionLayer(RE::COL_LAYER::kLOS);
-    pick.ray = pick.rayInput.to - pick.rayInput.from;
+    pick.ray                    = pick.rayInput.to - pick.rayInput.from;
+    pick.closestRayHitCollector = &collector;
 
     {
       RE::BSReadLockGuard lock(world->worldLock);
       world->PickObject(pick);
     }
 
-    if (pick.pickFailed || !pick.rayOutput.HasHit()) {
+    if (pick.pickFailed || !collector.HasHit() || !collector.rayHit.rootCollidable) {
       return false;
     }
 
-    const float hitZ = fromZ + (toZ - fromZ) * pick.rayOutput.hitFraction;
+    const float hitZ = fromZ + (toZ - fromZ) * std::clamp(collector.rayHit.hitFraction, 0.0f, 1.0f);
     if (!std::isfinite(hitZ) || std::fabs(hitZ - refZ) > maxAbsDelta) {
       return false;
     }

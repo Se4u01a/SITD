@@ -58,27 +58,39 @@ namespace SITD::Engine
           a_target && a_target->IsPlayerRef()) {
         const auto view = g_snapshot->Read();
         if (view.mistCount > 0u) {
-          const auto         srcPos = a_source->GetPosition();
-          const auto         tgtPos = a_target->GetPosition();
-          const Domain::Vec3 srcEye{srcPos.x, srcPos.y, srcPos.z + 110.0f};
-          const Domain::Vec3 tgtFoot{tgtPos.x, tgtPos.y, tgtPos.z};
-          const Domain::Vec3 tgtHead{tgtPos.x, tgtPos.y, tgtPos.z + 110.0f};
-          const std::uint32_t count = std::min<std::uint32_t>(view.mistCount, static_cast<std::uint32_t>(view.mistClouds.size()));
-          for (std::uint32_t i = 0u; i < count; ++i) {
-            const auto&        mc = view.mistClouds[i];
-            const Domain::Vec3 center{mc.x, mc.y, mc.z};
-            if (Domain::IsPointInSphere(tgtFoot, center, mc.radius) ||
-                Domain::IsPointInSphere(tgtHead, center, mc.radius) ||
-                Domain::DoesSegmentIntersectSphere(srcEye, tgtHead, center, mc.radius)) {
-              a_score   = -50;
-              a_spotted = 0;
-              a_hasLOS  = 0;
-              a_reason  = 0;
-              a_pos     = RE::NiPoint3{mc.x, mc.y, mc.z};
-              a_unk8    = 0.0f;
-              a_unk9    = 0.0f;
-              a_unk10   = 0.0f;
-              return;
+          const auto          srcPos = a_source->GetPosition();
+          const auto          tgtPos = a_target->GetPosition();
+          const Domain::Vec3  srcFoot{srcPos.x, srcPos.y, srcPos.z};
+          const Domain::Vec3  srcEye{srcPos.x, srcPos.y, srcPos.z + 110.0f};
+          const Domain::Vec3  tgtFoot{tgtPos.x, tgtPos.y, tgtPos.z};
+          const Domain::Vec3  tgtHead{tgtPos.x, tgtPos.y, tgtPos.z + 110.0f};
+          const float         dx     = srcEye.x - tgtHead.x;
+          const float         dy     = srcEye.y - tgtHead.y;
+          const float         dz     = srcEye.z - tgtHead.z;
+          const float         distSq = dx * dx + dy * dy + dz * dz;
+          const float         closeR = view.mistCloseVisionRadius;
+          const bool          withinCloseVision = (closeR > 0.0f) && (distSq <= closeR * closeR);
+          if (!withinCloseVision) {
+            const std::uint32_t count =
+              std::min<std::uint32_t>(view.mistCount, static_cast<std::uint32_t>(view.mistClouds.size()));
+            for (std::uint32_t i = 0u; i < count; ++i) {
+              const auto&        mc = view.mistClouds[i];
+              const Domain::Vec3 center{mc.x, mc.y, mc.z};
+              if (Domain::IsPointInSphere(tgtFoot, center, mc.radius) ||
+                  Domain::IsPointInSphere(tgtHead, center, mc.radius) ||
+                  Domain::IsPointInSphere(srcFoot, center, mc.radius) ||
+                  Domain::IsPointInSphere(srcEye, center, mc.radius) ||
+                  Domain::DoesSegmentIntersectSphere(srcEye, tgtHead, center, mc.radius)) {
+                a_score   = -50;
+                a_spotted = 0;
+                a_hasLOS  = 0;
+                a_reason  = 0;
+                a_pos     = RE::NiPoint3{mc.x, mc.y, mc.z};
+                a_unk8    = 0.0f;
+                a_unk9    = 0.0f;
+                a_unk10   = 0.0f;
+                return;
+              }
             }
           }
         }

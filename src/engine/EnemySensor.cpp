@@ -192,7 +192,8 @@ namespace SITD::Engine
     RE::PlayerCharacter*                         player,
     float                                        dt,
     float                                        scanRadius,
-    std::span<const Domain::DarkMistCloudVisual> mistClouds)
+    std::span<const Domain::DarkMistCloudVisual> mistClouds,
+    float                                        closeVisionRadius)
   {
     Domain::WorldDetectionSample out{};
     if (!player) {
@@ -300,13 +301,24 @@ namespace SITD::Engine
         geomLOS = cacheIt->second.hasLOS;
       }
 
+      const Domain::Vec3 actorFoot   = ToVec3(actorPos);
       const Domain::Vec3 actorEye    = ToVec3(ComputeEyePoint(actor, 0.80f));
-      bool               mistBlocked = playerInMist;
-      if (!mistBlocked) {
-        for (const auto& cloud : mistClouds) {
-          if (Domain::DoesSegmentIntersectSphere(actorEye, playerHead, cloud.center, cloud.radius)) {
-            mistBlocked = true;
-            break;
+      const float        dx          = actorEye.x - playerHead.x;
+      const float        dy          = actorEye.y - playerHead.y;
+      const float        dz          = actorEye.z - playerHead.z;
+      const float        distSq      = dx * dx + dy * dy + dz * dz;
+      const bool         canSeeClose = (closeVisionRadius > 0.0f) && (distSq <= closeVisionRadius * closeVisionRadius);
+      bool               mistBlocked = false;
+      if (!canSeeClose && !mistClouds.empty()) {
+        mistBlocked = playerInMist;
+        if (!mistBlocked) {
+          for (const auto& cloud : mistClouds) {
+            if (Domain::IsPointInSphere(actorFoot, cloud.center, cloud.radius) ||
+                Domain::IsPointInSphere(actorEye, cloud.center, cloud.radius) ||
+                Domain::DoesSegmentIntersectSphere(actorEye, playerHead, cloud.center, cloud.radius)) {
+              mistBlocked = true;
+              break;
+            }
           }
         }
       }

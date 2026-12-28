@@ -193,15 +193,16 @@ namespace SITD::Domain
 
     // [DarkMist]
     bool                 enableDarkMist{true};
-    float                darkMistRadius{300.0f};
+    float                darkMistRadius{360.0f};
     float                darkMistDurationSec{6.0f};
     std::uint32_t        darkMistMaxClouds{3u};
     float                darkMistInsideRadiusMult{0.50f};
+    float                darkMistCloseVisionRadius{155.0f};
     bool                 darkMistVolumetric{true};
-    float                darkMistDensity{0.038f};
-    float                darkMistMaxOpacity{0.88f};
-    float                darkMistClearBubbleRadius{80.0f};
-    std::array<float, 4> darkMistColorRGBA{0.20f, 0.18f, 0.26f, 1.0f};
+    float                darkMistDensity{0.028f};
+    float                darkMistMaxOpacity{0.96f};
+    float                darkMistClearBubbleRadius{155.0f};
+    std::array<float, 4> darkMistColorRGBA{0.42f, 0.43f, 0.47f, 1.0f};
     bool                 darkMistCastOnHoldHotkey{false};
     float                darkMistHoldDuration{0.35f};
     float                darkMistCastCost{40.0f};

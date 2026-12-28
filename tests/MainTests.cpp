@@ -4017,13 +4017,14 @@ DarkMistInsideRadiusMult=0.01
     EXPECT(!ctrl.GetRenderFrame().enemies[0].hasLOS);
     EXPECT(NearlyEqual(ctrl.GetRenderFrame().enemies[0].visualRadius, normalRadius));
 
-    // Cast STRONG mist at (0, 200, 0) -> spotter inside 300u Strong dome has radius shrunk by 50%!
+    // Cast STRONG mist at (0, 200, 0) -> spotter inside 360u Strong dome has radius shrunk by 50% and capped to closeVisionRadius (155u).
     cmds.clear();
     EXPECT(ctrl.TryCastDarkMistImmediate({0.0f, 200.0f, 0.0f}, cmds) == DarkMistCastRejectReason::None);
     in.deltaSeconds = 0.05f;
     cmds.clear();
     ctrl.Tick(in, cmds);
-    EXPECT(NearlyEqual(ctrl.GetRenderFrame().enemies[0].visualRadius, normalRadius * 0.50f));
+    const float expectedMistRadius = std::min(normalRadius * 0.50f, cfg.darkMistCloseVisionRadius);
+    EXPECT(NearlyEqual(ctrl.GetRenderFrame().enemies[0].visualRadius, expectedMistRadius));
   }
 
   void TestDetectionEyeAndShroudEntryGate()
@@ -4148,8 +4149,11 @@ DetectionEyeScale=5.0
     dCtrl.Tick(in, cmds);
     EXPECT(dCtrl.GetDetectionEyeState() == DetectionEyeState::LostSight);
 
-    // Instant unlock inside Dark Mist even while highestDetectLevel > 0 and enemy sees flag is stale.
-    OpenStealthController mCtrl(cfg);
+    // Instant unlock inside Dark Mist (with closeVisionRadius=0 total blindness, or during manual cast burst unlock)
+    // even while highestDetectLevel > 0 and enemy sees flag is stale.
+    OpenStealthConfig mistBlindCfg       = cfg;
+    mistBlindCfg.darkMistCloseVisionRadius = 0.0f;
+    OpenStealthController mCtrl(mistBlindCfg);
     in.worldDetection.anyEnemySeesPlayer = true;
     in.worldDetection.highestDetectLevel = 100;
     mCtrl.Tick(in, cmds);
@@ -4177,12 +4181,13 @@ DetectionEyeScale=5.0
     // 1. New [DarkMist] INI keys parsing & sanitization.
     const OpenStealthConfig defaults{};
     EXPECT(defaults.darkMistVolumetric);
-    EXPECT(NearlyEqual(defaults.darkMistDensity, 0.038f));
-    EXPECT(NearlyEqual(defaults.darkMistMaxOpacity, 0.88f));
-    EXPECT(NearlyEqual(defaults.darkMistClearBubbleRadius, 80.0f));
-    EXPECT(NearlyEqual(defaults.darkMistColorRGBA[0], 0.20f));
-    EXPECT(NearlyEqual(defaults.darkMistColorRGBA[1], 0.18f));
-    EXPECT(NearlyEqual(defaults.darkMistColorRGBA[2], 0.26f));
+    EXPECT(NearlyEqual(defaults.darkMistDensity, 0.028f));
+    EXPECT(NearlyEqual(defaults.darkMistMaxOpacity, 0.96f));
+    EXPECT(NearlyEqual(defaults.darkMistClearBubbleRadius, 155.0f));
+    EXPECT(NearlyEqual(defaults.darkMistCloseVisionRadius, 155.0f));
+    EXPECT(NearlyEqual(defaults.darkMistColorRGBA[0], 0.42f));
+    EXPECT(NearlyEqual(defaults.darkMistColorRGBA[1], 0.43f));
+    EXPECT(NearlyEqual(defaults.darkMistColorRGBA[2], 0.47f));
     EXPECT(NearlyEqual(defaults.darkMistColorRGBA[3], 1.0f));
     static_assert(sizeof(GpuMistFrameConstants) == 448);
 
@@ -4195,7 +4200,7 @@ DetectionEyeScale=5.0
       "DarkMistColorRGBA = 0.05, 0.04, 0.10, 0.90\n");
     EXPECT(!parsed.darkMistVolumetric);
     EXPECT(NearlyEqual(parsed.darkMistDensity, 0.060f));
-    EXPECT(NearlyEqual(parsed.darkMistMaxOpacity, 0.95f));
+    EXPECT(NearlyEqual(parsed.darkMistMaxOpacity, 1.00f));
     EXPECT(NearlyEqual(parsed.darkMistClearBubbleRadius, 600.0f));
     EXPECT(NearlyEqual(parsed.darkMistColorRGBA[0], 0.05f));
     EXPECT(NearlyEqual(parsed.darkMistColorRGBA[2], 0.10f));
@@ -4206,7 +4211,7 @@ DetectionEyeScale=5.0
     const auto                       emptyBuf = BuildGpuMistBuffer(emptyClouds, defaults, 1.5f);
     EXPECT(emptyBuf.volumeCount == 0u);
     EXPECT(NearlyEqual(emptyBuf.timeSeconds, 1.5f));
-    EXPECT(NearlyEqual(emptyBuf.maxOpacity, 0.88f));
+    EXPECT(NearlyEqual(emptyBuf.maxOpacity, 0.96f));
 
     std::vector<DarkMistCloudVisual> clouds{
       DarkMistCloudVisual{{100.0f, 200.0f, 155.0f}, 280.0f, 2.0f, 4.0f},  // fully faded in & out
@@ -4220,7 +4225,7 @@ DetectionEyeScale=5.0
     EXPECT(NearlyEqual(buf.volumes[0].centerAndRadius.w, 280.0f));
     EXPECT(NearlyEqual(buf.volumes[0].heightAndDensity.x, 266.0f, 0.1f));  // 280 * 0.95 hemisphere height
     EXPECT(NearlyEqual(buf.volumes[0].heightAndDensity.z, defaults.darkMistDensity));
-    EXPECT(NearlyEqual(buf.volumes[0].noiseAndDrift.x, 0.0155f));
+    EXPECT(NearlyEqual(buf.volumes[0].noiseAndDrift.x, 0.0055f));
     EXPECT(NearlyEqual(buf.volumes[0].shapeAndMisc.z, defaults.darkMistClearBubbleRadius));
     EXPECT(NearlyEqual(buf.volumes[0].shapeAndMisc.w, static_cast<float>(MistVolumeShape::Hemisphere)));
     EXPECT(NearlyEqual(buf.volumes[0].colorAndWeight.w, 1.0f));
@@ -4803,9 +4808,10 @@ DarkMistCastCooldownSec=500.0
 
     // 1. Two-tier defaults, parsing, and clamping.
     const OpenStealthConfig defaults{};
-    EXPECT(NearlyEqual(defaults.darkMistRadius, 300.0f));
+    EXPECT(NearlyEqual(defaults.darkMistRadius, 360.0f));
     EXPECT(NearlyEqual(defaults.darkMistDurationSec, 6.0f));
     EXPECT(defaults.darkMistMaxClouds == 3u);
+    EXPECT(NearlyEqual(defaults.darkMistCloseVisionRadius, 155.0f));
     EXPECT(!defaults.darkMistCastOnHoldHotkey);
     EXPECT(NearlyEqual(defaults.darkMistCastCooldownSec, 14.0f));
     EXPECT(defaults.darkMistHotkeyScanCode == 46u);
@@ -4832,6 +4838,7 @@ DarkMistWeakOnDash=0
 DarkMistWeakRadius=240.0
 DarkMistWeakDurationSec=3.5
 DarkMistWeakDensityMult=0.50
+DarkMistCloseVisionRadius=190.0
 )");
     EXPECT(!parsed.darkMistStrongBurstStagger);
     EXPECT(NearlyEqual(parsed.darkMistStrongBurstStaggerMag, 0.75f));
@@ -4843,6 +4850,7 @@ DarkMistWeakDensityMult=0.50
     EXPECT(NearlyEqual(parsed.darkMistWeakRadius, 240.0f));
     EXPECT(NearlyEqual(parsed.darkMistWeakDurationSec, 3.5f));
     EXPECT(NearlyEqual(parsed.darkMistWeakDensityMult, 0.50f));
+    EXPECT(NearlyEqual(parsed.darkMistCloseVisionRadius, 190.0f));
 
     const auto clamped = ParseIniConfig(R"(
 [DarkMist]
@@ -4852,6 +4860,7 @@ DarkMistStrongAmbushIcdSec=99.0
 DarkMistWeakRadius=20.0
 DarkMistWeakDurationSec=99.0
 DarkMistWeakDensityMult=0.01
+DarkMistCloseVisionRadius=999.0
 )");
     EXPECT(NearlyEqual(clamped.darkMistStrongBurstStaggerMag, 1.00f));
     EXPECT(NearlyEqual(clamped.darkMistStrongTurnSpeedMult, 0.10f));
@@ -4859,6 +4868,7 @@ DarkMistWeakDensityMult=0.01
     EXPECT(NearlyEqual(clamped.darkMistWeakRadius, 80.0f));
     EXPECT(NearlyEqual(clamped.darkMistWeakDurationSec, 15.0f));
     EXPECT(NearlyEqual(clamped.darkMistWeakDensityMult, 0.15f));
+    EXPECT(NearlyEqual(clamped.darkMistCloseVisionRadius, 400.0f));
 
     // 2. Weak mist NEVER evicts active Strong domes; Strong prefers evicting oldest Weak first.
     OpenStealthConfig capCfg = defaults;
@@ -4894,7 +4904,7 @@ DarkMistWeakDensityMult=0.01
     EXPECT(NearlyEqual(gpuBuf.volumes[0].heightAndDensity.z, defaults.darkMistDensity));
     EXPECT(NearlyEqual(gpuBuf.volumes[1].heightAndDensity.z, defaults.darkMistDensity * defaults.darkMistWeakDensityMult, 1e-4f));
     EXPECT(NearlyEqual(gpuBuf.volumes[0].shapeAndMisc.z, defaults.darkMistClearBubbleRadius));
-    EXPECT(NearlyEqual(gpuBuf.volumes[1].shapeAndMisc.z, 210.0f * 0.22f, 0.1f));
+    EXPECT(NearlyEqual(gpuBuf.volumes[1].shapeAndMisc.z, 210.0f * 0.30f, 0.1f));
 
     // 4. CanCastDarkMist is true with dedicated hotkey C even when hold-X is disabled.
     OpenStealthConfig cfg = defaults;
@@ -4973,6 +4983,42 @@ DarkMistWeakDensityMult=0.01
     EXPECT(snap.Read().mistClouds[0].isStrong);
     snap.Clear();
     EXPECT(!snap.IsMistActiveFast());
+
+    // 8. Minimal close-range enemy vision inside mist (DarkMistCloseVisionRadius = 155u).
+    EXPECT(!mixTracker.DoesBlockSight({0, 0, 0}, {0, 0, 110}, {0, 100, 0}, {0, 100, 110}, 155.0f));
+    EXPECT(mixTracker.DoesBlockSight({0, 0, 0}, {0, 0, 110}, {0, 220, 0}, {0, 220, 110}, 155.0f));
+    EXPECT(mixTracker.DoesBlockSight({0, 0, 0}, {0, 0, 110}, {0, 100, 0}, {0, 100, 110}, 0.0f));
+
+    OpenStealthConfig cvCfg = defaults;
+    cvCfg.shadowScaleMaxWithSneak = false;
+    cvCfg.maxShadowPoints         = 100.0f;
+    cvCfg.enableReflexWindow      = false;
+    cvCfg.closeActivationRatio    = 0.0f;
+    cvCfg.baseFillSpeed           = 1.0f;
+    cvCfg.requireLostSightToEnter = false;
+    OpenStealthController cvCtrl(cvCfg);
+    cmds.clear();
+    EXPECT(cvCtrl.TryStart({true, 0.0f, true, false, true}, cmds) == StartResult::Accepted);
+    cmds.clear();
+    EXPECT(cvCtrl.TryCastDarkMistImmediate({0.0f, 0.0f, 0.0f}, cmds) == DarkMistCastRejectReason::None);
+
+    // Enemy 901 at 100u (<= 155u) inside Strong mist retains <= 155u cone & builds AlertCone;
+    // enemy 902 at 220u (> 155u) inside Strong mist is blinded (hasLOS=false, cone=0).
+    std::vector<EnemySample> cvEnemies{
+      EnemySample{901u, 0u, {0.0f, 100.0f, 0.0f}, std::numbers::pi_v<float>, 10.0f, true, true, true},
+      EnemySample{902u, 0u, {0.0f, 220.0f, 0.0f}, std::numbers::pi_v<float>, 10.0f, true, true, true},
+    };
+    FrameInput cvIn{};
+    cvIn.deltaSeconds   = 0.20f;
+    cvIn.playerPosition = {0.0f, 0.0f, 0.0f};
+    cvIn.enemies        = cvEnemies;
+    cmds.clear();
+    cvCtrl.Tick(cvIn, cmds);
+    EXPECT(cvCtrl.GetRenderFrame().enemies[0].visualRadius <= 155.01f);
+    EXPECT(cvCtrl.GetRenderFrame().enemies[0].hasLOS);
+    EXPECT(cvCtrl.GetEnemyConeProgress(901u) > 0.0f);
+    EXPECT(!cvCtrl.GetRenderFrame().enemies[1].hasLOS);
+    EXPECT(NearlyEqual(cvCtrl.GetEnemyConeProgress(902u), 0.0f));
   }
 }  // namespace
 

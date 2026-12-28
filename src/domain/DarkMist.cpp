@@ -48,7 +48,7 @@ namespace SITD::Domain
     const bool        isStrong = (tier == DarkMistTier::Strong);
     const float       rawRad   = isStrong ? config.darkMistRadius : config.darkMistWeakRadius;
     const float       rawDur   = isStrong ? config.darkMistDurationSec : config.darkMistWeakDurationSec;
-    const float       radius   = std::isfinite(rawRad) ? std::max(80.0f, rawRad) : (isStrong ? 300.0f : 210.0f);
+    const float       radius   = std::isfinite(rawRad) ? std::max(80.0f, rawRad) : (isStrong ? 360.0f : 210.0f);
     const float       duration = std::isfinite(rawDur) ? std::max(0.5f, rawDur) : (isStrong ? 6.0f : 3.2f);
     const std::size_t maxCount = static_cast<std::size_t>(std::clamp(config.darkMistMaxClouds, 1u, 4u));
 
@@ -136,5 +136,27 @@ namespace SITD::Domain
       }
     }
     return false;
+  }
+
+  bool DarkMistTracker::DoesBlockSight(
+    Vec3  observerPos,
+    Vec3  observerEye,
+    Vec3  targetPos,
+    Vec3  targetHead,
+    float closeVisionRadius) const noexcept
+  {
+    if (clouds_.empty()) {
+      return false;
+    }
+    if (std::isfinite(closeVisionRadius) && closeVisionRadius > 0.0f) {
+      const float dx = observerEye.x - targetHead.x;
+      const float dy = observerEye.y - targetHead.y;
+      const float dz = observerEye.z - targetHead.z;
+      if (dx * dx + dy * dy + dz * dz <= closeVisionRadius * closeVisionRadius) {
+        return false;
+      }
+    }
+    return IsPointInside(targetPos) || IsPointInside(targetHead) || IsPointInside(observerPos) ||
+           IsPointInside(observerEye) || DoesSegmentIntersect(observerEye, targetHead);
   }
 }  // namespace SITD::Domain

@@ -194,23 +194,23 @@ float SampleBillowNoise(float3 absPosWS, float noiseScale, float2 driftXY)
 	const float3 p = absPosWS * safeScale;
 	const float2 d = driftXY * safeScale;
 
-	const float3 warpBase = p * 0.55f - float3(d.x * 0.45f, d.y * 0.45f, 0.36f) * t;
+	const float3 warpBase = p * 0.55f - float3(d.x * 0.45f, d.y * 0.45f, 0.14f) * t;
 	const float wx = ValueNoise3D(warpBase + float3(3.1f, 11.7f, -5.3f)) - 0.5f;
 	const float wy = ValueNoise3D(warpBase + float3(-17.3f, 2.9f, 13.1f)) - 0.5f;
 	const float wz = ValueNoise3D(warpBase + float3(9.7f, -13.9f, 7.3f)) - 0.5f;
 	const float3 warp = float3(wx, wy, wz) * 1.15f;
 
 	const float2 crossDrift = float2(-d.y, d.x) * 0.85f + d * 0.35f;
-	const float3 p1 = p + warp - float3(d.x, d.y, 0.36f) * t;
-	const float3 p2 = p * 2.07f - warp * 0.75f - float3(crossDrift.x, crossDrift.y, 0.56f) * t + float3(13.7f, -7.3f, 4.1f);
-	const float3 p3 = p * 4.19f + warp * 0.45f - float3(-d.x * 0.65f, d.y * 0.75f, 0.72f) * t + float3(-5.9f, 19.3f, -11.7f);
+	const float3 p1 = p + warp - float3(d.x, d.y, 0.12f) * t;
+	const float3 p2 = p * 2.07f - warp * 0.75f - float3(crossDrift.x, crossDrift.y, 0.22f) * t + float3(13.7f, -7.3f, 4.1f);
+	const float3 p3 = p * 4.19f + warp * 0.45f - float3(-d.x * 0.65f, d.y * 0.75f, 0.30f) * t + float3(-5.9f, 19.3f, -11.7f);
 
 	const float n1 = ValueNoise3D(p1);
 	const float n2 = ValueNoise3D(p2);
 	const float n3 = ValueNoise3D(p3);
 
 	const float rawFbm = n1 * 0.56f + n2 * 0.30f + n3 * 0.14f;
-	return smoothstep(0.20f, 0.78f, rawFbm);
+	return smoothstep(0.24f, 0.76f, rawFbm);
 }
 
 void ReconstructRayAndDistance(float2 screenUV, float rawDepth, out float3 outRayDir, out float outSceneDist)
@@ -466,11 +466,10 @@ bool EvaluateFogAtPoint(
 			crest = saturate(heightFrac * 0.58f + billow * 0.42f);
 		}
 
-		const float clumpCurve = billow * billow * (3.0f - 2.0f * billow);
-		const float clumpSignal = lerp(0.22f, 2.50f, clumpCurve);
+		const float clumpSignal = lerp(0.14f, 1.90f, billow);
 		const float clump = lerp(1.0f, clumpSignal, saturate(vol.noiseAndDrift.y));
 
-		// Clear inner visibility bubble anchored on the player (+ soft 3rd-person view corridor) with lens near-cut.
+		// FogManager-style smooth visibility gradient anchored on the player (+ clear 3rd-person corridor).
 		const float nearFadeDist = vol.shapeAndMisc.z;
 		const float3 camPosWS = CameraPosAndFrame.xyz;
 		const bool hasPlayer = PlayerPosAndMisc.w > 0.5f;
@@ -478,7 +477,7 @@ bool EvaluateFogAtPoint(
 		float nearFade = 1.0f;
 		if (nearFadeDist > 1.0f) {
 			const float bubbleDist = length(absPosWS - bubbleCenter);
-			const float edgeRipple = (billow - 0.5f) * min(nearFadeDist * 0.40f, 55.0f);
+			const float edgeRipple = (billow - 0.5f) * min(nearFadeDist * 0.35f, 90.0f);
 			const float rawNear = smoothstep(nearFadeDist * 0.55f, nearFadeDist * 1.55f, bubbleDist + edgeRipple);
 			nearFade = rawNear * rawNear * (1.8f - 0.8f * rawNear);
 		}
@@ -490,7 +489,7 @@ bool EvaluateFogAtPoint(
 				const float along = dot(absPosWS - camPosWS, dirToPlayer);
 				if (along > 0.0f && along < camToPlayerLen) {
 					const float tubeDist = length(absPosWS - (camPosWS + dirToPlayer * along));
-					nearFade *= lerp(1.0f, 0.58f, 1.0f - smoothstep(18.0f, 52.0f, tubeDist));
+					nearFade *= lerp(1.0f, 0.15f, 1.0f - smoothstep(26.0f, 75.0f, tubeDist));
 				}
 			}
 		}
@@ -613,17 +612,15 @@ void RaymarchFogCS(uint3 dispatchID : SV_DispatchThreadID)
 		float ext;
 		float heightShade;
 		if (EvaluateFogAtPoint(absPosWS, t, sunDir, disturbanceMask, albedoExt, ext, heightShade)) {
-			// Sculptural rim/crest lighting: obsidian cores contrasted against readable smoky ash-indigo crests,
-			// with torches, sun, and sky softly sculpting outer billows.
-			const float smoothCrest = heightShade * heightShade * (3.0f - 2.0f * heightShade);
-			const float coreShadow = lerp(0.28f, 1.55f, smoothCrest);
+			// FogManager volumetric fog lighting: dark-grey atmospheric scattering instead of crushed shadow tinting.
+			const float verticalLight = lerp(0.66f, 1.18f, heightShade);
 			const float3 sceneLight =
-				sunColor * (sunPhase * 0.60f * coreShadow) +
-				ambientColor * lerp(0.45f, 1.35f, heightShade) +
-				skyColor * (0.45f * coreShadow);
-			const float3 baseRelief = (0.34f * coreShadow).xxx;
-			const float3 lighting = max(LimitLightingChroma(sceneLight, 0.20f), baseRelief) +
-				LimitLightingChroma(EvaluatePointLights(absPosWS, rayDir), 0.55f);
+				sunColor * (sunPhase * 0.55f * verticalLight) +
+				ambientColor * lerp(0.75f, 1.05f, heightShade) +
+				skyColor * (0.35f * verticalLight);
+			const float3 baseRelief = (0.18f * verticalLight).xxx;
+			const float3 lighting = max(LimitLightingChroma(sceneLight, 0.12f), baseRelief) +
+				LimitLightingChroma(EvaluatePointLights(absPosWS, rayDir), 0.38f);
 
 			const float stepOpticalDepth = ext * dt;
 			const float stepTransmittance = exp(-stepOpticalDepth);
@@ -704,12 +701,14 @@ void CompositeFogCS(uint3 dispatchID : SV_DispatchThreadID)
 	}
 
 	const float4 fog = accumFog / weightSum;
-	const float maxOpacity = clamp(LocalFogMaxOpacity, 0.10f, 0.95f);
+	const float maxOpacity = clamp(LocalFogMaxOpacity, 0.10f, 1.00f);
 	const float rawOpacity = 1.0f - saturate(fog.a);
-	// Smooth C1 smin ceiling preserves full mid-range smoke density while clamping peaks to maxOpacity for silhouette readability.
-	const float k = 0.14f;
-	const float h = max(k - abs(rawOpacity - maxOpacity), 0.0f) / k;
-	const float opacity = max(min(rawOpacity, maxOpacity) - h * h * k * 0.25f, 0.0f);
+	float opacity = rawOpacity;
+	if (maxOpacity < 0.995f) {
+		const float k = 0.08f;
+		const float h = max(k - abs(rawOpacity - maxOpacity), 0.0f) / k;
+		opacity = max(min(rawOpacity, maxOpacity) - h * h * k * 0.25f, 0.0f);
+	}
 	const float transmittance = 1.0f - opacity;
 	const float scatterScale = (rawOpacity > 1e-4f) ? min(opacity / rawOpacity, 1.0f) : 1.0f;
 	const float3 scattering = max(fog.rgb, 0.0f.xxx) * scatterScale;

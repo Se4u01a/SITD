@@ -134,7 +134,8 @@ namespace
         .isStrong = (c.tier == Domain::DarkMistTier::Strong),
       };
     }
-    view.mistCount = outCount;
+    view.mistCount             = outCount;
+    view.mistCloseVisionRadius = g_runtime->config.darkMistCloseVisionRadius;
     g_runtime->snapshot.Publish(view);
   }
 
@@ -645,7 +646,11 @@ namespace
     } else {
       g_runtime->scratchSamples.clear();
       worldDetection = g_runtime->sensor.SampleWorldDetection(
-        player, dt, g_runtime->config.scanRadius, g_runtime->controller.GetRenderFrame().darkMistClouds);
+        player,
+        dt,
+        g_runtime->config.scanRadius,
+        g_runtime->controller.GetRenderFrame().darkMistClouds,
+        g_runtime->config.darkMistCloseVisionRadius);
     }
 
     const bool isSwordProfile =

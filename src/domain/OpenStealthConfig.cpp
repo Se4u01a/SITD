@@ -219,14 +219,15 @@ namespace SITD::Domain
     config.nightBladeCdReduceOnHitSec    = ClampFinite(config.nightBladeCdReduceOnHitSec, 0.0f, 5.0f, 0.75f);
     config.nightBladeVanishKillsRequired = std::clamp(config.nightBladeVanishKillsRequired, 0u, 10u);
 
-    config.darkMistRadius            = ClampFinite(config.darkMistRadius, 80.0f, 800.0f, 280.0f);
-    config.darkMistDurationSec       = ClampFinite(config.darkMistDurationSec, 0.5f, 30.0f, 4.0f);
+    config.darkMistRadius            = ClampFinite(config.darkMistRadius, 80.0f, 800.0f, 360.0f);
+    config.darkMistDurationSec       = ClampFinite(config.darkMistDurationSec, 0.5f, 30.0f, 6.0f);
     config.darkMistMaxClouds         = std::clamp(config.darkMistMaxClouds, 1u, 4u);
     config.darkMistInsideRadiusMult  = ClampFinite(config.darkMistInsideRadiusMult, 0.15f, 1.0f, 0.50f);
-    config.darkMistDensity           = ClampFinite(config.darkMistDensity, 0.001f, 0.060f, 0.038f);
-    config.darkMistMaxOpacity        = ClampFinite(config.darkMistMaxOpacity, 0.10f, 0.95f, 0.88f);
-    config.darkMistClearBubbleRadius = ClampFinite(config.darkMistClearBubbleRadius, 0.0f, 600.0f, 80.0f);
-    for (auto& c : config.darkMistColorRGBA) c = ClampFinite(c, 0.0f, 1.0f, 0.20f);
+    config.darkMistCloseVisionRadius = ClampFinite(config.darkMistCloseVisionRadius, 0.0f, 400.0f, 155.0f);
+    config.darkMistDensity           = ClampFinite(config.darkMistDensity, 0.001f, 0.060f, 0.028f);
+    config.darkMistMaxOpacity        = ClampFinite(config.darkMistMaxOpacity, 0.10f, 1.00f, 0.96f);
+    config.darkMistClearBubbleRadius = ClampFinite(config.darkMistClearBubbleRadius, 0.0f, 600.0f, 155.0f);
+    for (auto& c : config.darkMistColorRGBA) c = ClampFinite(c, 0.0f, 1.0f, 0.43f);
     config.darkMistHoldDuration          = ClampFinite(config.darkMistHoldDuration, 0.10f, 2.0f, 0.35f);
     config.darkMistCastCost              = ClampFinite(config.darkMistCastCost, 0.0f, 200.0f, 40.0f);
     config.darkMistCastCooldownSec       = ClampFinite(config.darkMistCastCooldownSec, 0.0f, 120.0f, 14.0f);
@@ -518,6 +519,7 @@ namespace SITD::Domain
         else if (key == "darkmistdurationsec") cfg.darkMistDurationSec = ParseFloat(val, cfg.darkMistDurationSec);
         else if (key == "darkmistmaxclouds") cfg.darkMistMaxClouds = ParseUInt(val, cfg.darkMistMaxClouds);
         else if (key == "darkmistinsideradiusmult") cfg.darkMistInsideRadiusMult = ParseFloat(val, cfg.darkMistInsideRadiusMult);
+        else if (key == "darkmistclosevisionradius") cfg.darkMistCloseVisionRadius = ParseFloat(val, cfg.darkMistCloseVisionRadius);
         else if (key == "darkmistvolumetric") cfg.darkMistVolumetric = ParseBool(val, cfg.darkMistVolumetric);
         else if (key == "darkmistdensity") cfg.darkMistDensity = ParseFloat(val, cfg.darkMistDensity);
         else if (key == "darkmistmaxopacity") cfg.darkMistMaxOpacity = ParseFloat(val, cfg.darkMistMaxOpacity);

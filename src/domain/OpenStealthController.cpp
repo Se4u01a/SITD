@@ -437,6 +437,7 @@ namespace SITD::Domain
     darkMistHoldVisualProgress_    = 0.0f;
     darkMistCastCooldownRemaining_ = 0.0f;
     darkMistCastCooldownMax_       = 0.0f;
+    darkMistBurstEyeUnlockRemaining_ = 0.0f;
     darkMistHoldRejected_          = false;
     darkMistHoldConsumed_          = false;
     darkMistCastRejectReason_      = DarkMistCastRejectReason::None;
@@ -513,6 +514,9 @@ namespace SITD::Domain
     if (darkMistCastCooldownRemaining_ > 0.0f) {
       darkMistCastCooldownRemaining_ = std::max(0.0f, darkMistCastCooldownRemaining_ - dt);
     }
+    if (darkMistBurstEyeUnlockRemaining_ > 0.0f) {
+      darkMistBurstEyeUnlockRemaining_ = std::max(0.0f, darkMistBurstEyeUnlockRemaining_ - dt);
+    }
     darkMistCastRejectReason_ = DarkMistCastRejectReason::None;
     darkMist_.Tick(dt);
     if (!strongMistAmbushCooldowns_.empty()) {
@@ -572,7 +576,8 @@ namespace SITD::Domain
         }
       }
       const Vec3 spotterEye{reflexSpotterPos_.x, reflexSpotterPos_.y, reflexSpotterPos_.z + 110.0f};
-      const bool mistCutSpotterLOS = playerInMist || darkMist_.DoesSegmentIntersect(spotterEye, playerHead);
+      const bool mistCutSpotterLOS = darkMist_.DoesBlockSight(
+        reflexSpotterPos_, spotterEye, input.playerPosition, playerHead, config_.darkMistCloseVisionRadius);
       reflexElapsed_ += realDt;
       if (!input.isReflexSpotterAlive) {
         reflexCanceledSpotterId = reflexSpotterFormId_;
@@ -610,7 +615,10 @@ namespace SITD::Domain
               lightRadiusMult_);
             const Vec3 sEye{spotterSample->position.x, spotterSample->position.y, spotterSample->position.z + 110.0f};
             const bool sInMist = darkMist_.IsPointInsideStrong(spotterSample->position) || darkMist_.IsPointInsideStrong(sEye);
-            const float effR   = sRadii.effectiveRadius * (sInMist ? config_.darkMistInsideRadiusMult : 1.0f);
+            float      effR    = sRadii.effectiveRadius * (sInMist ? config_.darkMistInsideRadiusMult : 1.0f);
+            if (sInMist && config_.darkMistCloseVisionRadius > 0.0f) {
+              effR = std::min(effR, config_.darkMistCloseVisionRadius);
+            }
             if (!sCanSee || effR <= 0.0f || sDist2D > effR * 1.05f ||
                 !IsWithinVerticalRange(spotterSample->position.z, input.playerPosition.z, effR, config_) ||
                 !spotterSample->hasLOS) {
@@ -865,7 +873,8 @@ namespace SITD::Domain
       const bool       canSeeZone    = (zone != VisionZone::Outside) || !config_.visionConeOnly;
       const Vec3       enemyEye{enemy.position.x, enemy.position.y, enemy.position.z + 110.0f};
       const bool       enemyInMist   = darkMist_.IsPointInsideStrong(enemy.position) || darkMist_.IsPointInsideStrong(enemyEye);
-      const bool       mistBlocksLOS = playerInMist || darkMist_.DoesSegmentIntersect(enemyEye, playerHead);
+      const bool       mistBlocksLOS = darkMist_.DoesBlockSight(
+        enemy.position, enemyEye, input.playerPosition, playerHead, config_.darkMistCloseVisionRadius);
       const bool       effectiveLOS  = enemy.hasLOS && !mistBlocksLOS;
       const float      mistRadMult   = enemyInMist ? config_.darkMistInsideRadiusMult : 1.0f;
 
@@ -874,7 +883,10 @@ namespace SITD::Domain
           config_.closeActivationRatio > 0.0f) {
         const auto baseRadii = ComputeVisionDetectionRadius(
           input.playerSneak, enemy.level, zone, track.highAlertRemaining > 0.0f, config_, lightRadiusMult_);
-        const float closeRadius = baseRadii.effectiveRadius * mistRadMult * config_.closeActivationRatio;
+        float closeRadius = baseRadii.effectiveRadius * mistRadMult * config_.closeActivationRatio;
+        if (enemyInMist && config_.darkMistCloseVisionRadius > 0.0f) {
+          closeRadius = std::min(closeRadius, config_.darkMistCloseVisionRadius);
+        }
         if (closeRadius > 0.0f && dist2D <= closeRadius &&
             IsWithinVerticalRange(enemy.position.z, input.playerPosition.z, closeRadius, config_)) {
           if (track.highAlertRemaining <= 0.0f) {
@@ -889,6 +901,10 @@ namespace SITD::Domain
         input.playerSneak, enemy.level, zone, isHighAlert, config_, lightRadiusMult_);
       radii.visualRadius *= mistRadMult;
       radii.effectiveRadius *= mistRadMult;
+      if (enemyInMist && config_.darkMistCloseVisionRadius > 0.0f) {
+        radii.visualRadius    = std::min(radii.visualRadius, config_.darkMistCloseVisionRadius);
+        radii.effectiveRadius = std::min(radii.effectiveRadius, config_.darkMistCloseVisionRadius);
+      }
 
       if (mistBlocksLOS || enemy.actorFormId == reflexCanceledSpotterId) {
         track.coneProgress = 0.0f;
@@ -1320,6 +1336,7 @@ namespace SITD::Domain
 
       const Vec3 mistCenter{input.playerPosition.x, input.playerPosition.y, input.playerPosition.z + 55.0f};
       darkMist_.Spawn(mistCenter, config_, DarkMistTier::Strong);
+      darkMistBurstEyeUnlockRemaining_ = 0.80f;
 
       Command mistCmd{};
       mistCmd.type               = CommandType::SpawnDarkMist;
@@ -1328,6 +1345,10 @@ namespace SITD::Domain
       mistCmd.mistFromManualCast = true;
       mistCmd.mistTier           = DarkMistTier::Strong;
       outCommands.push_back(mistCmd);
+
+      if (reflexActive_) {
+        CancelReflexWindow(&outCommands, ReflexOutcome::Escaped);
+      }
     }
   }
 
@@ -1360,6 +1381,7 @@ namespace SITD::Domain
 
     const Vec3 mistCenter{playerPos.x, playerPos.y, playerPos.z + 55.0f};
     darkMist_.Spawn(mistCenter, config_, DarkMistTier::Strong);
+    darkMistBurstEyeUnlockRemaining_ = 0.80f;
 
     Command mistCmd{};
     mistCmd.type               = CommandType::SpawnDarkMist;
@@ -1406,8 +1428,10 @@ namespace SITD::Domain
                      : DetectionEyeState::Hidden;
       }
     } else if (input.worldDetection.valid) {
-      const bool instantUnlock = playerInMist || (input.worldDetection.highestDetectLevel <= 0);
-      if (!playerInMist && input.worldDetection.anyEnemySeesPlayer) {
+      const bool mistEyeUnlock =
+        (darkMistBurstEyeUnlockRemaining_ > 0.0f) || (playerInMist && config_.darkMistCloseVisionRadius <= 0.0f);
+      const bool instantUnlock = mistEyeUnlock || (input.worldDetection.highestDetectLevel <= 0);
+      if (!mistEyeUnlock && input.worldDetection.anyEnemySeesPlayer) {
         rawState          = DetectionEyeState::Detected;
         seeingCount       = std::max(1u, input.worldDetection.seeingEnemyCount);
         searchingCount    = input.worldDetection.searchingEnemyCount;

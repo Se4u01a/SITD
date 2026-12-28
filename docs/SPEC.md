@@ -367,10 +367,11 @@ $$M_{\text{alert}} = \text{isHighAlert}\ ?\ \text{HighAlertRadiusMult}\ :\ 1.0$$
 
 - **Мотивация:** убрать пересечение по кнопке `X` и геймплейным ролям между `Shroud of Shadow` и `Dark Mist`. Клавиша `X` остаётся исключительно для `Shroud` / `Shadow Blink` / `Shadow Dash (X+X)` (`DarkMistCastOnHoldHotkey = 0` по умолчанию), а сильный туман выносится на **`C` (`DarkMistHotkeyScanCode = 46`)**.
 - **Сильный купол (`DarkMistTier::Strong`, клавиша `C`):**
-  - `DarkMistRadius = 300.0`, `DarkMistDurationSec = 6.0`, `DarkMistCastCost = 40.0`, `DarkMistCastCooldownSec = 14.0`, `DarkMistMaxClouds = 3`.
-  - При раскрытии наносит микро-стаггер (`DarkMistStrongBurstStagger = 1`, `DarkMistStrongBurstStaggerMag = 0.50`) враждебным/боевым NPC внутри купола и вызывает `BreakMistLOS`.
-  - Непрерывная `DoDetect`-изоляция LOS (через lock-free `DetectionSnapshot::mistClouds`) от врагов снаружи (лучники/маги не видят сквозь купол).
-  - Враги внутри сильного купола ослеплены (`DarkMistInsideRadiusMult = 0.50`) и медленнее поворачиваются (`DarkMistStrongTurnSpeedMult = 0.70`, через `Character::ModifyMovementData`).
+  - `DarkMistRadius = 360.0`, `DarkMistDurationSec = 6.0`, `DarkMistCastCost = 40.0`, `DarkMistCastCooldownSec = 14.0`, `DarkMistMaxClouds = 3`, `DarkMistCloseVisionRadius = 155.0`.
+  - Визуал приведён к `FogManager`: тёмно-серый объёмный дым (`DarkMistColorRGBA = 0.42,0.43,0.47,1.0`, `DarkMistDensity = 0.028`, `DarkMistMaxOpacity = 0.96`, `kMistNoiseScale = 0.0055`, мягкая конвекция и атмосферное освещение `verticalLight`) с плавным радиальным градиентом видимости вокруг игрока (`DarkMistClearBubbleRadius = 155.0`, `0.55x -> 1.55x`, чистый коридор 3-го лица `26..75 u -> 0.15x`).
+  - При раскрытии наносит микро-стаггер (`DarkMistStrongBurstStagger = 1`, `DarkMistStrongBurstStaggerMag = 0.50`) враждебным/боевым NPC внутри купола, даёт короткое окно сброса глаза обнаружения (`0.80 с`) и вызывает `BreakMistLOS`.
+  - Непрерывная `DoDetect`-изоляция LOS (через lock-free `DetectionSnapshot::mistClouds`) от врагов дальше `DarkMistCloseVisionRadius` (`155 u`): в упор (`<= 155 u`) враг сохраняет минимальный обзор и может сражаться, а дальше `155 u` и снаружи купола остаётся ослеплённым.
+  - Враги внутри сильного купола ослеплены до `min(r * DarkMistInsideRadiusMult, DarkMistCloseVisionRadius)` и медленнее поворачиваются (`DarkMistStrongTurnSpeedMult = 0.70`, через `Character::ModifyMovementData`).
   - Разрешает кинжальные `Ambush`-атаки вне `Shroud`, пока игрок или цель внутри сильного купола (`DarkMistStrongEnableAmbush = 1`, независимый КД на цель `DarkMistStrongAmbushIcdSec = 1.50 с`).
 - **Слабая реактивная дымка (`DarkMistTier::Weak`):**
   - Спавнится бесплатно при убийстве из тени / по метке (`DarkMistWeakOnKill = 1`) и в точке старта рывка `Shadow Dash (X+X)` (`DarkMistWeakOnDash = 1`, вне боя и в бою/`Reflex`).

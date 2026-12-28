@@ -194,8 +194,8 @@ namespace SITD::Engine
         const RE::NiPoint3 waistTo{curPos.x + dirX_ * probeDist, curPos.y + dirY_ * probeDist, curPos.z + 45.0f};
         const RE::NiPoint3 chestFrom{curPos.x, curPos.y, curPos.z + 90.0f};
         const RE::NiPoint3 chestTo{curPos.x + dirX_ * probeDist, curPos.y + dirY_ * probeDist, curPos.z + 90.0f};
-        (void)HavokRayQueries::CastClearRay(world, waistFrom, waistTo, player, nullptr, waistFrac);
-        (void)HavokRayQueries::CastClearRay(world, chestFrom, chestTo, player, nullptr, chestFrac);
+        (void)HavokRayQueries::CastClearRay(world, waistFrom, waistTo, player, nullptr, waistFrac, passThroughActors_);
+        (void)HavokRayQueries::CastClearRay(world, chestFrom, chestTo, player, nullptr, chestFrac, passThroughActors_);
       }
 
       const float minFrac   = std::min(waistFrac, chestFrac);
@@ -209,7 +209,8 @@ namespace SITD::Engine
         const float nextX   = curPos.x + dirX_ * allowed;
         const float nextY   = curPos.y + dirY_ * allowed;
         float       groundZ = curPos.z;
-        if (world && HavokRayQueries::SampleGroundZ(world, nextX, nextY, curPos.z, 55.0f, 80.0f, 65.0f, groundZ)) {
+        if (world && HavokRayQueries::SampleGroundZ(world, nextX, nextY, curPos.z, 36.0f, 80.0f, 40.0f, groundZ, player)) {
+          groundZ = std::clamp(groundZ, startPos_.z - 220.0f, startPos_.z + 140.0f);
           player->SetPosition(RE::NiPoint3{nextX, nextY, groundZ}, true);
         } else {
           player->SetPosition(RE::NiPoint3{nextX, nextY, curPos.z}, true);

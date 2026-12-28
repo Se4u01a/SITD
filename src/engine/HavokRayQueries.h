@@ -15,7 +15,8 @@ namespace SITD::Engine::HavokRayQueries
     const RE::NiPoint3& toWorld,
     RE::Actor*          ignoreA,
     RE::Actor*          ignoreB,
-    float&              outHitFraction);
+    float&              outHitFraction,
+    bool                ignoreAllActors = false);
 
   bool HasClearSegment(
     RE::bhkWorld*       world,
@@ -40,5 +41,6 @@ namespace SITD::Engine::HavokRayQueries
     float         upOffset,
     float         downOffset,
     float         maxAbsDelta,
-    float&        outZ);
+    float&        outZ,
+    RE::Actor*    ignoreActor = nullptr);
 }  // namespace SITD::Engine::HavokRayQueries

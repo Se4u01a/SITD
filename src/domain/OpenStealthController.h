@@ -504,6 +504,7 @@ namespace SITD::Domain
     float                                              darkMistHoldVisualProgress_{0.0f};
     float                                              darkMistCastCooldownRemaining_{0.0f};
     float                                              darkMistCastCooldownMax_{0.0f};
+    float                                              darkMistBurstEyeUnlockRemaining_{0.0f};
     bool                                               darkMistHoldRejected_{false};
     bool                                               darkMistHoldConsumed_{false};
     DarkMistCastRejectReason                           darkMistCastRejectReason_{DarkMistCastRejectReason::None};

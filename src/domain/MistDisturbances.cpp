@@ -21,10 +21,10 @@ namespace SITD::Domain
     {
       return std::clamp(radius * kMistDomeHeightRatio, 80.0f, 600.0f);
     }
-    constexpr float kMistNoiseScale       = 0.0155f;
-    constexpr float kMistNoiseContrast    = 0.88f;
-    constexpr float kMistWindX            = 32.0f;
-    constexpr float kMistWindY            = 22.0f;
+    constexpr float kMistNoiseScale       = 0.0055f;
+    constexpr float kMistNoiseContrast    = 0.80f;
+    constexpr float kMistWindX            = 52.0f;
+    constexpr float kMistWindY            = 30.0f;
     constexpr float kMistFadeInSec        = 0.30f;
     constexpr float kMistFadeOutSec       = 0.85f;
     constexpr float kMistWeakFadeInSec    = 0.14f;
@@ -110,7 +110,7 @@ namespace SITD::Domain
     GpuMistBuffer buffer{};
     buffer.timeSeconds     = std::isfinite(simTimeSec) ? simTimeSec : 0.0f;
     buffer.globalIntensity = config.darkMistVolumetric ? 1.0f : 0.0f;
-    buffer.maxOpacity      = std::clamp(config.darkMistMaxOpacity, 0.10f, 0.95f);
+    buffer.maxOpacity      = std::clamp(config.darkMistMaxOpacity, 0.10f, 1.00f);
     if (!config.darkMistVolumetric || clouds.empty()) {
       return buffer;
     }
@@ -148,8 +148,8 @@ namespace SITD::Domain
 
       const float cloudDensity =
         isWeak ? (density * std::clamp(config.darkMistWeakDensityMult, 0.15f, 1.0f)) : density;
-      // Smaller clear bubble on Weak puffs so the 80u player bubble never erases a reactive 210u puff.
-      const float cloudClearR = isWeak ? std::min(clearR, cloud.radius * 0.22f) : clearR;
+      // Smaller clear bubble on Weak puffs so the player bubble never erases a reactive 210u puff.
+      const float cloudClearR = isWeak ? std::min(clearR, cloud.radius * 0.30f) : clearR;
 
       GpuMistVolume vol{};
       vol.centerAndRadius  = Float4{cloud.center.x, cloud.center.y, cloud.center.z - kMistCenterToFeetZ, cloud.radius};
