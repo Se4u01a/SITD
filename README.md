@@ -110,6 +110,7 @@ flowchart LR
 ## Документация
 
 - [docs/GDD.md](docs/GDD.md) — единый мастер-GDD (`v0.5`: актуальное состояние всех систем, вектор развития, иерархия скрытности и концепт перков `SITD_*`)
+- [docs/GDD_BOW.md](docs/GDD_BOW.md) — рабочий дизайн-эскиз тактического лука (`Этап 12.5`, `Next Patch 1`)
 - [docs/SPEC.md](docs/SPEC.md) — техническая спецификация, формулы, схема `ShadowsInTheDarkness.ini` и BDD-сценарии
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — модули, границы слоёв, контракты и жёсткие инварианты
 - [docs/PLAN.md](docs/PLAN.md) — поэтапный план реализации и критерии приёмки
