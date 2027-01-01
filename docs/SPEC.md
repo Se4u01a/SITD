@@ -1,6 +1,6 @@
 # Спецификация — ShadowsInTheDarkness (`SITD`)
 
-Единый актуальный источник требований (SDD) для автономного SKSE-мода открытого сника **«Хождение в тени» (`Shroud of Shadow`)** в стиле Path of Exile 2 для **Skyrim SE 1.5.97** (`HEAD` с учётом стабилизационного спринта по `docs/CARBON_AUDIT.md`). История эволюции этапов ведётся в [JOURNAL.md](JOURNAL.md).
+Единый актуальный источник требований (SDD) для автономного SKSE-мода открытого сника **«Хождение в тени» (`Shroud of Shadow`)** в стиле Path of Exile 2 для **Skyrim SE 1.5.97** (`v0.5`, `HEAD 115abba`, тег `shadow-mist-v1`, с учётом стабилизационного спринта по [CARBON_AUDIT.md](CARBON_AUDIT.md)). Дизайн-документ: [GDD.md](GDD.md). История эволюции этапов ведётся в [JOURNAL.md](JOURNAL.md).
 
 ---
 
@@ -21,8 +21,8 @@
   - рендер `IOpenStealthRenderer`: Pre-UI D3D11 depth-decal (`D3D11DecalPass`, единый закруглённый `sdPie` + `smin`, luma-aware защита от пересвета брусчатки/снега, учёт `PeripheralRadiusMult` и `DarkMistCloseVisionRadius`), 3D compute-проход `VolumetricMistPass` (**`Shadow Mist Visual v1`** — зафиксированный базовый визуал `FogManager`), ImGui HUD с `256x256` PNG-иконками, DPI-масштабом и `DebugMenu`;
   - замороженный C++ ABI `IVSITD_1` (`include/ShadowsInTheDarknessAPI.h`) и Papyrus API (`ShadowsInTheDarkness.psc/.pex`).
 - **Отложено / будущие этапы:**
-  - архетип меча `[NightBlade]` (`EnableSwordNightBlade = 0`, `AllowSwordsInShroud = 0` — сохранён под флагами, временно отключён);
-  - тактический лук (`Этап 12.5`), бессмертные фантомы (`Этап 10`), ветка перков `SITD_*` (`Этап 13`), 2D окклюзия конусов по стенам и колоннам в `D3D11DecalPass` (`Этап 14`).
+  - **в скоупе `v1.0` (кинжальный ассасин):** 2D окклюзия конусов по стенам и колоннам в `D3D11DecalPass` (`Этап 14`), ветка перков Скрытности `SITD_*` (`Этап 13`, `13` активных перков в `v1.0`, `19` всего с учётом скрытых веток лука и меча);
+  - **пост-релизные патчи (`POST-RELEASE`):** `Next Patch 1` — тактический лук (`Этап 12.5`, `0` доп. урона); `Next Patch 2` — возврат мечей `[NightBlade]` (`EnableSwordNightBlade=0`, `AllowSwordsInShroud=0`), отдельная механика уклонений и система шума.
 
 ---
 

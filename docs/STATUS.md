@@ -1,7 +1,7 @@
 # Status — ShadowsInTheDarkness (`SITD`)
 
 ## Быстрое восстановление контекста (Handover)
-- **Текущая веха:** `Stabilization & Polish Sprint + Shadow Mist Visual v1` (`DONE`, собрано и покрыто автотестами; ожидает ручной проверки в игре) — закрыты `P0-1..P0-4`, `P1-1..P1-5`, `P2-1`, `P2-2`, `P2-4` и геймдизайн-/INI-тюнинг из [CARBON_AUDIT.md](CARBON_AUDIT.md); визуал тумана возвращён к версии `449b418`/`16cddfc` и зафиксирован как **`Shadow Mist Visual v1`** (тег `shadow-mist-v1`).
+- **Текущая веха:** `v0.5` (`HEAD 115abba`, тег `shadow-mist-v1`) — `Stabilization & Polish Sprint + Shadow Mist Visual v1` (`DONE`, собрано и покрыто автотестами; ожидает ручной проверки в игре). Мастер-GDD: [GDD.md](GDD.md) (устаревшие редакции GDD `v0.3` и `v0.4` удалены, вся документация синхронизирована). Закрыты `P0-1..P0-4`, `P1-1..P1-5`, `P2-1`, `P2-2`, `P2-4` и геймдизайн-/INI-тюнинг из [CARBON_AUDIT.md](CARBON_AUDIT.md); визуал тумана возвращён к версии `449b418`/`16cddfc` и зафиксирован как **`Shadow Mist Visual v1`**.
 - **Автономность:** `ShadowsInTheDarkness.dll` полностью независим от `SOF9.dll` / `SOF9.esp` и от `WizardingTraversal.esl` (использует собственный минимальный `ShadowsInTheDarkness.esl`, 0 слотов ESP, мастер только `Skyrim.esm`).
 - **Единая команда проверки:** `.\tools\Dev.ps1 check`
 - **Блокеры:** нет.
@@ -25,14 +25,14 @@
 
 - **Этап 11.1–11.4 (полное ядро `v0.3`):** динамические осколки `3..8`, реген `+3.0/с` в бою (на паузе в `Shroud`), скейл/срез брони/стаггер `Shadow Mark`, динамический свет `[Lighting]`, point-gated пассивный авто-фокус `0.50 с` + вне-Шрауд `Shadow Blink`, глаз обнаружения + гейт `RequireLostSightToEnter=1` (`LostSightDelaySec=0.75`), Stamina-`Shadow Dash` (`X + X`, только в `Shroud`, `20` `Stamina`), `Reflex Window` (`1.20 с`) и `Dark Mist` (`280 u`, `4.0 с`, объёмный D3D11 туман) — задеплоены в `D:\Games\stb\[STB] Mod Organizer\mods\ShadowsInTheDarkness` (профиль `STB`); ожидают ручной проверки в игре.
 
-- **Этап 12.1 (`GDDv04.md`):** пассивный OOC-реген `+2.0/с` в `Shroud`, векторный знак `∞`, асимметричный `Reflex Window` (`1.80 с`, `0.28x`/`0.75x`, КД `45.0 с`, 4 исхода `Killed`/`Escaped`/`LocalDuel`/`Timeout`, внеэкранная дуга `REFLEX`) и «Клинок ночи» для мечей (`[NightBlade]`).
+- **Этап 12.1 (`GDD v0.4`):** пассивный OOC-реген `+2.0/с` в `Shroud`, векторный знак `∞`, асимметричный `Reflex Window` (`1.80 с`, `0.28x`/`0.75x`, КД `45.0 с`, 4 исхода `Killed`/`Escaped`/`LocalDuel`/`Timeout`, внеэкранная дуга `REFLEX`) и «Клинок ночи» для мечей (`[NightBlade]`).
 
 - **Этап 12.2 (фокус на кинжалах, отключение мечей, фикс `Reflex Window` Slow-Mo):** мечи отключены по умолчанию (`EnableSwordNightBlade=0`, `AllowSwordsInShroud=0`), `Reflex Window` исправлен по результатам живого лога (`Белый медведь`) и RE `SkyrimSE.exe` 1.5.97 (`ID 43103`/`32029`/`62114`), добавлены откат заблокированного `Shadow Blink` и ожидание доставания кинжала. Задеплоено в `D:\Games\stb\[STB] Mod Organizer\mods\ShadowsInTheDarkness` (профиль `STB`); ожидает ручной проверки в игре.
 
 - **Этап 12.3 (код-ревью + объёмный чёрный `Dark Mist` + доки + чеклист):**
   - Закрыты 7 находок ревью: `EnemySensor::SampleWorldDetection` (`entry.second->target == playerHandle`), `SneakStateEmulation::MoveModeBitsHook` (`!IsSwimming() && !IsOnMount()`), взаимное исключение `DirectionalDash`/`ShadowDash`, возврат `80` очков при поздней отмене `Shadow Blink` (`RefundLateAbortedShadowBlink`), `g_speedBoostCompensateTimeScale = !config.ambushSlowMo`, `lightRadiusMult_` в `OnPlayerAttack`, трамплин `1024 B`.
   - Встроен автономный D3D11 compute pass `VolumetricMistPass` (адаптация `FogManager`, `REL::ID(100430) + 0x1F0`, half-res raymarch + bilateral composite, чистое Beer-Lambert поглощение в чёрный обсидиановый дым, отблески от `sunLight` и до `8` `BSLight`, прозрачный пузырь `78 u`, возмущения от взмахов/`Shadow Dash`/`Shadow Blink`, fallback на сферы в `D3D11DecalPass`).
-  - Синхронизированы `README.md` и `docs/*` (убраны битые ссылки на удалённый `GDDv03.md`), добавлен [MANUAL_TEST_CHECKLIST.md](MANUAL_TEST_CHECKLIST.md).
+  - Синхронизированы `README.md` и `docs/*` (убраны битые ссылки на удалённую редакцию GDD `v0.3`), добавлен [MANUAL_TEST_CHECKLIST.md](MANUAL_TEST_CHECKLIST.md).
   - Исправлен баг «полностью чёрного» игрока в `Shroud of Shadow` на `STB`: `PlayerVisualController` теперь хукает `PlayerCharacter::SetAlpha` (`vtable 0x0E1`) вместе с `UpdateAlpha` (`0x0E0`), не позволяя `STB.dll` (`Stealth::SneakVisual::Tick`) сбрасывать альфу в `1.0` каждый кадр стоя (при сохранении присяд-фейда `STB` вне `Shroud` и невидимости) — подтверждено пользователем в игре.
 - **Этап 12.4 (ручной каст «Тёмного тумана» удержанием `X`):**
   - Добавлены 5 ключей `[DarkMist]` (`DarkMistCastOnHoldHotkey=1`, `DarkMistHoldDuration=0.35`, `DarkMistCastCost=40.0`, `DarkMistCastCooldownSec=8.0`, `DarkMistCastAllowOutOfShroud=1`), доменный автомат удержания `UpdateManualDarkMistHold` (по `realDt` до проверки `Reflex Window` и `DetectionEye`, порог `0.12 с` против ложных отказов на `X`/`X+X`, защита `darkMistHoldConsumed_` + `BlockHoldUntilReleaseIfHeld`, приоритет legacy-блинка при `EnableAutoFocus=0`).
@@ -80,5 +80,9 @@
   - **Геймдизайн и INI-тюнинг:** `ShadowBaseShards=4` (`80..160`), `ShadowBlinkCost=60.0`, `ShadowRegenInCombat=0.5`, `ShadowGainOnHit=4.0`, `CooldownOnTimerExpired=1` (`0с` вне боя, `4с` в бою), `DarkMistStrongEnableAmbush=0`, `ShadowBlinkAllowOutOfShroud=0`, тусклый ромб авто-фокуса при нехватке очков, `Weak Mist` на убийстве только без `Auto-Shroud` (без обхода `155 u`), `Weak Mist` на `X+X` только в бою/`Reflex Window`, `CircleLightIntensity=0.50` (`Dark Mist` остаётся на **`Shadow Mist Visual v1`**: `0.028 / 0.96 / 155.0`).
 
 ## Следующие шаги
-1. Проверить обновлённую сборку в игре (проверка `P0` фиксов, пересвета брусчатки Вайтрана, **`Shadow Mist Visual v1`**, `ProbeOverlookDrop` на зубцах стен, тусклого ромба и нового баланса `4..8` осколков / `Blink 60`).
-2. После проверки — **`Этап 14`** (2D обрезка конусов по геометрии стен и колонн в `D3D11DecalPass`), затем **`Этап 13`** (ветка Скрытности `SITD_*`). Мечи `[NightBlade]` остаются в ящике.
+- **Релиз `v1.0` (строго кинжальный ассасин):**
+  1. **`Этап 6.1`** — полевая проверка `v0.5` в игре: прогон [MANUAL_TEST_CHECKLIST.md](MANUAL_TEST_CHECKLIST.md), `OS-01..OS-16` (включая `P0` фиксы, отсутствие пересвета брусчатки Вайтрана, **`Shadow Mist Visual v1`**, `ProbeOverlookDrop` на зубцах стен, тусклый ромб, баланс `4..8` осколков / `Blink 60`, `Strong Mist` без `Ambush`, `'KLMV'`) и **3 целевых зон риска** из [GDD.md](GDD.md) (`X`/`X+X` в `Reflex` + приоритетный перехват `TKDodge`/доджа, ранняя кривая `Auto-Shroud`, спринт в слепой зоне `210°` / `SprintRearDetectRadius`).
+  2. **`Этап 14`** — честная 2D-окклюзия конусов по геометрии стен, колонн и башен в `D3D11DecalPass`.
+  3. **Рефакторинг `P2-3` + `Этап 13`** — декомпозиция `OpenStealthController.cpp` и переработка ветки Скрытности (`13` активных перков `SITD_*` в `v1.0`, `19` всего со скрытыми ветками лука и меча).
+- **Снято с плана:** `Этап 10` (фантом) — `DROPPED`.
+- **Пост-релизные патчи (`POST-RELEASE`):** `Next Patch 1` — тактический лук (`Этап 12.5`); `Next Patch 2` — возврат мечей `[NightBlade]`, уклонения и система шума.

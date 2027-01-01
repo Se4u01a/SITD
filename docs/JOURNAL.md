@@ -1033,3 +1033,20 @@
   - [ShadowsInTheDarkness.ini](config/ShadowsInTheDarkness.ini), [OpenStealthConfig.h](src/domain/OpenStealthConfig.h), [OpenStealthConfig.cpp](src/domain/OpenStealthConfig.cpp): `DarkMistDensity=0.028`, `DarkMistMaxOpacity=0.96`, `DarkMistClearBubbleRadius=155.0` (`DarkMistColorRGBA=0.42,0.43,0.47,1.0` без изменений).
   - Все остальные правки из `0541376` (`P0`/`P1`/`P2`, `D3D11DecalPass`, `ProbeOverlookDrop`, ребаланс INI) сохранены полностью.
 - **Тесты и документация:** обновлены проверки дефолтов в [MainTests.cpp](tests/MainTests.cpp); визуал зафиксирован как **`Shadow Mist Visual v1`** в [SPEC.md](docs/SPEC.md) и [STATUS.md](docs/STATUS.md), создан локальный тег `shadow-mist-v1`.
+
+---
+
+## 2027-01-01 — Мастер-GDD `v0.5`, удаление устаревших GDD и полная синхронизация документации
+
+- **Консолидация GDD:** удалены устаревшие `docs/GDDv03.md` и `docs/GDDv04.md`; [docs/GDD.md](GDD.md) полностью переписан как единый живой мастер-GDD **`v0.5`** (`HEAD 115abba`, тег `shadow-mist-v1`) с актуальным управлением `X` + `C`, экономикой `4..8` осколков / `Blink 60` / `+0.5/с` / `+4` удар, двухуровневым `Dark Mist` без `Ambush`, `High-Ground Overlook`, зафиксированным `Shadow Mist Visual v1`, стратегическим вектором развития (`6.1` -> `Этап 14` -> `P2-3` + `Этап 13` -> бэклог) и открытыми вопросами перед `Этапом 13` и `Этапом 10`.
+- **Синхронизация всей живой документации:** обновлены [README.md](../README.md), [AGENTS.md](../AGENTS.md), [docs/SPEC.md](SPEC.md), [docs/PLAN.md](PLAN.md), [docs/STATUS.md](STATUS.md), [docs/ARCHITECTURE.md](ARCHITECTURE.md), [docs/TESTING.md](TESTING.md) (`1964 assertions`, кейсы `OS-01..OS-16`) и [docs/MANUAL_TEST_CHECKLIST.md](MANUAL_TEST_CHECKLIST.md) (`v0.5`).
+- **Границы изменений:** исходный код, тесты и `config/ShadowsInTheDarkness.ini` не менялись; исторические отчёты (`CARBON_AUDIT.md`, `RETRO_AUDIT.md`, `VISUAL_UI_FIXES.md`) и прежние записи журнала оставлены без правок.
+- **Верификация:** `python3 tools/VerifyInvariants.py` (`5/5` инвариантов), проверка отсутствия битых ссылок и `GDDv03`/`GDDv04`, проверка чистого LF без BOM во всех `.md`.
+
+---
+
+## 2027-01-01 — Фиксация правок `GDD v0.5`: фокус `v1.0` на кинжале, отказ от `Этапа 10`, `18` перков и `POST-RELEASE`
+
+- **Обновлён [docs/GDD.md](GDD.md) (`v0.5`):** жёсткий скоуп релиза `v1.0` строго на кинжальном ассасине; вырезка `Этапа 10` (Фантом, `Hold X 1.0 с` окончательно закреплён только за выходом из `Shroud`); `18` перков (ветки меча и лука скрыты до патчей); перенос тактического лука (`12.5` → `Next Patch 1`) и возврата мечей `[NightBlade]` / уклонений / шума (`14+` → `Next Patch 2`) в `POST-RELEASE`; кандидат переноса `Shadow Dash` на короткий тап `Alt` / контекстный додж; зафиксирован дизайн-интент `Auto-Shroud` (цепочки ваншотов на рядовых vs полная связка на элите и боссах); добавлены 3 целевые зоны риска в `Этапе 6.1`.
+- **Синхронизирована документация:** обновлены [README.md](../README.md), [docs/PLAN.md](PLAN.md), [docs/SPEC.md](SPEC.md), [docs/STATUS.md](STATUS.md), [docs/ARCHITECTURE.md](ARCHITECTURE.md) и [docs/MANUAL_TEST_CHECKLIST.md](MANUAL_TEST_CHECKLIST.md) (подраздел `10.4`). Код, тесты и конфиги не менялись.
+- **Добавлены 4 утверждённых решения:** (1) приоритетный перенос `Shadow Dash` на контекстный перехват кнопки уклонения (`TKDodge`/`DMCO`) внутри `Shroud` (`IsDown`, опции `X+X`/`Alt` в INI); (2) обновлённое дерево `Этапа 13` — `13` активных перков в `v1.0` (`19` всего со скрытыми ветками лука и меча): `30: Shadow Blink`, `25: Shadow Dash (20 Stamina)`, `60: Weak Dark Mist`, `85: Strong Dark Mist (C)` и новый `95: Владыка сумрака` (½ КД `Reflex` + сброс КД `Dark Mist (C)` + `+20` очков); (3) кандидат `SprintRearDetectRadius` (`~140–180 u`) для спринта в слепой зоне `210°` вместо `CloseActivationRatio`; (4) локальный коммит документации без `git push`.
